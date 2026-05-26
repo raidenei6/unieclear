@@ -26,13 +26,18 @@ import {
   OFFICE_DEPARTMENTS,
   USER_STATUSES,
 } from "@/lib/constants";
+import { getAccountLoginId } from "@/lib/user-account";
 import type { AdminUser } from "@/types/eclearance";
 
 interface AdminOfficesPanelProps {
   initialStaff: AdminUser[];
+  hideCampus?: boolean;
 }
 
-export function AdminOfficesPanel({ initialStaff }: AdminOfficesPanelProps) {
+export function AdminOfficesPanel({
+  initialStaff,
+  hideCampus = false,
+}: AdminOfficesPanelProps) {
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -65,7 +70,7 @@ export function AdminOfficesPanel({ initialStaff }: AdminOfficesPanelProps) {
           <div className="flex-1 relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Search name or email..."
+                placeholder="Search name or ISMIS ID..."
               defaultValue={params.get("q") ?? ""}
               onChange={(e) => pushParams({ q: e.target.value || undefined })}
               className="pl-10"
@@ -83,18 +88,20 @@ export function AdminOfficesPanel({ initialStaff }: AdminOfficesPanelProps) {
               </option>
             ))}
           </Select>
-          <Select
-            className="w-full lg:w-44"
-            defaultValue={params.get("campus") ?? "all"}
-            onChange={(e) => pushParams({ campus: e.target.value })}
-          >
-            <option value="all">All Campuses</option>
-            {CAMPUSES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
+          {!hideCampus && (
+            <Select
+              className="w-full lg:w-44"
+              defaultValue={params.get("campus") ?? "all"}
+              onChange={(e) => pushParams({ campus: e.target.value })}
+            >
+              <option value="all">All Campuses</option>
+              {CAMPUSES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select
             className="w-full lg:w-36"
             defaultValue={params.get("status") ?? "all"}
@@ -119,21 +126,23 @@ export function AdminOfficesPanel({ initialStaff }: AdminOfficesPanelProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
+                  <TableHead>ISMIS ID</TableHead>
                   <TableHead>Office</TableHead>
-                  <TableHead>Campus</TableHead>
+                  {!hideCampus && <TableHead>Campus</TableHead>}
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {staff.map((member) => (
-                  <TableRow key={member.email}>
+                  <TableRow key={getAccountLoginId(member)}>
                     <TableCell className="font-medium">{member.name}</TableCell>
-                    <TableCell>{member.email}</TableCell>
+                    <TableCell className="font-mono">
+                      {member.ismisId ?? "—"}
+                    </TableCell>
                     <TableCell>
                       {getOfficeLabel(member.office) || "—"}
                     </TableCell>
-                    <TableCell>{member.campus}</TableCell>
+                    {!hideCampus && <TableCell>{member.campus}</TableCell>}
                     <TableCell>
                       <Badge
                         variant={

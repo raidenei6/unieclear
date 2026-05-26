@@ -17,7 +17,7 @@ export function createRoleLayout(role: Role) {
     return (
       <RoleShell
         role={role}
-        userName={session.name ?? session.email}
+        userName={session.name ?? session.userId}
         campus={session.campus}
         onSignOut={signOut}
       >

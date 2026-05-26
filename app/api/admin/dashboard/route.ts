@@ -14,7 +14,9 @@ export async function GET() {
   }
 
   try {
-    return NextResponse.json({ data: getAdminDashboardStats() });
+    return NextResponse.json({
+      data: getAdminDashboardStats(session.campus),
+    });
   } catch (error) {
     logServerError("api.admin.dashboard", error, { uid: session.uid });
     return NextResponse.json(

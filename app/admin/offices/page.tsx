@@ -1,3 +1,4 @@
+import { getSession } from "@/lib/auth";
 import { fetchInternalApi } from "@/lib/server-fetch";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminOfficesView } from "./_components/admin-offices-view";
@@ -19,5 +20,12 @@ export default async function AdminOfficesPage({
     { cache: "no-store" }
   );
 
-  return <AdminOfficesView initialStaff={staff} />;
+  const session = await getSession();
+
+  return (
+    <AdminOfficesView
+      initialStaff={staff}
+      assignedCampus={session!.campus}
+    />
+  );
 }

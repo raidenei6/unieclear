@@ -8,12 +8,13 @@ const officeValues = OFFICE_DEPARTMENTS.map((o) => o.value) as [
 
 export const CreateUserSchema = z
   .object({
-    name: z.string().min(1, "Name is required"),
-    email: z.string().email("Valid email is required"),
+    name: z.string().optional(),
     password: z.string().min(8, "Password must be at least 8 characters"),
     role: z.enum(["student", "office", "registrar"]),
     campus: z.string().min(1),
     studentId: z.string().optional(),
+    ismisId: z.string().optional(),
+    college: z.string().optional(),
     course: z.string().optional(),
     year: z.string().optional(),
     office: z.preprocess(
@@ -33,22 +34,36 @@ export const CreateUserSchema = z
       if (!data.studentId?.trim()) {
         ctx.addIssue({
           code: "custom",
-          message: "Student ID is required",
+          message: "School ID is required",
+          path: ["studentId"],
+        });
+      } else if (!/^\d{6,10}$/.test(data.studentId.trim())) {
+        ctx.addIssue({
+          code: "custom",
+          message: "School ID must be a 6–10 digit number (e.g., 527190)",
           path: ["studentId"],
         });
       }
-      if (!data.course?.trim()) {
+    }
+    if (data.role === "office" || data.role === "registrar") {
+      if (!data.name?.trim()) {
         ctx.addIssue({
           code: "custom",
-          message: "Course is required",
-          path: ["course"],
+          message: "Name is required",
+          path: ["name"],
         });
       }
-      if (!data.year?.trim()) {
+      if (!data.ismisId?.trim()) {
         ctx.addIssue({
           code: "custom",
-          message: "Year level is required",
-          path: ["year"],
+          message: "ISMIS ID is required",
+          path: ["ismisId"],
+        });
+      } else if (!/^\d{6,10}$/.test(data.ismisId.trim())) {
+        ctx.addIssue({
+          code: "custom",
+          message: "ISMIS ID must be a 6–10 digit number (e.g., 123456)",
+          path: ["ismisId"],
         });
       }
     }

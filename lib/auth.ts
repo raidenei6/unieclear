@@ -7,7 +7,7 @@ export { ROLES };
 
 type DevSessionPayload = {
   uid: string;
-  email: string;
+  userId: string;
   role: Role;
   campus: string;
   name?: string;

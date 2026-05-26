@@ -1,4 +1,5 @@
 import { createUser } from "@/lib/actions/admin-user-actions";
+import { getSession } from "@/lib/auth";
 import { fetchInternalApi } from "@/lib/server-fetch";
 import type { AdminDashboardStats, AdminUser } from "@/types/eclearance";
 import { AdminDashboardView } from "./_components/admin-dashboard-view";
@@ -8,6 +9,8 @@ export default async function AdminDashboardPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  const session = await getSession();
+  const assignedCampus = session!.campus;
   const params = await searchParams;
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
@@ -32,6 +35,7 @@ export default async function AdminDashboardPage({
       stats={statsRes.data}
       initialUsers={usersRes.data}
       onCreateUser={createUser}
+      assignedCampus={assignedCampus}
     />
   );
 }

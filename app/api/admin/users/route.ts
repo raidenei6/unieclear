@@ -15,12 +15,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const sp = req.nextUrl.searchParams;
-    const users = listAdminUsers({
-      q: sp.get("q") ?? undefined,
-      role: sp.get("role") ?? undefined,
-      campus: sp.get("campus") ?? undefined,
-      status: sp.get("status") ?? undefined,
-    });
+    const users = listAdminUsers(
+      {
+        q: sp.get("q") ?? undefined,
+        role: sp.get("role") ?? undefined,
+        campus: sp.get("campus") ?? undefined,
+        status: sp.get("status") ?? undefined,
+      },
+      session.campus
+    );
 
     return NextResponse.json({ data: users });
   } catch (error) {

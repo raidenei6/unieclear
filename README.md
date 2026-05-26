@@ -23,7 +23,8 @@ University e-clearance dashboard built with **Next.js App Router**, following th
 | Student | `/student/dashboard`, `/student/status` |
 | Office | `/office/dashboard`, `/office/evaluations` |
 | Registrar | `/registrar/dashboard`, `/registrar/monitoring` |
-| Admin | `/admin/dashboard`, `/admin/users` |
+| Super Admin | `/super-admin/dashboard`, `/super-admin/admins` |
+| Campus Admin | `/admin/dashboard`, `/admin/users`, `/admin/students`, `/admin/offices` |
 
 ## Getting started
 
@@ -35,13 +36,29 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-**Super Admin (default, not listed in User Management):** `admin@bisu.edu.ph` / `password`
+**Super Admin (head of all campuses):** `SADMIN-00001` / `password`  
+Creates campus admin accounts at `/super-admin/dashboard`.
 
-Other users are created in Super Admin → Dashboard. Without Supabase env vars, created accounts use the dev registry for login.
+**Campus Admin (per campus):** `CADMIN-10001` / `password` (BISU Main)  
+Creates students, office staff, and registrars for their assigned campus only.
+
+**Other accounts (created by Campus Admin):**
+- Students sign in with **School ID** + password
+- Office staff and registrars sign in with **ISMIS ID** + password
+
+Without Supabase env vars, created accounts use the dev registry for login.
+
+**ID formats**
+- **Student ID**: 6–10 digit number (example: `179513`)
+- **ISMIS ID**: 6–10 digit number (example: `123456`)
+
+## Database (Supabase)
+
+Schema migrations: [`supabase/migrations/`](supabase/migrations/) — see [`docs/DATABASE.md`](docs/DATABASE.md) for ERD mapping and apply instructions.
 
 ## Next steps
 
-1. Create Supabase tables (users, clearances, office_status, etc.)
+1. Apply Supabase migrations (`supabase db push` or SQL Editor)
 2. Replace `lib/mock-data.ts` usage in API routes with Supabase queries
 3. Add `middleware.ts` for edge session refresh (optional)
 4. Wire remaining server actions (evaluations, clearance cycles)

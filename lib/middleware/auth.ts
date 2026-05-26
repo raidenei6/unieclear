@@ -15,3 +15,7 @@ export async function requireRole(role: Role): Promise<void> {
 export async function requireAdmin(): Promise<void> {
   await requireRole(ROLES.ADMIN);
 }
+
+export async function requireSuperAdmin(): Promise<void> {
+  await requireRole(ROLES.SUPER_ADMIN);
+}

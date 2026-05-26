@@ -15,12 +15,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const sp = req.nextUrl.searchParams;
-    const offices = listOfficeStaff({
-      q: sp.get("q") ?? undefined,
-      campus: sp.get("campus") ?? undefined,
-      status: sp.get("status") ?? undefined,
-      office: sp.get("office") ?? undefined,
-    });
+    const offices = listOfficeStaff(
+      {
+        q: sp.get("q") ?? undefined,
+        campus: sp.get("campus") ?? undefined,
+        status: sp.get("status") ?? undefined,
+        office: sp.get("office") ?? undefined,
+      },
+      session.campus
+    );
 
     return NextResponse.json({ data: offices });
   } catch (error) {

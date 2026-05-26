@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isSupabaseConfigured } from "@/lib/auth";
+import { getSession, isSupabaseConfigured } from "@/lib/auth";
 import { createAdminUser } from "@/lib/data/admin-users";
 import { requireAdmin } from "@/lib/middleware/auth";
 import { logServerError } from "@/lib/logging";
@@ -10,14 +10,20 @@ import type { CreateUserInput } from "@/types/eclearance";
 
 export async function createUser(data: CreateUserInput): Promise<void> {
   await requireAdmin();
-  const validated = CreateUserSchema.parse(data);
+  const session = await getSession();
+  const campusScope = session?.campus;
+  const validated = CreateUserSchema.parse({
+    ...data,
+    campus: campusScope ?? data.campus,
+    name: data.role === "student" ? "" : data.name,
+  });
 
   try {
     if (isSupabaseConfigured()) {
       // TODO: supabase.auth.admin.createUser + profiles insert
-      createAdminUser(validated);
+      createAdminUser(validated, campusScope);
     } else {
-      createAdminUser(validated);
+      createAdminUser(validated, campusScope);
     }
 
     revalidatePath("/admin/dashboard");

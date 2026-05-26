@@ -15,21 +15,23 @@ interface AdminDashboardViewProps {
   stats: AdminDashboardStats;
   initialUsers: AdminUser[];
   onCreateUser: (data: CreateUserInput) => Promise<void>;
+  assignedCampus: string;
 }
 
 export function AdminDashboardView({
   stats,
   initialUsers,
   onCreateUser,
+  assignedCampus,
 }: AdminDashboardViewProps) {
   return (
     <div className="max-w-[1440px] mx-auto p-8">
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">
-          Super Admin Dashboard
+          Admin Dashboard
         </h1>
         <p className="text-muted-foreground">
-          Overview and user management
+          Manage students and office staff for {assignedCampus}
         </p>
       </div>
 
@@ -58,6 +60,7 @@ export function AdminDashboardView({
         initialUsers={initialUsers}
         onCreateUser={onCreateUser}
         basePath="/admin/dashboard"
+        fixedCampus={assignedCampus}
       />
     </div>
   );

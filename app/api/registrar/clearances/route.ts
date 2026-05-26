@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSession, ROLES } from "@/lib/auth";
+import { listClearancesByCampus } from "@/lib/data/clearances";
 import { logServerError } from "@/lib/logging";
-import { mockClearanceCycles } from "@/lib/mock-data";
 
 export async function GET() {
   const session = await getSession();
@@ -14,7 +14,8 @@ export async function GET() {
   }
 
   try {
-    return NextResponse.json({ data: mockClearanceCycles });
+    const clearances = listClearancesByCampus(session.campus);
+    return NextResponse.json({ data: clearances });
   } catch (error) {
     logServerError("api.registrar.clearances", error, { uid: session.uid });
     return NextResponse.json(

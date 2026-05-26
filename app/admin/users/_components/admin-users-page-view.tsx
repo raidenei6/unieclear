@@ -6,11 +6,13 @@ import type { AdminUser, CreateUserInput } from "@/types/eclearance";
 interface AdminUsersPageViewProps {
   initialUsers: AdminUser[];
   onCreateUser: (data: CreateUserInput) => Promise<void>;
+  assignedCampus: string;
 }
 
 export function AdminUsersPageView({
   initialUsers,
   onCreateUser,
+  assignedCampus,
 }: AdminUsersPageViewProps) {
   return (
     <div className="max-w-[1440px] mx-auto p-8">
@@ -18,7 +20,9 @@ export function AdminUsersPageView({
         <h1 className="font-heading text-2xl font-semibold mb-2">
           User Management
         </h1>
-        <p className="text-muted-foreground">Create and manage system users</p>
+        <p className="text-muted-foreground">
+          Create and manage users for {assignedCampus}
+        </p>
       </div>
 
       <AdminUsersPanel
@@ -26,6 +30,7 @@ export function AdminUsersPageView({
         onCreateUser={onCreateUser}
         basePath="/admin/users"
         showTitle={false}
+        fixedCampus={assignedCampus}
       />
     </div>
   );

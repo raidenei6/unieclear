@@ -1,22 +1,41 @@
 "use client";
 
-import { AdminStudentsPanel } from "@/components/shared/eclearance/admin-students-panel";
-import type { AdminUser } from "@/types/eclearance";
+import { AdminStudentUploadPanel } from "@/components/shared/eclearance/admin-student-upload-panel";
+import { AdminStudentsRosterPanel } from "@/components/shared/eclearance/admin-students-roster-panel";
+import type {
+  RosterImportResult,
+  StudentRosterEntry,
+} from "@/types/eclearance";
 
 interface AdminStudentsViewProps {
-  initialStudents: AdminUser[];
+  initialStudents: StudentRosterEntry[];
+  assignedCampus: string;
+  rosterStats: { total: number; withAccount: number };
+  onUploadFile: (formData: FormData) => Promise<RosterImportResult>;
 }
 
-export function AdminStudentsView({ initialStudents }: AdminStudentsViewProps) {
+export function AdminStudentsView({
+  initialStudents,
+  assignedCampus,
+  rosterStats,
+  onUploadFile,
+}: AdminStudentsViewProps) {
   return (
     <div className="max-w-[1440px] mx-auto p-8">
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">Students</h1>
         <p className="text-muted-foreground">
-          View and filter all registered student accounts
+          Upload an Excel file for {assignedCampus}, then create login accounts by School ID only.
         </p>
       </div>
-      <AdminStudentsPanel initialStudents={initialStudents} />
+
+      <AdminStudentUploadPanel
+        totalRoster={rosterStats.total}
+        withAccount={rosterStats.withAccount}
+        onUploadFile={onUploadFile}
+      />
+
+      <AdminStudentsRosterPanel initialStudents={initialStudents} />
     </div>
   );
 }

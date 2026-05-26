@@ -9,7 +9,7 @@ import type {
 
 export const mockStudentClearance: StudentClearanceData = {
   studentInfo: {
-    studentId: "2021-00123",
+    studentId: "179513",
     name: "Juan Dela Cruz",
     course: "BSIT",
     year: "4th Year",
@@ -62,15 +62,15 @@ export const mockClearanceCycles: ClearanceCycle[] = [
 ];
 
 export const mockEvaluationStudents: EvaluationStudent[] = [
-  { id: 1, studentId: "2021-00123", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", status: "Pending" },
-  { id: 2, studentId: "2021-00456", name: "Maria Santos", course: "BSCS", year: "3rd Year", status: "Cleared" },
-  { id: 3, studentId: "2021-00789", name: "Pedro Garcia", course: "BSIT", year: "4th Year", status: "Not Cleared" },
-  { id: 4, studentId: "2021-01234", name: "Ana Lopez", course: "BSIS", year: "2nd Year", status: "Pending" },
+  { id: 1, studentId: "179513", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", status: "Pending" },
+  { id: 2, studentId: "179514", name: "Maria Santos", course: "BSCS", year: "3rd Year", status: "Cleared" },
+  { id: 3, studentId: "179515", name: "Pedro Garcia", course: "BSIT", year: "4th Year", status: "Not Cleared" },
+  { id: 4, studentId: "179516", name: "Ana Lopez", course: "BSIS", year: "2nd Year", status: "Pending" },
 ];
 
 export const mockMonitoringStudents: MonitoringStudent[] = [
-  { id: 1, studentId: "2021-00123", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 5, pending: 2, notCleared: 1 },
-  { id: 2, studentId: "2021-00456", name: "Maria Santos", course: "BSCS", year: "3rd Year", campus: "BISU Clarin", totalOffices: 8, cleared: 8, pending: 0, notCleared: 0 },
-  { id: 3, studentId: "2021-00789", name: "Pedro Garcia", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 3, pending: 4, notCleared: 1 },
-  { id: 4, studentId: "2021-01234", name: "Ana Lopez", course: "BSIS", year: "2nd Year", campus: "BISU Balilihan", totalOffices: 8, cleared: 6, pending: 2, notCleared: 0 },
+  { id: 1, studentId: "179513", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 5, pending: 2, notCleared: 1 },
+  { id: 2, studentId: "179514", name: "Maria Santos", course: "BSCS", year: "3rd Year", campus: "BISU Clarin", totalOffices: 8, cleared: 8, pending: 0, notCleared: 0 },
+  { id: 3, studentId: "179515", name: "Pedro Garcia", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 3, pending: 4, notCleared: 1 },
+  { id: 4, studentId: "179516", name: "Ana Lopez", course: "BSIS", year: "2nd Year", campus: "BISU Balilihan", totalOffices: 8, cleared: 6, pending: 2, notCleared: 0 },
 ];

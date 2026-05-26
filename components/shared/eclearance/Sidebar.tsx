@@ -12,7 +12,7 @@ import {
   LogOut,
   GraduationCap,
 } from "lucide-react";
-import type { Role } from "@/lib/constants";
+import { ROLE_LABELS, type Role } from "@/lib/constants";
 
 interface SidebarProps {
   role: Role;
@@ -25,6 +25,10 @@ const MENU: Record<
   Role,
   { href: string; label: string; icon: typeof LayoutDashboard }[]
 > = {
+  super_admin: [
+    { href: "/super-admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/super-admin/admins", label: "Campus Admins", icon: Users },
+  ],
   admin: [
     { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/users", label: "User Management", icon: Users },
@@ -92,7 +96,9 @@ export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
           <UserCircle className="w-8 h-8 text-muted-foreground" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium truncate">{userName || "User"}</p>
-            <p className="text-xs text-muted-foreground capitalize">{role}</p>
+            <p className="text-xs text-muted-foreground">
+              {ROLE_LABELS[role]}
+            </p>
             {campus && (
               <p className="text-xs text-muted-foreground">{campus}</p>
             )}

@@ -21,13 +21,18 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { CAMPUSES, COURSES, USER_STATUSES, YEAR_LEVELS } from "@/lib/constants";
+import { getAccountLoginId } from "@/lib/user-account";
 import type { AdminUser } from "@/types/eclearance";
 
 interface AdminStudentsPanelProps {
   initialStudents: AdminUser[];
+  hideCampus?: boolean;
 }
 
-export function AdminStudentsPanel({ initialStudents }: AdminStudentsPanelProps) {
+export function AdminStudentsPanel({
+  initialStudents,
+  hideCampus = false,
+}: AdminStudentsPanelProps) {
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -60,7 +65,7 @@ export function AdminStudentsPanel({ initialStudents }: AdminStudentsPanelProps)
           <div className="flex-1 relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
-              placeholder="Search name, email, or student ID..."
+                placeholder="Search name or school ID..."
               defaultValue={params.get("q") ?? ""}
               onChange={(e) => pushParams({ q: e.target.value || undefined })}
               className="pl-10"
@@ -90,18 +95,20 @@ export function AdminStudentsPanel({ initialStudents }: AdminStudentsPanelProps)
               </option>
             ))}
           </Select>
-          <Select
-            className="w-full lg:w-44"
-            defaultValue={params.get("campus") ?? "all"}
-            onChange={(e) => pushParams({ campus: e.target.value })}
-          >
-            <option value="all">All Campuses</option>
-            {CAMPUSES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
+          {!hideCampus && (
+            <Select
+              className="w-full lg:w-44"
+              defaultValue={params.get("campus") ?? "all"}
+              onChange={(e) => pushParams({ campus: e.target.value })}
+            >
+              <option value="all">All Campuses</option>
+              {CAMPUSES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </Select>
+          )}
           <Select
             className="w-full lg:w-36"
             defaultValue={params.get("status") ?? "all"}
@@ -125,26 +132,26 @@ export function AdminStudentsPanel({ initialStudents }: AdminStudentsPanelProps)
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Student ID</TableHead>
+                  <TableHead>School ID</TableHead>
                   <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
+                  <TableHead>College</TableHead>
                   <TableHead>Course</TableHead>
                   <TableHead>Year</TableHead>
-                  <TableHead>Campus</TableHead>
+                  {!hideCampus && <TableHead>Campus</TableHead>}
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {students.map((student) => (
-                  <TableRow key={student.email}>
+                  <TableRow key={getAccountLoginId(student)}>
                     <TableCell className="font-mono font-medium">
                       {student.studentId ?? "—"}
                     </TableCell>
                     <TableCell className="font-medium">{student.name}</TableCell>
-                    <TableCell>{student.email}</TableCell>
+                    <TableCell>{student.college ?? "—"}</TableCell>
                     <TableCell>{student.course ?? "—"}</TableCell>
                     <TableCell>{student.year ?? "—"}</TableCell>
-                    <TableCell>{student.campus}</TableCell>
+                    {!hideCampus && <TableCell>{student.campus}</TableCell>}
                     <TableCell>
                       <Badge
                         variant={

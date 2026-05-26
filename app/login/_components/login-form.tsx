@@ -39,14 +39,17 @@ export function LoginForm() {
             )}
 
             <div>
-              <label className="block text-sm mb-2">Email</label>
+              <label className="block text-sm mb-2">User ID</label>
               <Input
-                name="email"
-                type="email"
-                placeholder="your.email@bisu.edu.ph"
-                autoComplete="email"
+                name="userId"
+                placeholder="School ID, ISMIS ID, or Admin ID"
+                autoComplete="username"
                 required
               />
+              <p className="text-xs text-muted-foreground mt-1">
+                Students: School ID. Office/Registrar: ISMIS ID. Admins: Admin ID
+                (e.g. SADMIN-00001, CADMIN-10001).
+              </p>
             </div>
 
             <div>

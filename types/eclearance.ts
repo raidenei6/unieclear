@@ -2,11 +2,12 @@ import type { Role } from "@/lib/constants";
 
 export type SessionUser = {
   uid: string;
-  email: string;
+  userId: string;
   role: Role;
   campus: string;
   name?: string;
   office?: string;
+  email?: string;
 };
 
 export type OfficeClearanceStatus = {
@@ -38,14 +39,16 @@ export type StudentClearanceData = {
 export type AdminUser = {
   id: number;
   name: string;
-  email: string;
   role: string;
   campus: string;
   status: string;
   office?: string;
   studentId?: string;
+  ismisId?: string;
+  college?: string;
   course?: string;
   year?: string;
+  email?: string;
 };
 
 export type AdminDashboardStats = {
@@ -71,6 +74,33 @@ export type EvaluationStudent = {
   course: string;
   year: string;
   status: string;
+  remarks?: string;
+};
+
+export type CreateClearanceInput = {
+  schoolYear: string;
+  semester: string;
+};
+
+export type StudentRosterEntry = {
+  schoolId: string;
+  lastName: string;
+  firstName: string;
+  middleName?: string;
+  sex: "M" | "F";
+  address: string;
+  dateOfBirth: string;
+  college: string;
+  course: string;
+  yearLevel: string;
+  campus: string;
+  hasAccount?: boolean;
+};
+
+export type RosterImportResult = {
+  imported: number;
+  updated: number;
+  total: number;
 };
 
 export type MonitoringStudent = {
@@ -87,13 +117,37 @@ export type MonitoringStudent = {
 };
 
 export type CreateUserInput = {
-  name: string;
-  email: string;
+  name?: string;
   password: string;
   role: string;
   campus: string;
   studentId?: string;
+  ismisId?: string;
+  college?: string;
   course?: string;
   year?: string;
   office?: string;
 };
+
+export type CampusAdmin = {
+  id: number;
+  adminId: string;
+  firstName: string;
+  lastName: string;
+  campus: string;
+  status: string;
+};
+
+export type CreateCampusAdminInput = {
+  adminId: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  campus: string;
+};
+
+export type SuperAdminDashboardStats = {
+  label: string;
+  value: string;
+  color: string;
+}[];

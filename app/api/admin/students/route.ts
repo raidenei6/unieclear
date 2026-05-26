@@ -15,13 +15,16 @@ export async function GET(req: NextRequest) {
 
   try {
     const sp = req.nextUrl.searchParams;
-    const students = listStudents({
-      q: sp.get("q") ?? undefined,
-      campus: sp.get("campus") ?? undefined,
-      status: sp.get("status") ?? undefined,
-      course: sp.get("course") ?? undefined,
-      year: sp.get("year") ?? undefined,
-    });
+    const students = listStudents(
+      {
+        q: sp.get("q") ?? undefined,
+        campus: sp.get("campus") ?? undefined,
+        status: sp.get("status") ?? undefined,
+        course: sp.get("course") ?? undefined,
+        year: sp.get("year") ?? undefined,
+      },
+      session.campus
+    );
 
     return NextResponse.json({ data: students });
   } catch (error) {

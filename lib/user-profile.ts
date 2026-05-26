@@ -1,5 +1,5 @@
 import type { User } from "@supabase/supabase-js";
-import { ROLES, type Role } from "@/lib/constants";
+import { ALL_CAMPUSES_LABEL, ROLES, type Role } from "@/lib/constants";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionUser } from "@/types/eclearance";
 
@@ -38,7 +38,13 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     if (profile.office) office = profile.office;
   }
 
-  if (!role || !campus) {
+  if (!role) {
+    return null;
+  }
+
+  if (role === ROLES.SUPER_ADMIN) {
+    campus = campus || ALL_CAMPUSES_LABEL;
+  } else if (!campus) {
     return null;
   }
 
@@ -46,12 +52,20 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     return null;
   }
 
+  const userId =
+    (user.user_metadata?.student_id as string) ??
+    (user.user_metadata?.ismis_id as string) ??
+    (user.user_metadata?.user_id as string) ??
+    user.email ??
+    "";
+
   return {
     uid: user.id,
-    email: user.email ?? "",
+    userId,
     role,
     campus,
     name,
     office,
+    email: user.email ?? undefined,
   };
 }

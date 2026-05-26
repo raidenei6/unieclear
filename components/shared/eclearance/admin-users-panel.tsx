@@ -28,6 +28,7 @@ import {
   USER_STATUSES,
   YEAR_LEVELS,
 } from "@/lib/constants";
+import { getAccountLoginId } from "@/lib/user-account";
 import type { AdminUser, CreateUserInput } from "@/types/eclearance";
 
 interface AdminUsersPanelProps {
@@ -35,15 +36,18 @@ interface AdminUsersPanelProps {
   onCreateUser: (data: CreateUserInput) => Promise<void>;
   basePath?: string;
   showTitle?: boolean;
+  /** Campus assigned by Super Admin; locks create form and hides campus filter */
+  fixedCampus?: string;
 }
 
 const emptyForm: CreateUserInput = {
   name: "",
-  email: "",
   password: "",
   role: "student",
   campus: CAMPUSES[0].value,
   studentId: "",
+  ismisId: "",
+  college: "",
   course: "",
   year: "",
   office: "",
@@ -54,6 +58,7 @@ export function AdminUsersPanel({
   onCreateUser,
   basePath = "/admin/dashboard",
   showTitle = true,
+  fixedCampus,
 }: AdminUsersPanelProps) {
   const router = useRouter();
   const params = useSearchParams();
@@ -80,8 +85,19 @@ export function AdminUsersPanel({
 
   const closeModal = () => {
     setShowCreateModal(false);
-    setFormData(emptyForm);
+    setFormData({
+      ...emptyForm,
+      campus: fixedCampus ?? CAMPUSES[0].value,
+    });
     setFormError(null);
+  };
+
+  const openCreateModal = () => {
+    setFormData({
+      ...emptyForm,
+      campus: fixedCampus ?? CAMPUSES[0].value,
+    });
+    setShowCreateModal(true);
   };
 
   const handleSubmitUser = async (e: React.FormEvent) => {
@@ -107,7 +123,7 @@ export function AdminUsersPanel({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {showTitle && <CardTitle>Created Users</CardTitle>}
             {!showTitle && <CardTitle>Users</CardTitle>}
-            <Button size="sm" onClick={() => setShowCreateModal(true)}>
+            <Button size="sm" onClick={openCreateModal}>
               <Plus className="w-4 h-4" />
               Create User
             </Button>
@@ -118,7 +134,7 @@ export function AdminUsersPanel({
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
-                placeholder="Search by name or email..."
+                placeholder="Search by name or ID..."
                 defaultValue={params.get("q") ?? ""}
                 onChange={(e) => pushParams({ q: e.target.value || undefined })}
                 className="pl-10"
@@ -134,18 +150,20 @@ export function AdminUsersPanel({
               <option value="office">Office Staff</option>
               <option value="registrar">Registrar</option>
             </Select>
-            <Select
-              className="w-full lg:w-44"
-              defaultValue={params.get("campus") ?? "all"}
-              onChange={(e) => pushParams({ campus: e.target.value })}
-            >
-              <option value="all">All Campuses</option>
-              {CAMPUSES.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </Select>
+            {!fixedCampus && (
+              <Select
+                className="w-full lg:w-44"
+                defaultValue={params.get("campus") ?? "all"}
+                onChange={(e) => pushParams({ campus: e.target.value })}
+              >
+                <option value="all">All Campuses</option>
+                {CAMPUSES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            )}
             <Select
               className="w-full lg:w-40"
               defaultValue={params.get("status") ?? "all"}
@@ -170,20 +188,22 @@ export function AdminUsersPanel({
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
-                    <TableHead>Email</TableHead>
+                    <TableHead>ID</TableHead>
                     <TableHead>Role</TableHead>
-                    <TableHead>Campus</TableHead>
+                    {!fixedCampus && <TableHead>Campus</TableHead>}
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {users.map((user) => (
-                    <TableRow key={user.email}>
+                    <TableRow key={getAccountLoginId(user)}>
                       <TableCell className="font-medium">{user.name}</TableCell>
-                      <TableCell>{user.email}</TableCell>
+                      <TableCell className="font-mono">
+                        {getAccountLoginId(user)}
+                      </TableCell>
                       <TableCell>{user.role}</TableCell>
-                      <TableCell>{user.campus}</TableCell>
+                      {!fixedCampus && <TableCell>{user.campus}</TableCell>}
                       <TableCell>
                         <Badge
                           variant={
@@ -232,17 +252,12 @@ export function AdminUsersPanel({
                 {formError && (
                   <p className="text-sm text-error text-center">{formError}</p>
                 )}
+                {formData.role === "student" && (
+                  <p className="text-sm text-muted-foreground">
+                    Student details are loaded from the uploaded roster. Enter only the School ID and password.
+                  </p>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm mb-2">Full Name *</label>
-                    <Input
-                      value={formData.name}
-                      onChange={(e) =>
-                        setFormData({ ...formData, name: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
                   <div>
                     <label className="block text-sm mb-2">Role *</label>
                     <Select
@@ -252,6 +267,12 @@ export function AdminUsersPanel({
                         setFormData({
                           ...formData,
                           role,
+                          studentId: role === "student" ? formData.studentId : "",
+                          ismisId:
+                            role === "office" || role === "registrar"
+                              ? formData.ismisId
+                              : "",
+                          college: "",
                           office: role === "office" ? formData.office : "",
                         });
                       }}
@@ -261,17 +282,53 @@ export function AdminUsersPanel({
                       <option value="registrar">Registrar</option>
                     </Select>
                   </div>
-                  <div>
-                    <label className="block text-sm mb-2">Email *</label>
-                    <Input
-                      type="email"
-                      value={formData.email}
-                      onChange={(e) =>
-                        setFormData({ ...formData, email: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
+                  {formData.role !== "student" && (
+                    <div>
+                      <label className="block text-sm mb-2">Full Name *</label>
+                      <Input
+                        value={formData.name}
+                        onChange={(e) =>
+                          setFormData({ ...formData, name: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+                  )}
+                  {formData.role === "student" && (
+                    <div>
+                      <label className="block text-sm mb-2">School ID *</label>
+                      <Input
+                        value={formData.studentId}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            studentId: e.target.value,
+                          })
+                        }
+                        inputMode="numeric"
+                        placeholder="e.g., 527190"
+                        required
+                      />
+                    </div>
+                  )}
+                  {(formData.role === "office" ||
+                    formData.role === "registrar") && (
+                    <div>
+                      <label className="block text-sm mb-2">ISMIS ID *</label>
+                      <Input
+                        value={formData.ismisId}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            ismisId: e.target.value,
+                          })
+                        }
+                        inputMode="numeric"
+                        placeholder="e.g., 123456"
+                        required
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm mb-2">Password *</label>
                     <Input
@@ -284,71 +341,27 @@ export function AdminUsersPanel({
                       minLength={8}
                     />
                   </div>
-                  <div>
-                    <label className="block text-sm mb-2">Campus *</label>
-                    <Select
-                      value={formData.campus}
-                      onChange={(e) =>
-                        setFormData({ ...formData, campus: e.target.value })
-                      }
-                    >
-                      {CAMPUSES.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                  {formData.role === "student" && (
-                    <>
-                      <div>
-                        <label className="block text-sm mb-2">Student ID *</label>
-                        <Input
-                          value={formData.studentId}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              studentId: e.target.value,
-                            })
-                          }
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm mb-2">Course *</label>
-                        <Select
-                          value={formData.course}
-                          onChange={(e) =>
-                            setFormData({ ...formData, course: e.target.value })
-                          }
-                          required
-                        >
-                          <option value="">Select Course</option>
-                          {COURSES.map((c) => (
-                            <option key={c.value} value={c.value}>
-                              {c.label}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                      <div>
-                        <label className="block text-sm mb-2">Year Level *</label>
-                        <Select
-                          value={formData.year}
-                          onChange={(e) =>
-                            setFormData({ ...formData, year: e.target.value })
-                          }
-                          required
-                        >
-                          <option value="">Select Year</option>
-                          {YEAR_LEVELS.map((y) => (
-                            <option key={y} value={y}>
-                              {y}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    </>
+                  {fixedCampus ? (
+                    <div>
+                      <label className="block text-sm mb-2">Campus</label>
+                      <Input value={fixedCampus} disabled />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-sm mb-2">Campus *</label>
+                      <Select
+                        value={formData.campus}
+                        onChange={(e) =>
+                          setFormData({ ...formData, campus: e.target.value })
+                        }
+                      >
+                        {CAMPUSES.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
                   )}
                   {formData.role === "office" && (
                     <div>

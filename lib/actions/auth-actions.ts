@@ -15,7 +15,7 @@ import { LoginSchema } from "@/lib/validators/auth";
 
 export async function signIn(formData: FormData) {
   const parsed = LoginSchema.safeParse({
-    email: formData.get("email"),
+    userId: formData.get("userId"),
     password: formData.get("password"),
   });
 
@@ -23,7 +23,7 @@ export async function signIn(formData: FormData) {
     return { error: parsed.error.flatten().fieldErrors };
   }
 
-  const { email, password } = parsed.data;
+  const { userId, password } = parsed.data;
 
   try {
     if (isSupabaseConfigured()) {
@@ -33,7 +33,7 @@ export async function signIn(formData: FormData) {
       }
 
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: userId.includes("@") ? userId : `${userId}@bisu.local`,
         password,
       });
 
@@ -60,18 +60,18 @@ export async function signIn(formData: FormData) {
       redirect(ROLE_HOME[profile.role]);
     }
 
-    const devUser = findDevUser(email, password);
+    const devUser = findDevUser(userId, password);
     if (!devUser) {
       return {
         error: {
-          _form: ["Invalid email or password."],
+          _form: ["Invalid ID or password."],
         },
       };
     }
 
     await setDevSession({
-      uid: `dev-${devUser.email}`,
-      email: devUser.email,
+      uid: `dev-${devUser.loginId}`,
+      userId: devUser.loginId,
       role: devUser.role,
       campus: devUser.campus,
       name: devUser.name,
