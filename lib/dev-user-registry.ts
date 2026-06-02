@@ -2,7 +2,9 @@ import { ALL_CAMPUSES_LABEL, ROLES, type Role } from "@/lib/constants";
 
 export type DevAccount = {
   loginId: string;
-  password: string;
+  /** Dev/local only; production students use self-registration. */
+  password?: string;
+  email?: string;
   role: Role;
   campus: string;
   name: string;
@@ -63,8 +65,13 @@ export function findDevUser(
   password: string
 ): DevAccount | null {
   const account = registry.get(loginId.toLowerCase());
-  if (!account || account.password !== password) {
+  if (!account) return null;
+  if (!account.password || account.password !== password) {
     return null;
   }
   return account;
+}
+
+export function findDevUserByLoginId(loginId: string): DevAccount | null {
+  return registry.get(loginId.toLowerCase()) ?? null;
 }

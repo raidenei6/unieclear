@@ -33,11 +33,21 @@ export const CAMPUSES = [
   { value: "BISU Balilihan", label: "BISU Balilihan Campus" },
 ] as const;
 
+/** Official student email domain for student registration. */
+export const BISU_STUDENT_EMAIL_DOMAIN = "@bisu.edu.ph";
+
+/** Maps app campus labels to `campuses.id` in Supabase (see seed order). */
+export const CAMPUS_ID_BY_NAME: Record<string, number> = {
+  "BISU Main": 1,
+  "BISU Clarin": 2,
+  "BISU Balilihan": 3,
+};
+
 export const CLEARANCE_STATUSES = ["Cleared", "Pending", "Not Cleared"] as const;
 
 export const USER_STATUSES = ["Active", "Inactive"] as const;
 
-export const SEMESTERS = ["1st Semester", "2nd Semester", "Summer"] as const;
+export const SEMESTERS = ["1", "2", "S"] as const;
 
 /** Default / sample school years for clearance period selectors */
 export const SAMPLE_SCHOOL_YEARS = [
@@ -46,24 +56,25 @@ export const SAMPLE_SCHOOL_YEARS = [
   "2023-2024",
 ] as const;
 
-/** Semester dropdown: display label (1, 2) maps to stored value */
+/** Semester options for clearance period selectors (registrar, office). */
 export const SEMESTER_OPTIONS = [
-  { value: "1st Semester", label: "1" },
-  { value: "2nd Semester", label: "2" },
-  { value: "Summer", label: "Summer" },
+  { value: "1", label: "1" },
+  { value: "2", label: "2" },
+  { value: "S", label: "S" },
 ] as const;
 
 export const DEFAULT_SCHOOL_YEAR = "2025-2026";
-export const DEFAULT_SEMESTER = "1st Semester";
+export const DEFAULT_SEMESTER = "1";
 
 export function normalizeSemester(value: string): string {
   const trimmed = value.trim();
-  const byLabel = SEMESTER_OPTIONS.find(
+  const byOption = SEMESTER_OPTIONS.find(
     (o) => o.label === trimmed || o.value === trimmed
   );
-  if (byLabel) return byLabel.value;
-  if (trimmed === "1") return "1st Semester";
-  if (trimmed === "2") return "2nd Semester";
+  if (byOption) return byOption.value;
+  if (trimmed === "1st Semester") return "1";
+  if (trimmed === "2nd Semester") return "2";
+  if (trimmed === "Summer") return "S";
   return trimmed;
 }
 

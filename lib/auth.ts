@@ -12,6 +12,7 @@ type DevSessionPayload = {
   campus: string;
   name?: string;
   office?: string;
+  email?: string;
 };
 
 async function getDevSession(): Promise<SessionUser | null> {

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { ROLE_HOME } from "@/lib/constants";
-import { LoginForm } from "./_components/login-form";
+import { StudentLoginForm } from "./_components/student-login-form";
 
 export default async function LoginPage() {
   const session = await getSession();
@@ -9,5 +9,5 @@ export default async function LoginPage() {
     redirect(ROLE_HOME[session.role]);
   }
 
-  return <LoginForm />;
+  return <StudentLoginForm />;
 }

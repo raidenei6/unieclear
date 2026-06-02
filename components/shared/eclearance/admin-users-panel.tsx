@@ -29,11 +29,13 @@ import {
   YEAR_LEVELS,
 } from "@/lib/constants";
 import { getAccountLoginId } from "@/lib/user-account";
-import type { AdminUser, CreateUserInput } from "@/types/eclearance";
+import { BISU_STUDENT_EMAIL_DOMAIN } from "@/lib/constants";
+import type { AdminUser, CreateUserInput, CreateUserResult } from "@/types/eclearance";
 
 interface AdminUsersPanelProps {
   initialUsers: AdminUser[];
-  onCreateUser: (data: CreateUserInput) => Promise<void>;
+  onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
+  onDeleteUser?: (userId: number, role: string) => Promise<{ message: string }>;
   basePath?: string;
   showTitle?: boolean;
   /** Campus assigned by Super Admin; locks create form and hides campus filter */
@@ -42,8 +44,11 @@ interface AdminUsersPanelProps {
 
 const emptyForm: CreateUserInput = {
   name: "",
+  firstName: "",
+  lastName: "",
   password: "",
-  role: "student",
+  email: "",
+  role: "office",
   campus: CAMPUSES[0].value,
   studentId: "",
   ismisId: "",
@@ -56,6 +61,7 @@ const emptyForm: CreateUserInput = {
 export function AdminUsersPanel({
   initialUsers,
   onCreateUser,
+  onDeleteUser,
   basePath = "/admin/dashboard",
   showTitle = true,
   fixedCampus,
@@ -67,6 +73,12 @@ export function AdminUsersPanel({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [formData, setFormData] = useState<CreateUserInput>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
+  const [createSuccess, setCreateSuccess] = useState<CreateUserResult | null>(
+    null
+  );
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     setUsers(initialUsers);
@@ -90,6 +102,7 @@ export function AdminUsersPanel({
       campus: fixedCampus ?? CAMPUSES[0].value,
     });
     setFormError(null);
+    setCreateSuccess(null);
   };
 
   const openCreateModal = () => {
@@ -97,16 +110,18 @@ export function AdminUsersPanel({
       ...emptyForm,
       campus: fixedCampus ?? CAMPUSES[0].value,
     });
+    setCreateSuccess(null);
     setShowCreateModal(true);
   };
 
   const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setCreateSuccess(null);
     startTransition(async () => {
       try {
-        await onCreateUser(formData);
-        closeModal();
+        const result = await onCreateUser(formData);
+        setCreateSuccess(result);
         router.refresh();
       } catch (err) {
         setFormError(
@@ -114,6 +129,36 @@ export function AdminUsersPanel({
         );
       }
     });
+  };
+
+  const handleDeleteClick = (user: AdminUser) => {
+    setUserToDelete(user);
+    setShowDeleteModal(true);
+    setDeleteError(null);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!userToDelete || !onDeleteUser) return;
+
+    setDeleteError(null);
+    startTransition(async () => {
+      try {
+        await onDeleteUser(userToDelete.id, userToDelete.role);
+        setShowDeleteModal(false);
+        setUserToDelete(null);
+        router.refresh();
+      } catch (err) {
+        setDeleteError(
+          err instanceof Error ? err.message : "Failed to delete user."
+        );
+      }
+    });
+  };
+
+  const closeDeleteModal = () => {
+    setShowDeleteModal(false);
+    setUserToDelete(null);
+    setDeleteError(null);
   };
 
   return (
@@ -146,7 +191,6 @@ export function AdminUsersPanel({
               onChange={(e) => pushParams({ role: e.target.value })}
             >
               <option value="all">All Roles</option>
-              <option value="student">Student</option>
               <option value="office">Office Staff</option>
               <option value="registrar">Registrar</option>
             </Select>
@@ -218,9 +262,15 @@ export function AdminUsersPanel({
                           <Button variant="ghost" size="sm">
                             <Edit className="w-4 h-4" />
                           </Button>
-                          <Button variant="ghost" size="sm">
-                            <Trash2 className="w-4 h-4 text-error" />
-                          </Button>
+                          {onDeleteUser && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteClick(user)}
+                            >
+                              <Trash2 className="w-4 h-4 text-error" />
+                            </Button>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -250,12 +300,22 @@ export function AdminUsersPanel({
             <CardContent>
               <form onSubmit={handleSubmitUser} className="space-y-6">
                 {formError && (
-                  <p className="text-sm text-error text-center">{formError}</p>
+                  <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+                    <p className="text-sm text-red-800 font-medium">{formError}</p>
+                  </div>
                 )}
-                {formData.role === "student" && (
-                  <p className="text-sm text-muted-foreground">
-                    Student details are loaded from the uploaded roster. Enter only the School ID and password.
-                  </p>
+                {createSuccess && (
+                  <div className="rounded-lg border border-success/30 bg-success/10 p-4 text-sm space-y-2">
+                    <p className="text-foreground">{createSuccess.message}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={closeModal}
+                    >
+                      Done
+                    </Button>
+                  </div>
                 )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
@@ -267,78 +327,74 @@ export function AdminUsersPanel({
                         setFormData({
                           ...formData,
                           role,
-                          studentId: role === "student" ? formData.studentId : "",
-                          ismisId:
-                            role === "office" || role === "registrar"
-                              ? formData.ismisId
-                              : "",
-                          college: "",
                           office: role === "office" ? formData.office : "",
                         });
                       }}
                     >
-                      <option value="student">Student</option>
                       <option value="office">Office Staff</option>
                       <option value="registrar">Registrar</option>
                     </Select>
                   </div>
-                  {formData.role !== "student" && (
-                    <div>
-                      <label className="block text-sm mb-2">Full Name *</label>
-                      <Input
-                        value={formData.name}
-                        onChange={(e) =>
-                          setFormData({ ...formData, name: e.target.value })
-                        }
-                        required
-                      />
-                    </div>
-                  )}
-                  {formData.role === "student" && (
-                    <div>
-                      <label className="block text-sm mb-2">School ID *</label>
-                      <Input
-                        value={formData.studentId}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            studentId: e.target.value,
-                          })
-                        }
-                        inputMode="numeric"
-                        placeholder="e.g., 527190"
-                        required
-                      />
-                    </div>
-                  )}
-                  {(formData.role === "office" ||
-                    formData.role === "registrar") && (
-                    <div>
-                      <label className="block text-sm mb-2">ISMIS ID *</label>
-                      <Input
-                        value={formData.ismisId}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            ismisId: e.target.value,
-                          })
-                        }
-                        inputMode="numeric"
-                        placeholder="e.g., 123456"
-                        required
-                      />
-                    </div>
-                  )}
+                  <div>
+                    <label className="block text-sm mb-2">
+                      First Name *
+                    </label>
+                    <Input
+                      value={formData.firstName ?? ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          firstName: e.target.value,
+                        })
+                      }
+                      autoComplete="given-name"
+                      required
+                      disabled={!!createSuccess}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">
+                      Last Name *
+                    </label>
+                    <Input
+                      value={formData.lastName ?? ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          lastName: e.target.value,
+                        })
+                      }
+                      autoComplete="family-name"
+                      required
+                      disabled={!!createSuccess}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">ISMIS ID *</label>
+                    <Input
+                      value={formData.ismisId}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          ismisId: e.target.value,
+                        })
+                      }
+                      inputMode="numeric"
+                      placeholder="e.g., 123456"
+                      required
+                    />
+                  </div>
                   <div>
                     <label className="block text-sm mb-2">Password *</label>
                     <Input
                       type="password"
-                      value={formData.password}
+                      value={formData.password ?? ""}
                       onChange={(e) =>
                         setFormData({ ...formData, password: e.target.value })
                       }
                       required
                       minLength={8}
+                      disabled={!!createSuccess}
                     />
                   </div>
                   {fixedCampus ? (
@@ -392,12 +448,54 @@ export function AdminUsersPanel({
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="flex-1" disabled={isPending}>
+                  <Button
+                    type="submit"
+                    className="flex-1"
+                    disabled={isPending || !!createSuccess}
+                  >
                     <Save className="w-4 h-4" />
                     {isPending ? "Creating..." : "Create User"}
                   </Button>
                 </div>
               </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showDeleteModal && userToDelete && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle>Confirm Delete User</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {deleteError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 mb-4">
+                  <p className="text-sm text-red-800 font-medium">{deleteError}</p>
+                </div>
+              )}
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to delete <strong>{userToDelete.name}</strong> ({userToDelete.role})? This action cannot be undone.
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={closeDeleteModal}
+                  disabled={isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="flex-1"
+                  onClick={handleDeleteConfirm}
+                  disabled={isPending}
+                >
+                  {isPending ? "Deleting..." : "Delete"}
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>

@@ -7,6 +7,7 @@ import type {
   AdminDashboardStats,
   AdminUser,
   CreateUserInput,
+  CreateUserResult,
 } from "@/types/eclearance";
 
 const ICONS = [Users, GraduationCap, Building2, School];
@@ -14,7 +15,7 @@ const ICONS = [Users, GraduationCap, Building2, School];
 interface AdminDashboardViewProps {
   stats: AdminDashboardStats;
   initialUsers: AdminUser[];
-  onCreateUser: (data: CreateUserInput) => Promise<void>;
+  onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
   assignedCampus: string;
 }
 

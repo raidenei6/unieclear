@@ -75,9 +75,9 @@ export function AdminStudentUploadPanel({
       </CardHeader>
       <CardContent>
         <p className="text-sm text-muted-foreground mb-4">
-          Upload the official student list (.xlsx, .xls, or .csv). All students in the file
-          are added to your campus roster. Offices see them when the registrar opens a clearance.
-          Create logins later with <strong>Create User</strong> using only the School ID.
+          Upload the official student list (.xlsx, .xls, or .csv). Rows are stored in
+          Supabase via the API when <code className="text-xs">SUPABASE_SERVICE_ROLE_KEY</code>{" "}
+          is configured. Offices see students when the registrar opens a clearance.
         </p>
         <p className="text-sm mb-4">
           Roster: <strong>{totalRoster}</strong> students · Login accounts:{" "}

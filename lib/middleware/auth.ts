@@ -19,3 +19,14 @@ export async function requireAdmin(): Promise<void> {
 export async function requireSuperAdmin(): Promise<void> {
   await requireRole(ROLES.SUPER_ADMIN);
 }
+
+export async function requireStudent(): Promise<void> {
+  await requireRole(ROLES.STUDENT);
+}
+
+export async function requireOffice(): Promise<void> {
+  const session = await requireSession();
+  if (session.role !== ROLES.OFFICE && session.role !== ROLES.REGISTRAR) {
+    throw new Error("Forbidden");
+  }
+}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { OFFICE_DEPARTMENTS } from "@/lib/constants";
+import { isBisuStudentEmail, normalizeBisuStudentEmail } from "@/lib/validators/bisu-email";
 
 const officeValues = OFFICE_DEPARTMENTS.map((o) => o.value) as [
   string,
@@ -9,7 +10,10 @@ const officeValues = OFFICE_DEPARTMENTS.map((o) => o.value) as [
 export const CreateUserSchema = z
   .object({
     name: z.string().optional(),
-    password: z.string().min(8, "Password must be at least 8 characters"),
+    firstName: z.string().optional(),
+    lastName: z.string().optional(),
+    password: z.string().optional(),
+    email: z.string().optional(),
     role: z.enum(["student", "office", "registrar"]),
     campus: z.string().min(1),
     studentId: z.string().optional(),
@@ -44,13 +48,34 @@ export const CreateUserSchema = z
           path: ["studentId"],
         });
       }
-    }
-    if (data.role === "office" || data.role === "registrar") {
-      if (!data.name?.trim()) {
+      const email = data.email?.trim() ?? "";
+      if (!email) {
         ctx.addIssue({
           code: "custom",
-          message: "Name is required",
-          path: ["name"],
+          message: "BISU email is required",
+          path: ["email"],
+        });
+      } else if (!isBisuStudentEmail(email)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Use your official BISU email (e.g., firstname.lastname@bisu.edu.ph)",
+          path: ["email"],
+        });
+      }
+    }
+    if (data.role === "office" || data.role === "registrar") {
+      if (!data.firstName?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "First name is required",
+          path: ["firstName"],
+        });
+      }
+      if (!data.lastName?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Last name is required",
+          path: ["lastName"],
         });
       }
       if (!data.ismisId?.trim()) {
@@ -66,5 +91,37 @@ export const CreateUserSchema = z
           path: ["ismisId"],
         });
       }
+      if (!data.password?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Password is required",
+          path: ["password"],
+        });
+      } else if (data.password.trim().length < 8) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Password must be at least 8 characters",
+          path: ["password"],
+        });
+      }
     }
+  })
+  .transform((data) => {
+    const firstName = data.firstName?.trim();
+    const lastName = data.lastName?.trim();
+    const staffName =
+      data.role === "office" || data.role === "registrar"
+        ? [firstName, lastName].filter(Boolean).join(" ")
+        : data.name?.trim();
+
+    return {
+      ...data,
+      email: data.email ? normalizeBisuStudentEmail(data.email) : undefined,
+      password: data.password?.trim() || undefined,
+      studentId: data.studentId?.trim(),
+      ismisId: data.ismisId?.trim(),
+      firstName,
+      lastName,
+      name: staffName,
+    };
   });

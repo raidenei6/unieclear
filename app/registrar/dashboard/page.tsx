@@ -1,20 +1,26 @@
 import { getSession } from "@/lib/auth";
-import { createClearanceCycle } from "@/lib/actions/registrar-clearance-actions";
-import { fetchInternalApi } from "@/lib/server-fetch";
-import type { ClearanceCycle } from "@/types/eclearance";
+import {
+  createClearanceCycle,
+  deleteClearanceCycle,
+  setClearanceCycleStatus,
+  updateClearanceCycle,
+} from "@/lib/actions/registrar-clearance-actions";
+import { listClearancesByCampusDirect } from "@/lib/supabase/queries";
 import { RegistrarDashboardView } from "./_components/registrar-dashboard-view";
 
 export default async function RegistrarDashboardPage() {
   const session = await getSession();
-  const { data: clearances } = await fetchInternalApi<{
-    data: ClearanceCycle[];
-  }>("/api/registrar/clearances", { cache: "no-store" });
+  const campus = session?.campus ?? "";
+  const clearances = campus ? await listClearancesByCampusDirect(campus) : [];
 
   return (
     <RegistrarDashboardView
       initialClearances={clearances}
-      assignedCampus={session?.campus ?? ""}
+      assignedCampus={campus}
       onCreateClearance={createClearanceCycle}
+      onUpdateClearance={updateClearanceCycle}
+      onSetClearanceStatus={setClearanceCycleStatus}
+      onDeleteClearance={deleteClearanceCycle}
     />
   );
 }

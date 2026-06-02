@@ -1,5 +1,5 @@
 import { getSession } from "@/lib/auth";
-import { fetchInternalApi } from "@/lib/server-fetch";
+import { listOfficeStaffDirect } from "@/lib/supabase/queries";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminOfficesView } from "./_components/admin-offices-view";
 
@@ -8,19 +8,18 @@ export default async function AdminOfficesPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const params = await searchParams;
-  const query = new URLSearchParams();
-  if (params.q) query.set("q", params.q);
-  if (params.campus) query.set("campus", params.campus);
-  if (params.status) query.set("status", params.status);
-  if (params.office) query.set("office", params.office);
-
-  const { data: staff } = await fetchInternalApi<{ data: AdminUser[] }>(
-    `/api/admin/offices?${query}`,
-    { cache: "no-store" }
-  );
-
   const session = await getSession();
+  const params = await searchParams;
+
+  const staff = await listOfficeStaffDirect(
+    {
+      q: params.q ?? undefined,
+      campus: params.campus ?? undefined,
+      status: params.status ?? undefined,
+      office: params.office ?? undefined,
+    },
+    session!.campus
+  );
 
   return (
     <AdminOfficesView

@@ -16,7 +16,7 @@ export const mockStudentClearance: StudentClearanceData = {
   },
   clearanceData: {
     schoolYear: "2024-2025",
-    semester: "1st Semester",
+    semester: "1",
     totalOffices: 8,
     cleared: 5,
     pending: 2,
@@ -56,9 +56,9 @@ export const mockAdminUsers: AdminUser[] = [
 ];
 
 export const mockClearanceCycles: ClearanceCycle[] = [
-  { id: 1, schoolYear: "2024-2025", semester: "1st Semester", campus: "BISU Main", status: "Active", students: 120, cleared: 85 },
-  { id: 2, schoolYear: "2024-2025", semester: "1st Semester", campus: "BISU Clarin", status: "Active", students: 80, cleared: 60 },
-  { id: 3, schoolYear: "2023-2024", semester: "2nd Semester", campus: "BISU Main", status: "Inactive", students: 150, cleared: 150 },
+  { id: 1, schoolYear: "2024-2025", semester: "1", campus: "BISU Main", status: "Active", students: 120, cleared: 85 },
+  { id: 2, schoolYear: "2024-2025", semester: "1", campus: "BISU Clarin", status: "Active", students: 80, cleared: 60 },
+  { id: 3, schoolYear: "2023-2024", semester: "2", campus: "BISU Main", status: "Inactive", students: 150, cleared: 150 },
 ];
 
 export const mockEvaluationStudents: EvaluationStudent[] = [

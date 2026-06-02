@@ -43,7 +43,7 @@ export async function uploadStudentRosterFile(
   try {
     const buffer = await file.arrayBuffer();
     const entries = parseStudentRosterExcel(buffer, campus, file.name);
-    const result = importStudentRosterEntries(campus, entries);
+    const result = await importStudentRosterEntries(campus, entries);
 
     if (result.imported === 0 && result.updated === 0) {
       throw new Error("No students were imported from this file.");

@@ -1,17 +1,19 @@
 "use client";
 
 import { AdminUsersPanel } from "@/components/shared/eclearance/admin-users-panel";
-import type { AdminUser, CreateUserInput } from "@/types/eclearance";
+import type { AdminUser, CreateUserInput, CreateUserResult } from "@/types/eclearance";
 
 interface AdminUsersPageViewProps {
   initialUsers: AdminUser[];
-  onCreateUser: (data: CreateUserInput) => Promise<void>;
+  onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
+  onDeleteUser: (userId: number, role: string) => Promise<{ message: string }>;
   assignedCampus: string;
 }
 
 export function AdminUsersPageView({
   initialUsers,
   onCreateUser,
+  onDeleteUser,
   assignedCampus,
 }: AdminUsersPageViewProps) {
   return (
@@ -28,6 +30,7 @@ export function AdminUsersPageView({
       <AdminUsersPanel
         initialUsers={initialUsers}
         onCreateUser={onCreateUser}
+        onDeleteUser={onDeleteUser}
         basePath="/admin/users"
         showTitle={false}
         fixedCampus={assignedCampus}

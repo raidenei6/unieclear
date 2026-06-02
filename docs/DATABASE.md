@@ -34,12 +34,16 @@ campuses         ← NEW: normalized campus list
 
 ## Auth flow (Supabase)
 
-1. Create user in **Authentication** (email = `{login_id}@bisu.local` or real email).
-2. Set `raw_user_meta_data`: `login_id`, `role`, `campus_id`, `full_name`, `office`.
+**Students:** Campus admin enters School ID + `@bisu.edu.ph` email. The app creates the auth user and sends a **magic link** (no password). The student opens the email link and lands on `/auth/callback`.
+
+**Staff (office/registrar/admin):** ID + password via `signInWithPassword`.
+
+1. Create user in **Authentication** (students: real BISU email; staff: email or `{login_id}@bisu.local`).
+2. Set `raw_user_meta_data`: `login_id`, `role`, `campus_id`, `full_name`, `office`, `student_id` (students).
 3. Trigger `handle_new_user` inserts into `profiles`.
 4. Insert matching row in `super_admins` / `campus_admins` / `students` / `staff_users` with `auth_user_id`.
 
-Passwords are **only** in `auth.users`, never in public tables.
+Passwords are **only** in `auth.users` for staff accounts, never in public tables.
 
 ## Apply to Supabase
 

@@ -82,6 +82,12 @@ export type CreateClearanceInput = {
   semester: string;
 };
 
+export type UpdateClearanceInput = {
+  id: number;
+  schoolYear: string;
+  semester: string;
+};
+
 export type StudentRosterEntry = {
   schoolId: string;
   lastName: string;
@@ -118,7 +124,12 @@ export type MonitoringStudent = {
 
 export type CreateUserInput = {
   name?: string;
-  password: string;
+  firstName?: string;
+  lastName?: string;
+  /** Required for office/registrar. */
+  password?: string;
+  /** Email for students (used in self-registration). */
+  email?: string;
   role: string;
   campus: string;
   studentId?: string;
@@ -127,6 +138,10 @@ export type CreateUserInput = {
   course?: string;
   year?: string;
   office?: string;
+};
+
+export type CreateUserResult = {
+  message: string;
 };
 
 export type CampusAdmin = {

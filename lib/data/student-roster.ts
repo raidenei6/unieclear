@@ -1,5 +1,12 @@
 import { parseStudentRosterText } from "@/lib/parsers/student-roster-parser";
+import { isSupabaseServiceConfigured } from "@/lib/supabase/admin";
 import type { StudentRosterEntry } from "@/types/eclearance";
+import {
+  getRosterStatsFromSupabase,
+  getRosterStudentFromSupabase,
+  listStudentRosterFromSupabase,
+  upsertStudentRosterToSupabase,
+} from "@/lib/data/student-roster-supabase";
 
 const rosterByCampus = new Map<string, Map<string, StudentRosterEntry>>();
 
@@ -36,10 +43,31 @@ function mergeRosterEntries(
   return { imported, updated, total: map.size };
 }
 
-export function importStudentRosterEntries(
+function hydrateMemoryFromEntries(
   campus: string,
   entries: StudentRosterEntry[]
-): { imported: number; updated: number; total: number } {
+): void {
+  const map = campusMap(campus);
+  for (const entry of entries) {
+    const existing = map.get(entry.schoolId);
+    map.set(entry.schoolId, {
+      ...entry,
+      hasAccount: entry.hasAccount ?? existing?.hasAccount ?? false,
+    });
+  }
+}
+
+export async function importStudentRosterEntries(
+  campus: string,
+  entries: StudentRosterEntry[]
+): Promise<{ imported: number; updated: number; total: number }> {
+  if (isSupabaseServiceConfigured()) {
+    const result = await upsertStudentRosterToSupabase(campus, entries);
+    const listed = await listStudentRosterFromSupabase(campus);
+    rosterByCampus.set(campus, new Map(listed.map((s) => [s.schoolId, s])));
+    return result;
+  }
+
   return mergeRosterEntries(campus, entries);
 }
 
@@ -51,24 +79,36 @@ export function importStudentRoster(
   return mergeRosterEntries(campus, parsed);
 }
 
-export function getRosterStudent(
+export async function getRosterStudent(
   schoolId: string,
   campus: string
-): StudentRosterEntry | null {
-  return campusMap(campus).get(schoolId.trim()) ?? null;
-}
-
-export function markRosterHasAccount(schoolId: string, campus: string): void {
-  const entry = campusMap(campus).get(schoolId.trim());
-  if (entry) {
-    entry.hasAccount = true;
+): Promise<StudentRosterEntry | null> {
+  const cached = campusMap(campus).get(schoolId.trim());
+  if (cached) {
+    return cached;
   }
+
+  if (isSupabaseServiceConfigured()) {
+    const fromDb = await getRosterStudentFromSupabase(schoolId, campus);
+    if (fromDb) {
+      campusMap(campus).set(fromDb.schoolId, fromDb);
+    }
+    return fromDb;
+  }
+
+  return null;
 }
 
-export function listRosterStudents(
+export async function listRosterStudents(
   campus: string,
   filters: { q?: string; course?: string; year?: string } = {}
-): StudentRosterEntry[] {
+): Promise<StudentRosterEntry[]> {
+  if (isSupabaseServiceConfigured()) {
+    const fromDb = await listStudentRosterFromSupabase(campus, filters);
+    hydrateMemoryFromEntries(campus, fromDb);
+    return fromDb;
+  }
+
   let result = [...campusMap(campus).values()];
 
   const q = filters.q?.trim().toLowerCase();
@@ -95,15 +135,33 @@ export function listRosterStudents(
   );
 }
 
-export function getRosterStats(campus: string): {
+export async function getRosterStats(campus: string): Promise<{
   total: number;
   withAccount: number;
-} {
+}> {
+  if (isSupabaseServiceConfigured()) {
+    return getRosterStatsFromSupabase(campus);
+  }
+
   const entries = [...campusMap(campus).values()];
   return {
     total: entries.length,
     withAccount: entries.filter((e) => e.hasAccount).length,
   };
+}
+
+export function markRosterHasAccount(schoolId: string, campus: string): void {
+  const entry = campusMap(campus).get(schoolId.trim());
+  if (entry) {
+    entry.hasAccount = true;
+  }
+}
+
+export function clearRosterHasAccount(schoolId: string, campus: string): void {
+  const entry = campusMap(campus).get(schoolId.trim());
+  if (entry) {
+    entry.hasAccount = false;
+  }
 }
 
 export function rosterDisplayName(entry: StudentRosterEntry): string {
@@ -112,13 +170,16 @@ export function rosterDisplayName(entry: StudentRosterEntry): string {
 }
 
 /** Students available for office clearance (all uploaded roster). */
-export function listRosterForClearance(campus: string): {
-  studentId: string;
-  name: string;
-  course: string;
-  year: string;
-}[] {
-  return listRosterStudents(campus).map((s) => ({
+export async function listRosterForClearance(campus: string): Promise<
+  {
+    studentId: string;
+    name: string;
+    course: string;
+    year: string;
+  }[]
+> {
+  const students = await listRosterStudents(campus);
+  return students.map((s) => ({
     studentId: s.schoolId,
     name: rosterDisplayName(s),
     course: s.course,

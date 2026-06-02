@@ -58,8 +58,11 @@ function syncCycleStats(clearanceId: number) {
   cycle.cleared = fullyCleared;
 }
 
-function enrollStudentsForClearance(clearanceId: number, campus: string) {
-  const students = listRosterForClearance(campus);
+async function enrollStudentsForClearance(
+  clearanceId: number,
+  campus: string
+) {
+  const students = await listRosterForClearance(campus);
   const slots = officeSlots.filter((s) => s.clearanceId === clearanceId);
 
   for (const student of students) {
@@ -84,7 +87,9 @@ function enrollStudentsForClearance(clearanceId: number, campus: string) {
 // Clearances are created by registrars; roster must be uploaded by admin first.
 
 export function listClearancesByCampus(campus: string): ClearanceCycle[] {
-  return cycles.filter((c) => c.campus === campus);
+  return cycles
+    .filter((c) => c.campus === campus)
+    .sort((a, b) => b.id - a.id);
 }
 
 export function getActiveClearance(campus: string): ClearanceCycle | null {
@@ -108,8 +113,65 @@ export function getClearanceByPeriod(
   );
 }
 
-function rosterAsEvaluationStudents(campus: string): EvaluationStudent[] {
-  return listRosterForClearance(campus).map((s, index) => ({
+export function getClearanceById(
+  campus: string,
+  clearanceId: number
+): ClearanceCycle | null {
+  return (
+    cycles.find((c) => c.campus === campus && c.id === clearanceId) ?? null
+  );
+}
+
+function assertNoDuplicatePeriod(
+  campus: string,
+  schoolYear: string,
+  semester: string,
+  excludeId?: number
+): void {
+  const duplicate = cycles.find(
+    (c) =>
+      c.campus === campus &&
+      c.schoolYear === schoolYear &&
+      c.semester === semester &&
+      c.id !== excludeId
+  );
+  if (duplicate) {
+    throw new Error(
+      "A clearance for this school year and semester already exists."
+    );
+  }
+}
+
+function deactivateOtherActiveClearances(campus: string, exceptId?: number) {
+  for (const cycle of cycles) {
+    if (
+      cycle.campus === campus &&
+      cycle.status === "Active" &&
+      cycle.id !== exceptId
+    ) {
+      cycle.status = "Inactive";
+    }
+  }
+}
+
+function removeClearanceData(clearanceId: number) {
+  for (let i = evaluations.length - 1; i >= 0; i--) {
+    if (evaluations[i].clearanceId === clearanceId) {
+      evaluations.splice(i, 1);
+    }
+  }
+  for (let i = officeSlots.length - 1; i >= 0; i--) {
+    if (officeSlots[i].clearanceId === clearanceId) {
+      officeSlots.splice(i, 1);
+    }
+  }
+}
+
+async function rosterAsEvaluationStudents(
+  campus: string
+): Promise<EvaluationStudent[]> {
+  const roster = await listRosterForClearance(campus);
+  return roster.map((s, index) => ({
     id: -(index + 1),
     studentId: s.studentId,
     name: s.name,
@@ -120,24 +182,11 @@ function rosterAsEvaluationStudents(campus: string): EvaluationStudent[] {
   }));
 }
 
-export function createClearance(input: CreateClearanceData): ClearanceCycle {
-  const duplicate = cycles.find(
-    (c) =>
-      c.campus === input.campus &&
-      c.schoolYear === input.schoolYear &&
-      c.semester === input.semester
-  );
-  if (duplicate) {
-    throw new Error(
-      "A clearance for this school year and semester already exists."
-    );
-  }
-
-  for (const cycle of cycles) {
-    if (cycle.campus === input.campus && cycle.status === "Active") {
-      cycle.status = "Inactive";
-    }
-  }
+export async function createClearance(
+  input: CreateClearanceData
+): Promise<ClearanceCycle> {
+  assertNoDuplicatePeriod(input.campus, input.schoolYear, input.semester);
+  deactivateOtherActiveClearances(input.campus);
 
   const cycle: ClearanceCycle = {
     id: nextCycleId++,
@@ -159,22 +208,76 @@ export function createClearance(input: CreateClearanceData): ClearanceCycle {
     });
   }
 
-  enrollStudentsForClearance(cycle.id, input.campus);
+  await enrollStudentsForClearance(cycle.id, input.campus);
   return cycle;
 }
 
-export function listOfficeEvaluations(
+export function updateClearance(
+  campus: string,
+  clearanceId: number,
+  input: Pick<CreateClearanceData, "schoolYear" | "semester">
+): ClearanceCycle {
+  const cycle = getClearanceById(campus, clearanceId);
+  if (!cycle) {
+    throw new Error("Clearance not found.");
+  }
+
+  assertNoDuplicatePeriod(
+    campus,
+    input.schoolYear,
+    input.semester,
+    clearanceId
+  );
+
+  cycle.schoolYear = input.schoolYear;
+  cycle.semester = input.semester;
+  return cycle;
+}
+
+export function setClearanceStatus(
+  campus: string,
+  clearanceId: number,
+  active: boolean
+): ClearanceCycle {
+  const cycle = getClearanceById(campus, clearanceId);
+  if (!cycle) {
+    throw new Error("Clearance not found.");
+  }
+
+  if (active) {
+    deactivateOtherActiveClearances(campus, clearanceId);
+    cycle.status = "Active";
+  } else {
+    cycle.status = "Inactive";
+  }
+
+  return cycle;
+}
+
+export function deleteClearance(campus: string, clearanceId: number): void {
+  const index = cycles.findIndex(
+    (c) => c.campus === campus && c.id === clearanceId
+  );
+  if (index < 0) {
+    throw new Error("Clearance not found.");
+  }
+
+  cycles.splice(index, 1);
+  removeClearanceData(clearanceId);
+}
+
+export async function listOfficeEvaluations(
   campus: string,
   officeKey: string,
   filters?: { schoolYear?: string; semester?: string }
-): {
+): Promise<{
   clearance: ClearanceCycle | null;
   students: EvaluationStudent[];
   activeClearance: ClearanceCycle | null;
   periods: ClearanceCycle[];
   canEdit: boolean;
   isRosterPreview: boolean;
-} {
+}> {
   const periods = listClearancesByCampus(campus);
   const activeClearance = getActiveClearance(campus);
 
@@ -189,7 +292,7 @@ export function listOfficeEvaluations(
   }
 
   if (!clearance) {
-    const rosterStudents = rosterAsEvaluationStudents(campus);
+    const rosterStudents = await rosterAsEvaluationStudents(campus);
     const hasRosterPreview =
       Boolean(schoolYear && semester) && rosterStudents.length > 0;
 

@@ -42,11 +42,15 @@ Creates campus admin accounts at `/super-admin/dashboard`.
 **Campus Admin (per campus):** `CADMIN-10001` / `password` (BISU Main)  
 Creates students, office staff, and registrars for their assigned campus only.
 
-**Other accounts (created by Campus Admin):**
-- Students sign in with **School ID** + password
-- Office staff and registrars sign in with **ISMIS ID** + password
+**Dev / local testing (no magic-link email):**
 
-Without Supabase env vars, created accounts use the dev registry for login.
+| Role | User ID | Password |
+|------|---------|----------|
+| Student | `179513` | `password` |
+| Office | `123456` | `password` |
+| Registrar | `234567` | `password` |
+
+Production students use the magic link emailed after roster import. Without Supabase env vars (or in `npm run dev` if Supabase auth fails), accounts above use the dev registry.
 
 **ID formats**
 - **Student ID**: 6–10 digit number (example: `179513`)

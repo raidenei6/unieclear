@@ -1,12 +1,16 @@
-import { fetchInternalApi } from "@/lib/server-fetch";
+import { getSession } from "@/lib/auth";
+import { requireStudent } from "@/lib/middleware/auth";
+import { getStudentClearanceDirect } from "@/lib/supabase/queries";
 import type { StudentClearanceData } from "@/types/eclearance";
 import { StudentDashboardView } from "./_components/student-dashboard-view";
 
 export default async function StudentDashboardPage() {
-  const { data } = await fetchInternalApi<{ data: StudentClearanceData }>(
-    "/api/student/clearance",
-    { cache: "no-store" }
-  );
+  await requireStudent();
+  const session = await getSession();
+  const data = await getStudentClearanceDirect(
+    session!.userId,
+    session!.campus
+  ) as StudentClearanceData;
 
   return <StudentDashboardView data={data} />;
 }

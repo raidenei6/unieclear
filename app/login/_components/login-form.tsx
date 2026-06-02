@@ -6,6 +6,7 @@ import { signIn } from "@/lib/actions/auth-actions";
 import { Card } from "@/components/shared/eclearance/Card";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
+import Link from "next/link";
 
 async function loginAction(_prev: unknown, formData: FormData) {
   return signIn(formData);
@@ -42,13 +43,12 @@ export function LoginForm() {
               <label className="block text-sm mb-2">User ID</label>
               <Input
                 name="userId"
-                placeholder="School ID, ISMIS ID, or Admin ID"
+                placeholder="ISMIS ID or Admin ID"
                 autoComplete="username"
                 required
               />
               <p className="text-xs text-muted-foreground mt-1">
-                Students: School ID. Office/Registrar: ISMIS ID. Admins: Admin ID
-                (e.g. SADMIN-00001, CADMIN-10001).
+                Office/Registrar: ISMIS ID. Admins: Admin ID.
               </p>
             </div>
 
@@ -66,6 +66,15 @@ export function LoginForm() {
             <Button type="submit" className="w-full" disabled={isPending}>
               {isPending ? "Signing in..." : "Sign In"}
             </Button>
+
+            <div className="text-center pt-2">
+              <Link
+                href="/student/login"
+                className="text-sm text-primary hover:underline"
+              >
+                Student? Sign in here
+              </Link>
+            </div>
           </form>
         </Card>
 
