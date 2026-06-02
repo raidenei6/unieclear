@@ -9,6 +9,7 @@ import {
 import { ROLE_HOME, ROLES } from "@/lib/constants";
 import { findDevUser } from "@/lib/dev-user-registry";
 import { logServerError } from "@/lib/logging";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { resolveUserProfile } from "@/lib/user-profile";
 import { LoginSchema } from "@/lib/validators/auth";
@@ -148,33 +149,31 @@ export async function signInFaculty(formData: FormData) {
         return { error: { _form: ["Supabase is not configured."] } };
       }
 
-      // Check if staff user exists in database
-      console.log("Looking up staff user with ISMIS ID:", userId);
-      const { data: staffUser, error: staffError } = await supabase
+      const adminSupabase = createAdminClient();
+      if (!adminSupabase) {
+        return { error: { _form: ["Supabase admin client is not configured."] } };
+      }
+
+      // Check if staff user exists using service-role client (bypasses RLS before auth)
+      const ismisId = Number.parseInt(userId, 10);
+      if (Number.isNaN(ismisId)) {
+        return { error: { _form: ["Invalid ISMIS ID format."] } };
+      }
+
+      const { data: staffUser, error: staffError } = await adminSupabase
         .from("staff_users")
         .select("*")
-        .eq("ismis_id", Number.parseInt(userId, 10))
+        .eq("ismis_id", ismisId)
         .eq("status", "active")
         .maybeSingle();
 
-      console.log("Staff user lookup result:", { staffUser, staffError });
-
-      if (staffError) {
-        console.error("Staff user lookup error:", staffError);
-      }
-
       if (staffUser) {
-        console.log("Found staff user in database:", staffUser.ismis_id, staffUser.role, "auth_user_id:", staffUser.auth_user_id);
-        
         // If staff user has auth_user_id, try Supabase auth
         if (staffUser.auth_user_id) {
-          console.log("Attempting Supabase auth with email:", `${userId}@bisu.local`);
           const { data, error } = await supabase.auth.signInWithPassword({
             email: userId.includes("@") ? userId : `${userId}@bisu.local`,
             password,
           });
-
-          console.log("Supabase auth result:", { data, error });
 
           if (!error && data.user) {
             const profile = await resolveUserProfile(data.user);
@@ -206,7 +205,6 @@ export async function signInFaculty(formData: FormData) {
         } else {
           // Staff user exists but no auth_user_id - this is a dev account fallback
           // Since we don't have the password stored, we can't authenticate
-          console.log("Staff user exists without auth_user_id - authentication not possible without password");
           return {
             error: {
               _form: [
@@ -218,7 +216,6 @@ export async function signInFaculty(formData: FormData) {
       }
     }
 
-    console.log("No dev user or staff user found for:", userId);
     return {
       error: {
         _form: ["Account not found. Please contact your administrator to create your account."],

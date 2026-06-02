@@ -407,61 +407,24 @@ export async function createAdminUser(
       email,
       password: input.password,
       email_confirm: true,
+      user_metadata: {
+        login_id: String(userId),
+        role: role as "office" | "registrar",
+        campus_id: String(campusId),
+        full_name: `${firstName} ${lastName}`,
+        office: role === ROLES.OFFICE ? input.office : null,
+        ismis_id: String(userId),
+      },
     });
 
     if (authError) {
-      // Log the full error for debugging
       console.error("Supabase auth error:", JSON.stringify(authError));
-      
-      // Check if the error is because the user already exists
+
       if (authError.message.includes("already been registered") || authError.message.includes("already registered")) {
         throw new Error(`A user with ISMIS ID ${userId} already exists. Please use a different ISMIS ID or delete the existing user first.`);
       }
-      
-      // Fallback: if Supabase auth fails, create without auth user (dev account only)
-      console.warn("Supabase auth creation failed, creating dev account only:", authError.message);
-      
-      // Insert staff user into Supabase without auth_user_id
-      const { error: insertError } = await supabase.from("staff_users").insert({
-        ismis_id: userId,
-        c_admin_id: cAdminId,
-        campus_id: campusId,
-        role: role as "office" | "registrar",
-        office: role === ROLES.OFFICE ? input.office : null,
-        first_name: firstName,
-        last_name: lastName,
-        status: "active",
-      });
 
-      if (insertError) {
-        throw new Error(`Failed to create staff user: ${insertError.message}`);
-      }
-
-      displayName = `${firstName} ${lastName}`;
-      
-      // Register dev account for fallback authentication
-      const devAccount: DevAccount = {
-        loginId: String(userId),
-        password: input.password,
-        role,
-        campus,
-        name: displayName,
-        office: role === ROLES.OFFICE ? input.office : undefined,
-      };
-      console.log("Registering dev account:", devAccount.loginId, devAccount.role);
-      registerDevUser(devAccount);
-      
-      // Construct and return user object
-      const fallbackUser: AdminUser = {
-        id: userId,
-        name: displayName,
-        role: roleDisplayLabel(role, input.office),
-        campus,
-        status: "Active",
-        office: role === ROLES.OFFICE ? input.office : undefined,
-        ismisId: String(userId),
-      };
-      return fallbackUser;
+      throw new Error(`Failed to create account in Supabase Auth: ${authError.message}`);
     }
 
     if (!authData.user) {
@@ -489,16 +452,21 @@ export async function createAdminUser(
       throw new Error(`Failed to create staff user: ${insertError.message}`);
     }
 
-    // Create profile entry
-    const { error: profileError } = await supabase.from("profiles").insert({
-      id: authUserId,
-      role: role as "office" | "registrar",
-      campus_id: campusId,
-      name: `${firstName} ${lastName}`,
-    });
+    // Ensure profile row matches schema (trigger may have already inserted one)
+    const { error: profileError } = await supabase.from("profiles").upsert(
+      {
+        id: authUserId,
+        login_id: String(userId),
+        role: role as "office" | "registrar",
+        campus_id: campusId,
+        full_name: `${firstName} ${lastName}`,
+        office: role === ROLES.OFFICE ? input.office : null,
+      },
+      { onConflict: "id" }
+    );
 
     if (profileError) {
-      console.error("Failed to create profile:", profileError);
+      console.error("Failed to upsert profile:", profileError);
     }
 
     displayName = `${firstName} ${lastName}`;

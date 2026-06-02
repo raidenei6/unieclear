@@ -43,6 +43,13 @@ export const CAMPUS_ID_BY_NAME: Record<string, number> = {
   "BISU Balilihan": 3,
 };
 
+/** Inverse of `CAMPUS_ID_BY_NAME` for profile / auth metadata lookups. */
+export const CAMPUS_NAME_BY_ID: Record<number, string> = {
+  1: "BISU Main",
+  2: "BISU Clarin",
+  3: "BISU Balilihan",
+};
+
 export const CLEARANCE_STATUSES = ["Cleared", "Pending", "Not Cleared"] as const;
 
 export const USER_STATUSES = ["Active", "Inactive"] as const;
