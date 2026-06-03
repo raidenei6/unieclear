@@ -5,7 +5,11 @@ import {
   DEFAULT_SEMESTER,
   getOfficeLabel,
 } from "@/lib/constants";
-import { saveOfficeEvaluation } from "@/lib/actions/office-evaluation-actions";
+import {
+  saveOfficeEvaluation,
+  clearAllStudents,
+} from "@/lib/actions/office-evaluation-actions";
+import { signOut } from "@/lib/actions/auth-actions";
 import { listOfficeEvaluationsDirect } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -38,7 +42,10 @@ export default async function OfficeDashboardPage({
       isRosterPreview={data.isRosterPreview}
       campus={session?.campus ?? ""}
       officeName={getOfficeLabel(session?.office)}
+      officeKey={session?.office ?? ""}
       onSaveEvaluation={saveOfficeEvaluation}
+      onClearAll={clearAllStudents}
+      onSignOut={signOut}
     />
   );
 }

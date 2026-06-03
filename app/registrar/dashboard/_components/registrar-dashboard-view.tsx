@@ -12,6 +12,7 @@ import {
   Trash2,
   TrendingUp,
   X,
+  UserCircle,
 } from "lucide-react";
 import {
   Card,
@@ -41,6 +42,7 @@ import type {
 interface RegistrarDashboardViewProps {
   initialClearances: ClearanceCycle[];
   assignedCampus: string;
+  userName?: string;
   onCreateClearance: (data: CreateClearanceInput) => Promise<ClearanceCycle>;
   onUpdateClearance: (data: UpdateClearanceInput) => Promise<ClearanceCycle>;
   onSetClearanceStatus: (
@@ -73,6 +75,7 @@ function upsertClearance(
 export function RegistrarDashboardView({
   initialClearances,
   assignedCampus,
+  userName,
   onCreateClearance,
   onUpdateClearance,
   onSetClearanceStatus,
@@ -88,6 +91,7 @@ export function RegistrarDashboardView({
   const [editing, setEditing] = useState<ClearanceCycle | null>(null);
   const [editSchoolYear, setEditSchoolYear] = useState("");
   const [editSemester, setEditSemester] = useState<string>(SEMESTERS[0]);
+  const [showCreateModal, setShowCreateModal] = useState(false);
 
   useEffect(() => {
     setClearances(initialClearances);
@@ -148,6 +152,7 @@ export function RegistrarDashboardView({
         const created = await onCreateClearance({ schoolYear, semester });
         setClearances((prev) => upsertClearance(prev, created));
         setFormError(null);
+        setShowCreateModal(false);
         router.refresh();
       } catch (err) {
         setFormError(
@@ -208,16 +213,29 @@ export function RegistrarDashboardView({
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto p-8">
-      <div className="mb-8">
-        <h1 className="font-heading text-2xl font-semibold mb-2">
-          Registrar Dashboard
-        </h1>
-        <p className="text-muted-foreground">
-          Manage clearance cycles for {assignedCampus}. Offices receive student
-          evaluations when a cycle is active.
-        </p>
-      </div>
+    <div className="ml-64 flex-1 p-8">
+      <header className="mb-8 flex items-center justify-between border-b border-[#ccc3d4] pb-4">
+        <div>
+          <h1 className="font-heading text-2xl font-semibold mb-2">
+            Registrar Dashboard
+          </h1>
+          <p className="text-muted-foreground">
+            Manage clearance cycles for {assignedCampus}. Offices receive student
+            evaluations when a cycle is active.
+          </p>
+        </div>
+        <div className="flex items-center gap-3 ml-auto">
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-sm font-bold text-[#271900]">{userName || "Registrar"}</p>
+              <p className="text-xs text-[#4a4452]">Registrar</p>
+            </div>
+            <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483]">
+              <UserCircle className="h-6 w-6 text-[#4a4452]" />
+            </div>
+          </div>
+        </div>
+      </header>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {stats.map((stat) => (
@@ -238,58 +256,12 @@ export function RegistrarDashboardView({
       </div>
 
       <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Create New Clearance</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreate}>
-            {formError && (
-              <p className="text-sm text-error mb-4 text-center">{formError}</p>
-            )}
-            <p className="text-sm text-muted-foreground mb-4">
-              Creating a clearance enrolls roster students with all offices
-              (Library, Faculty, SSG, etc.). Only one cycle can be active at a
-              time.
-            </p>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-              <div>
-                <label className="block text-sm mb-2">School Year *</label>
-                <Input
-                  value={schoolYear}
-                  onChange={(e) => setSchoolYear(e.target.value)}
-                  placeholder="2024-2025"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-2">Semester *</label>
-                <Select
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                >
-                  {SEMESTERS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <label className="block text-sm mb-2">Campus</label>
-                <Input value={assignedCampus} disabled />
-              </div>
-            </div>
-            <Button type="submit" disabled={isPending}>
-              <Plus className="w-4 h-4" />
-              {isPending ? "Creating..." : "Create Clearance"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
+        <CardHeader className="flex items-center justify-between">
           <CardTitle>Clearance Management</CardTitle>
+          <Button onClick={() => setShowCreateModal(true)} disabled={isPending}>
+            <Plus className="w-4 h-4" />
+            Create Clearance
+          </Button>
         </CardHeader>
         <CardContent>
           {rowError && (
@@ -447,6 +419,77 @@ export function RegistrarDashboardView({
                   <Button type="submit" className="flex-1" disabled={isPending}>
                     <Save className="w-4 h-4" />
                     {isPending ? "Saving..." : "Save Changes"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showCreateModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle>Create New Clearance</CardTitle>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleCreate} className="space-y-4">
+                {formError && (
+                  <p className="text-sm text-error mb-4 text-center">{formError}</p>
+                )}
+                <p className="text-sm text-muted-foreground mb-4">
+                  Creating a clearance enrolls roster students with all offices
+                  (Library, Faculty, SSG, etc.). Only one cycle can be active at a
+                  time.
+                </p>
+                <div>
+                  <label className="block text-sm mb-2">School Year *</label>
+                  <Input
+                    value={schoolYear}
+                    onChange={(e) => setSchoolYear(e.target.value)}
+                    placeholder="2024-2025"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-2">Semester *</label>
+                  <Select
+                    value={semester}
+                    onChange={(e) => setSemester(e.target.value)}
+                  >
+                    {SEMESTERS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-sm mb-2">Campus</label>
+                  <Input value={assignedCampus} disabled />
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => setShowCreateModal(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="flex-1" disabled={isPending}>
+                    <Plus className="w-4 h-4" />
+                    {isPending ? "Creating..." : "Create Clearance"}
                   </Button>
                 </div>
               </form>

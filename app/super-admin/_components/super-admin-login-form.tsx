@@ -8,6 +8,7 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
 
 async function loginAction(_prev: unknown, formData: FormData) {
+  formData.append("expectedRole", "super_admin");
   return signIn(formData);
 }
 

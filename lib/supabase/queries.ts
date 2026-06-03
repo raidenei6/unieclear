@@ -211,7 +211,54 @@ export async function listClearancesByCampusDirect(campusName: string) {
     throw new Error(`Failed to fetch clearances: ${error.message}`);
   }
 
-  return clearances ?? [];
+  // Get student counts for each clearance
+  const clearanceIds = (clearances ?? []).map((c: any) => c.clearance_id);
+  
+  const { data: studentClearances, error: scError } = await supabase
+    .from("student_clearances")
+    .select("clearance_id, student_clearance_id, student_clearance_statuses (status)")
+    .in("clearance_id", clearanceIds);
+
+  if (scError) {
+    throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+  }
+
+  // Group student clearances by clearance_id and calculate counts
+  const clearanceStats = new Map<number, { students: number; cleared: number }>();
+  
+  for (const sc of studentClearances ?? []) {
+    const clearanceId = sc.clearance_id;
+    if (!clearanceStats.has(clearanceId)) {
+      clearanceStats.set(clearanceId, { students: 0, cleared: 0 });
+    }
+    
+    const stats = clearanceStats.get(clearanceId)!;
+    stats.students++;
+    
+    // Check if all office statuses are "cleared"
+    if (sc.student_clearance_statuses) {
+      const allCleared = sc.student_clearance_statuses.every(
+        (s: any) => s.status === "cleared"
+      );
+      if (allCleared) stats.cleared++;
+    }
+  }
+
+  // Map clearance_id to id for compatibility with frontend components
+  return (clearances ?? []).map((c: any) => {
+    const stats = clearanceStats.get(c.clearance_id) ?? { students: 0, cleared: 0 };
+    
+    return {
+      ...c,
+      id: Number(c.clearance_id),
+      schoolYear: c.school_year,
+      semester: c.semester,
+      campus: campusName,
+      status: c.status === "open" ? "Active" : "Inactive",
+      students: stats.students,
+      cleared: stats.cleared,
+    };
+  });
 }
 
 export async function listRosterStudentsDirect(
@@ -421,6 +468,46 @@ export async function listOfficeEvaluationsDirect(
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
+  // Get all clearance periods for the campus first
+  const { data: periods, error: periodsError } = await supabase
+    .from("clearances")
+    .select("clearance_id, school_year, semester, status")
+    .eq("campus_id", campusId)
+    .order("created_at", { ascending: false });
+
+  if (periodsError) {
+    throw new Error(`Failed to fetch periods: ${periodsError.message}`);
+  }
+
+  // Get student counts for all periods
+  const periodIds = (periods ?? []).map((p: any) => p.clearance_id);
+
+  const { data: periodStudentCounts, error: countsError } = await supabase
+    .from("student_clearances")
+    .select("clearance_id")
+    .in("clearance_id", periodIds);
+
+  if (countsError) {
+    throw new Error(`Failed to fetch student counts: ${countsError.message}`);
+  }
+
+  // Count students per period
+  const studentCounts = new Map<number, number>();
+  for (const sc of periodStudentCounts ?? []) {
+    const count = studentCounts.get(sc.clearance_id) ?? 0;
+    studentCounts.set(sc.clearance_id, count + 1);
+  }
+
+  const mappedPeriods = (periods ?? []).map((p: any) => ({
+    id: Number(p.clearance_id),
+    schoolYear: p.school_year,
+    semester: p.semester,
+    campus: campusName,
+    status: p.status === "open" ? "Active" : "Inactive",
+    students: studentCounts.get(p.clearance_id) ?? 0,
+    cleared: 0,
+  }));
+
   // Get active clearance for the campus
   let clearanceQuery = supabase
     .from("clearances")
@@ -446,7 +533,7 @@ export async function listOfficeEvaluationsDirect(
       clearance: null,
       students: [],
       activeClearance: null,
-      periods: [],
+      periods: mappedPeriods,
       canEdit: false,
       isRosterPreview: false,
     };
@@ -466,10 +553,10 @@ export async function listOfficeEvaluationsDirect(
   const office = clearanceOffices?.[0];
   if (!office) {
     return {
-      clearance,
+      clearance: null,
       students: [],
-      activeClearance: clearance,
-      periods: [],
+      activeClearance: null,
+      periods: mappedPeriods,
       canEdit: false,
       isRosterPreview: false,
     };
@@ -509,26 +596,13 @@ export async function listOfficeEvaluationsDirect(
     remarks: status.remarks,
   }));
 
-  // Get all clearance periods for the campus
-  const { data: periods, error: periodsError } = await supabase
-    .from("clearances")
-    .select("clearance_id, school_year, semester, status")
-    .eq("campus_id", campusId)
-    .order("created_at", { ascending: false });
-
-  if (periodsError) {
-    throw new Error(`Failed to fetch periods: ${periodsError.message}`);
-  }
-
-  const mappedPeriods = (periods ?? []).map((p: any) => ({
-    id: Number(p.clearance_id),
-    schoolYear: p.school_year,
-    semester: p.semester,
-    campus: campusName,
-    status: p.status,
-    students: 0,
-    cleared: 0,
-  }));
+  // Calculate student count for the current clearance
+  const clearanceStudentCount = clearance ? (
+    await supabase
+      .from("student_clearances")
+      .select("count", { count: "exact", head: true })
+      .eq("clearance_id", clearance.clearance_id)
+  ).count ?? 0 : 0;
 
   return {
     clearance: clearance ? {
@@ -536,8 +610,8 @@ export async function listOfficeEvaluationsDirect(
       schoolYear: clearance.school_year,
       semester: clearance.semester,
       campus: campusName,
-      status: clearance.status,
-      students: 0,
+      status: clearance.status === "open" ? "Active" : "Inactive",
+      students: clearanceStudentCount,
       cleared: 0,
     } : null,
     students,
@@ -546,8 +620,8 @@ export async function listOfficeEvaluationsDirect(
       schoolYear: clearance.school_year,
       semester: clearance.semester,
       campus: campusName,
-      status: clearance.status,
-      students: 0,
+      status: clearance.status === "open" ? "Active" : "Inactive",
+      students: clearanceStudentCount,
       cleared: 0,
     } : null,
     periods: mappedPeriods,

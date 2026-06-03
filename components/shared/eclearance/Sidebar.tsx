@@ -11,6 +11,7 @@ import {
   UserCircle,
   LogOut,
   GraduationCap,
+  CheckCircle,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 
@@ -56,20 +57,24 @@ export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
   const menuItems = MENU[role];
 
   return (
-    <div className="w-[280px] h-screen bg-sidebar border-r border-sidebar-border flex flex-col">
-      <div className="p-6 border-b border-sidebar-border">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-            <GraduationCap className="w-6 h-6 text-primary-foreground" />
-          </div>
-          <div>
-            <h2 className="font-heading font-semibold text-foreground">BISU</h2>
-            <p className="text-xs text-muted-foreground">E-Clearance System</p>
-          </div>
+    <aside className="w-64 bg-[#4b1d8f] flex flex-col fixed h-full z-10">
+      {/* Logo Section */}
+      <div className="p-6 flex items-center gap-3">
+        <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center overflow-hidden">
+          <img
+            src="https://bisu.edu.ph/wp-content/themes/gwt-wordpress-gwt-wordpress-26.0.0/images/bisu-logo2.png"
+            alt="BISU Logo"
+            className="w-8 h-8 object-contain"
+          />
+        </div>
+        <div>
+          <h1 className="font-bold text-white leading-tight text-lg">BISU</h1>
+          <p className="text-xs text-white/70">E-Clearance System</p>
         </div>
       </div>
 
-      <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
+      {/* Nav Links */}
+      <nav className="flex-1 px-4 py-4 space-y-2">
         {menuItems.map((item) => {
           const active =
             pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -78,42 +83,43 @@ export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
               key={item.href}
               href={item.href}
               className={cn(
-                "w-full flex items-center gap-3 px-4 py-2.5 rounded transition-colors",
+                "flex items-center gap-3 px-4 py-3 rounded-lg group transition-colors",
                 active
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  ? "text-white bg-white/10"
+                  : "text-white/70 hover:text-white hover:bg-white/5"
               )}
             >
-              <item.icon className="w-5 h-5 flex-shrink-0" />
-              <span>{item.label}</span>
+              <item.icon className="h-5 w-5" />
+              <span className="font-medium text-sm">{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      <div className="p-4 border-t border-sidebar-border">
-        <div className="flex items-center gap-3 px-4 py-3 bg-sidebar-accent rounded mb-2">
-          <UserCircle className="w-8 h-8 text-muted-foreground" />
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium truncate">{userName || "User"}</p>
-            <p className="text-xs text-muted-foreground">
-              {ROLE_LABELS[role]}
-            </p>
+      {/* Sidebar Footer: Profile and Logout */}
+      <div className="p-4 border-t border-white/10">
+        <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3 mb-3">
+          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center overflow-hidden">
+            <UserCircle className="h-6 w-6 text-white" />
+          </div>
+          <div className="overflow-hidden flex-1">
+            <p className="text-sm font-bold text-white truncate">{userName || "User"}</p>
+            <p className="text-xs text-white/70">{ROLE_LABELS[role]}</p>
             {campus && (
-              <p className="text-xs text-muted-foreground">{campus}</p>
+              <p className="text-[10px] text-white/50">{campus}</p>
             )}
           </div>
+          <form action={onSignOut}>
+            <button
+              type="submit"
+              className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center"
+              title="Logout"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
+          </form>
         </div>
-        <form action={onSignOut}>
-          <button
-            type="submit"
-            className="w-full flex items-center gap-3 px-4 py-2 text-muted-foreground hover:text-foreground hover:bg-sidebar-accent rounded transition-colors"
-          >
-            <LogOut className="w-5 h-5" />
-            <span>Logout</span>
-          </button>
-        </form>
       </div>
-    </div>
+    </aside>
   );
 }

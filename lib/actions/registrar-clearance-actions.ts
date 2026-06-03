@@ -2,12 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
-import {
-  createClearance,
-  deleteClearance,
-  setClearanceStatus,
-  updateClearance,
-} from "@/lib/data/clearances";
+import { OFFICE_DEPARTMENTS, getOfficeLabel } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/middleware/auth";
 import { ROLES } from "@/lib/constants";
 import { logServerError } from "@/lib/logging";
@@ -37,6 +33,48 @@ async function requireRegistrarCampus(): Promise<string> {
   return campus;
 }
 
+async function getCampusId(campusName: string): Promise<number> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: campus, error } = await supabase
+    .from("campuses")
+    .select("id")
+    .eq("name", campusName)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch campus: ${error.message}`);
+  }
+
+  if (!campus) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  return campus.id;
+}
+
+async function getStudentsForCampus(campusId: number) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: students, error } = await supabase
+    .from("students")
+    .select("school_id")
+    .eq("campus_id", campusId)
+    .eq("status", "active");
+
+  if (error) {
+    throw new Error(`Failed to fetch students: ${error.message}`);
+  }
+
+  return students ?? [];
+}
+
 export async function createClearanceCycle(
   data: CreateClearanceInput
 ): Promise<ClearanceCycle> {
@@ -46,10 +84,132 @@ export async function createClearanceCycle(
     campus,
   });
 
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
   try {
-    const cycle = await createClearance(validated);
+    const campusId = await getCampusId(campus);
+
+    // Check for duplicate clearance period
+    const { data: existing } = await supabase
+      .from("clearances")
+      .select("clearance_id")
+      .eq("campus_id", campusId)
+      .eq("school_year", validated.schoolYear)
+      .eq("semester", validated.semester)
+      .maybeSingle();
+
+    if (existing) {
+      throw new Error("A clearance for this school year and semester already exists.");
+    }
+
+    // Deactivate other active clearances for this campus
+    await supabase
+      .from("clearances")
+      .update({ status: "closed" })
+      .eq("campus_id", campusId)
+      .eq("status", "open");
+
+    // Create the clearance
+    const { data: clearance, error: clearanceError } = await supabase
+      .from("clearances")
+      .insert({
+        campus_id: campusId,
+        school_year: validated.schoolYear,
+        semester: validated.semester,
+        status: "open",
+      })
+      .select()
+      .single();
+
+    if (clearanceError || !clearance) {
+      throw new Error(`Failed to create clearance: ${clearanceError?.message}`);
+    }
+
+    // Create office slots for all departments
+    const officeInserts = OFFICE_DEPARTMENTS.map((office) => ({
+      clearance_id: clearance.clearance_id,
+      office_key: office.value,
+      office_name: getOfficeLabel(office.value),
+    }));
+
+    const { error: officesError } = await supabase
+      .from("clearance_offices")
+      .insert(officeInserts);
+
+    if (officesError) {
+      throw new Error(`Failed to create office slots: ${officesError.message}`);
+    }
+
+    // Get students for this campus
+    const students = await getStudentsForCampus(campusId);
+
+    // Create student clearance records
+    const studentClearanceInserts = students.map((student) => ({
+      school_id: student.school_id,
+      clearance_id: clearance.clearance_id,
+      overall_status: "pending",
+    }));
+
+    const { data: studentClearances, error: studentClearancesError } = await supabase
+      .from("student_clearances")
+      .insert(studentClearanceInserts)
+      .select();
+
+    if (studentClearancesError) {
+      throw new Error(`Failed to create student clearances: ${studentClearancesError.message}`);
+    }
+
+    // Get the created office slots
+    const { data: clearanceOffices, error: fetchOfficesError } = await supabase
+      .from("clearance_offices")
+      .select("office_id")
+      .eq("clearance_id", clearance.clearance_id);
+
+    if (fetchOfficesError || !clearanceOffices) {
+      throw new Error(`Failed to fetch office slots: ${fetchOfficesError?.message}`);
+    }
+
+    // Create student clearance status records for each student-office combination
+    const statusInserts: Array<{
+      student_clearance_id: number;
+      office_id: number;
+      status: string;
+    }> = [];
+
+    for (const studentClearance of studentClearances ?? []) {
+      for (const office of clearanceOffices) {
+        statusInserts.push({
+          student_clearance_id: studentClearance.student_clearance_id,
+          office_id: office.office_id,
+          status: "pending",
+        });
+      }
+    }
+
+    if (statusInserts.length > 0) {
+      const { error: statusesError } = await supabase
+        .from("student_clearance_statuses")
+        .insert(statusInserts);
+
+      if (statusesError) {
+        throw new Error(`Failed to create clearance statuses: ${statusesError.message}`);
+      }
+    }
+
     revalidateClearancePaths();
-    return cycle;
+
+    return {
+      id: Number(clearance.clearance_id),
+      schoolYear: clearance.school_year,
+      semester: clearance.semester,
+      campus,
+      status: clearance.status === "open" ? "Active" : "Inactive",
+      students: students.length,
+      cleared: 0,
+    };
   } catch (error) {
     logServerError("registrar.clearances.create", error);
     throw error;
@@ -65,13 +225,54 @@ export async function updateClearanceCycle(
     campus,
   });
 
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
   try {
-    const cycle = updateClearance(campus, validated.id, {
-      schoolYear: validated.schoolYear,
-      semester: validated.semester,
-    });
+    const campusId = await getCampusId(campus);
+
+    // Check for duplicate clearance period (excluding current)
+    const { data: existing } = await supabase
+      .from("clearances")
+      .select("clearance_id")
+      .eq("campus_id", campusId)
+      .eq("school_year", validated.schoolYear)
+      .eq("semester", validated.semester)
+      .neq("clearance_id", validated.id)
+      .maybeSingle();
+
+    if (existing) {
+      throw new Error("A clearance for this school year and semester already exists.");
+    }
+
+    const { data: clearance, error } = await supabase
+      .from("clearances")
+      .update({
+        school_year: validated.schoolYear,
+        semester: validated.semester,
+      })
+      .eq("clearance_id", validated.id)
+      .eq("campus_id", campusId)
+      .select()
+      .single();
+
+    if (error || !clearance) {
+      throw new Error(`Failed to update clearance: ${error?.message}`);
+    }
+
     revalidateClearancePaths();
-    return cycle;
+
+    return {
+      id: Number(clearance.clearance_id),
+      schoolYear: clearance.school_year,
+      semester: clearance.semester,
+      campus,
+      status: clearance.status === "open" ? "Active" : "Inactive",
+      students: 0,
+      cleared: 0,
+    };
   } catch (error) {
     logServerError("registrar.clearances.update", error);
     throw error;
@@ -83,11 +284,47 @@ export async function setClearanceCycleStatus(
   active: boolean
 ): Promise<ClearanceCycle> {
   const campus = await requireRegistrarCampus();
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
 
   try {
-    const cycle = setClearanceStatus(campus, clearanceId, active);
+    const campusId = await getCampusId(campus);
+
+    if (active) {
+      // Deactivate other active clearances for this campus
+      await supabase
+        .from("clearances")
+        .update({ status: "closed" })
+        .eq("campus_id", campusId)
+        .eq("status", "open")
+        .neq("clearance_id", clearanceId);
+    }
+
+    const { data: clearance, error } = await supabase
+      .from("clearances")
+      .update({ status: active ? "open" : "closed" })
+      .eq("clearance_id", clearanceId)
+      .eq("campus_id", campusId)
+      .select()
+      .single();
+
+    if (error || !clearance) {
+      throw new Error(`Failed to update clearance status: ${error?.message}`);
+    }
+
     revalidateClearancePaths();
-    return cycle;
+
+    return {
+      id: Number(clearance.clearance_id),
+      schoolYear: clearance.school_year,
+      semester: clearance.semester,
+      campus,
+      status: clearance.status === "open" ? "Active" : "Inactive",
+      students: 0,
+      cleared: 0,
+    };
   } catch (error) {
     logServerError("registrar.clearances.status", error);
     throw error;
@@ -96,9 +333,24 @@ export async function setClearanceCycleStatus(
 
 export async function deleteClearanceCycle(clearanceId: number): Promise<void> {
   const campus = await requireRegistrarCampus();
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
 
   try {
-    deleteClearance(campus, clearanceId);
+    const campusId = await getCampusId(campus);
+
+    const { error } = await supabase
+      .from("clearances")
+      .delete()
+      .eq("clearance_id", clearanceId)
+      .eq("campus_id", campusId);
+
+    if (error) {
+      throw new Error(`Failed to delete clearance: ${error.message}`);
+    }
+
     revalidateClearancePaths();
   } catch (error) {
     logServerError("registrar.clearances.delete", error);

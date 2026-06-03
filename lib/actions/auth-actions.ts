@@ -39,6 +39,7 @@ export async function signIn(formData: FormData) {
   }
 
   const { userId, password } = parsed.data;
+  const expectedRole = formData.get("expectedRole") as string | null;
 
   try {
     if (isSupabaseConfigured()) {
@@ -56,6 +57,17 @@ export async function signIn(formData: FormData) {
         if (process.env.NODE_ENV === "development") {
           const devUser = findDevUser(userId, password);
           if (devUser) {
+            // Validate role if expectedRole is provided
+            if (expectedRole && devUser.role !== expectedRole) {
+              const errorMessage = expectedRole === "admin"
+                ? "This login page is for campus admins only. Please use the faculty/office login page if you are office or registrar staff."
+                : "This login page is for specific roles only. Please use the appropriate login page for your role.";
+              return {
+                error: {
+                  _form: [errorMessage],
+                },
+              };
+            }
             await signInWithDevAccount(devUser);
           }
         }
@@ -74,6 +86,19 @@ export async function signIn(formData: FormData) {
             _form: [
               "Your account is missing a role or campus. Contact your administrator.",
             ],
+          },
+        };
+      }
+
+      // Validate role if expectedRole is provided
+      if (expectedRole && profile.role !== expectedRole) {
+        await supabase.auth.signOut();
+        const errorMessage = expectedRole === "admin"
+          ? "This login page is for campus admins only. Please use the faculty/office login page if you are office or registrar staff."
+          : "This login page is for specific roles only. Please use the appropriate login page for your role.";
+        return {
+          error: {
+            _form: [errorMessage],
           },
         };
       }
@@ -98,6 +123,18 @@ export async function signIn(formData: FormData) {
       return {
         error: {
           _form: ["Invalid ID or password."],
+        },
+      };
+    }
+
+    // Validate role if expectedRole is provided
+    if (expectedRole && devUser.role !== expectedRole) {
+      const errorMessage = expectedRole === "admin"
+        ? "This login page is for campus admins only. Please use the faculty/office login page if you are office or registrar staff."
+        : "This login page is for specific roles only. Please use the appropriate login page for your role.";
+      return {
+        error: {
+          _form: [errorMessage],
         },
       };
     }

@@ -17,6 +17,7 @@ export default async function RegistrarDashboardPage() {
     <RegistrarDashboardView
       initialClearances={clearances}
       assignedCampus={campus}
+      userName={session?.name}
       onCreateClearance={createClearanceCycle}
       onUpdateClearance={updateClearanceCycle}
       onSetClearanceStatus={setClearanceCycleStatus}

@@ -9,6 +9,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import Link from "next/link";
 
 async function loginAction(_prev: unknown, formData: FormData) {
+  formData.append("expectedRole", "admin");
   return signIn(formData);
 }
 
