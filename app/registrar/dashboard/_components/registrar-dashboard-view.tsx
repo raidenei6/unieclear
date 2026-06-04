@@ -219,10 +219,6 @@ export function RegistrarDashboardView({
           <h1 className="font-heading text-2xl font-semibold mb-2">
             Registrar Dashboard
           </h1>
-          <p className="text-muted-foreground">
-            Manage clearance cycles for {assignedCampus}. Offices receive student
-            evaluations when a cycle is active.
-          </p>
         </div>
         <div className="flex items-center gap-3 ml-auto">
           <div className="flex items-center gap-3">

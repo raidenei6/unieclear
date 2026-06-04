@@ -87,6 +87,9 @@ export function StudentDashboardView({ data, studentName = "Student", campus = "
             </p>
           </div>
           <div className="flex items-center gap-3 ml-auto">
+            <Button className="bg-[#330070] text-white hover:bg-[#4b1d8f]" disabled={progress < 100}>
+              <Download className="w-4 h-4" />
+            </Button>
             <button
               className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
               title="System Settings"
@@ -105,70 +108,46 @@ export function StudentDashboardView({ data, studentName = "Student", campus = "
           </div>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-          <Card className="lg:col-span-2 rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
-            <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
-              <CardTitle className="text-[#271900]">Clearance Progress</CardTitle>
-            </CardHeader>
-            <CardContent className="p-6">
-              <div className="mb-6">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-[#4a4452]">
-                    {clearanceData.schoolYear} - {clearanceData.semester}
-                  </span>
-                  <span className="text-2xl font-semibold text-[#330070]">{progress}%</span>
-                </div>
-                <div className="h-4 bg-[#ffdea7] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#4b1d8f] transition-all"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6 bg-white">
+          <CardHeader className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] border-b border-[#4b1d8f]/20">
+            <CardTitle className="text-white">Clearance Progress</CardTitle>
+          </CardHeader>
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between mb-6">
+              <div>
+                <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Academic Year</p>
+                <p className="text-lg font-bold text-[#330070]">{clearanceData.schoolYear} - {clearanceData.semester}</p>
               </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div className="text-center">
-                  <div className="w-12 h-12 bg-[#4b1d8f]/10 rounded-full flex items-center justify-center mx-auto mb-2">
-                    <CheckCircle className="w-6 h-6 text-[#4b1d8f]" />
-                  </div>
-                  <p className="text-2xl font-semibold text-[#271900]">{clearanceData.cleared}</p>
-                  <p className="text-sm text-[#4a4452]">Cleared</p>
-                </div>
-                <div className="text-center">
-                  <div className="w-12 h-12 bg-[#F4B942]/10 rounded-full flex items-center justify-center mx-auto mb-2">
-                    <Clock className="w-6 h-6 text-[#F4B942]" />
-                  </div>
-                  <p className="text-2xl font-semibold text-[#271900]">{clearanceData.pending}</p>
-                  <p className="text-sm text-[#4a4452]">Pending</p>
-                </div>
-                <div className="text-center">
-                  <div className="w-12 h-12 bg-[#ba1a1a]/10 rounded-full flex items-center justify-center mx-auto mb-2">
-                    <XCircle className="w-6 h-6 text-[#ba1a1a]" />
-                  </div>
-                  <p className="text-2xl font-semibold text-[#271900]">{clearanceData.notCleared}</p>
-                  <p className="text-sm text-[#4a4452]">Not Cleared</p>
-                </div>
+              <div className="text-right">
+                <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Completion</p>
+                <p className="text-3xl font-bold text-[#4b1d8f]">{progress}%</p>
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
-            <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
-              <CardTitle className="text-[#271900]">Actions</CardTitle>
-            </CardHeader>
-            <CardContent className="p-6 space-y-3">
-              <Button className="w-full bg-[#330070] text-white hover:bg-[#4b1d8f]" disabled={progress < 100}>
-                <Download className="w-4 h-4" />
-                Download Clearance
-              </Button>
-              {progress < 100 && (
-                <p className="text-xs text-center text-[#4a4452]">
-                  Complete all clearances to download
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
+            </div>
+            <div className="h-4 bg-gray-100 rounded-full overflow-hidden mb-6 shadow-inner">
+              <div
+                className="h-full bg-gradient-to-r from-[#4b1d8f] to-[#6b3dd8] transition-all duration-500 ease-out shadow-lg"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-6">
+              <div className="flex flex-col items-center p-4 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
+                <CheckCircle className="w-6 h-6 text-[#4b1d8f] mb-2" />
+                <p className="text-2xl font-bold text-[#330070]">{clearanceData.cleared}</p>
+                <p className="text-xs text-[#4a4452] uppercase tracking-wide">Cleared</p>
+              </div>
+              <div className="flex flex-col items-center p-4 bg-[#F4B942]/5 rounded-lg border border-[#F4B942]/10">
+                <Clock className="w-6 h-6 text-[#F4B942] mb-2" />
+                <p className="text-2xl font-bold text-[#330070]">{clearanceData.pending}</p>
+                <p className="text-xs text-[#4a4452] uppercase tracking-wide">Pending</p>
+              </div>
+              <div className="flex flex-col items-center p-4 bg-[#ba1a1a]/5 rounded-lg border border-[#ba1a1a]/10">
+                <XCircle className="w-6 h-6 text-[#ba1a1a] mb-2" />
+                <p className="text-2xl font-bold text-[#330070]">{clearanceData.notCleared}</p>
+                <p className="text-xs text-[#4a4452] uppercase tracking-wide">Not Cleared</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
           <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">

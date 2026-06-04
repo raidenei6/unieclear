@@ -3,10 +3,11 @@
 import { redirect } from "next/navigation";
 import {
   clearSession,
+  getSession,
   isSupabaseConfigured,
   setDevSession,
 } from "@/lib/auth";
-import { ROLE_HOME, ROLES } from "@/lib/constants";
+import { CAMPUS_NAME_BY_ID, ROLE_HOME, ROLES } from "@/lib/constants";
 import { findDevUser } from "@/lib/dev-user-registry";
 import { logServerError } from "@/lib/logging";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -267,7 +268,91 @@ export async function signInFaculty(formData: FormData) {
   }
 }
 
+export async function signInStudent(formData: FormData) {
+  const studentId = formData.get("studentId") as string;
+  const email = formData.get("email") as string;
+
+  if (!studentId || !email) {
+    return { error: { _form: ["Student ID and email are required."] } };
+  }
+
+  try {
+    const adminSupabase = createAdminClient();
+    if (!adminSupabase) {
+      return { error: { _form: ["Database is not configured."] } };
+    }
+
+    // Check if student exists in the roster
+    const { data: student, error: studentError } = await adminSupabase
+      .from("students")
+      .select("*")
+      .eq("school_id", studentId)
+      .maybeSingle();
+
+    if (studentError) {
+      logServerError("auth.signInStudent.checkStudent", studentError);
+      return { error: { _form: ["Failed to verify student record."] } };
+    }
+
+    if (!student) {
+      return { error: { _form: ["Student ID not found in the roster. Please contact your administrator."] } };
+    }
+
+    // Check if student has an account
+    const { data: authUser, error: authError } = await adminSupabase
+      .from("auth_users")
+      .select("*")
+      .eq("student_id", studentId)
+      .eq("email", email)
+      .maybeSingle();
+
+    if (authError) {
+      logServerError("auth.signInStudent.checkAuth", authError);
+      return { error: { _form: ["Failed to check account status."] } };
+    }
+
+    if (!authUser) {
+      // Student doesn't have an account, redirect to registration
+      return { redirect: `/student/register?studentId=${encodeURIComponent(studentId)}&email=${encodeURIComponent(email)}` };
+    }
+
+    // Student has an account, create a custom session
+    // Since students don't use Supabase auth, we create a session directly
+    const { setDevSession } = await import("@/lib/auth");
+    await setDevSession({
+      uid: authUser.id,
+      userId: studentId,
+      role: ROLES.STUDENT,
+      campus: CAMPUS_NAME_BY_ID[student.campus_id] ?? "Unknown",
+      name: `${student.first_name} ${student.last_name}`,
+      email: email,
+    });
+
+    redirect(ROLE_HOME[ROLES.STUDENT]);
+  } catch (error) {
+    if (error instanceof Error && error.message === "NEXT_REDIRECT") {
+      throw error;
+    }
+    logServerError("auth.signInStudent", error);
+    return { error: { _form: ["Login failed. Please try again."] } };
+  }
+}
+
 export async function signOut() {
+  const session = await getSession();
+  const role = session?.role;
   await clearSession();
-  redirect("/login");
+
+  // Redirect to appropriate login page based on role
+  if (role === ROLES.ADMIN) {
+    redirect("/admin");
+  } else if (role === ROLES.SUPER_ADMIN) {
+    redirect("/super-admin");
+  } else if (role === ROLES.OFFICE || role === ROLES.REGISTRAR) {
+    redirect("/faculty");
+  } else if (role === ROLES.STUDENT) {
+    redirect("/student/login");
+  } else {
+    redirect("/login");
+  }
 }

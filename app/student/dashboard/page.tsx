@@ -9,7 +9,7 @@ export default async function StudentDashboardPage() {
   await requireStudent();
   const session = await getSession();
   const data = await getStudentClearanceDirect(
-    session!.userId,
+    session!.uid,
     session!.campus
   ) as StudentClearanceData;
 

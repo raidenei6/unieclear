@@ -43,6 +43,7 @@ export default async function OfficeDashboardPage({
       campus={session?.campus ?? ""}
       officeName={getOfficeLabel(session?.office)}
       officeKey={session?.office ?? ""}
+      userName={session?.name}
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
       onSignOut={signOut}

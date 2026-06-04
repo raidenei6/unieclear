@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CAMPUS_ID_BY_NAME, ROLES, getOfficeLabel } from "@/lib/constants";
+import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, getOfficeLabel } from "@/lib/constants";
 import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin } from "@/types/eclearance";
 
 export async function getAdminDashboardStatsDirect(
@@ -636,7 +636,15 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error("Supabase admin client is not configured.");
   }
 
-  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  // Handle both campus name and campus ID (for backward compatibility)
+  let campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    // Try parsing as numeric ID
+    const numericId = Number.parseInt(campusName, 10);
+    if (!Number.isNaN(numericId)) {
+      campusId = numericId;
+    }
+  }
   if (!campusId) {
     throw new Error(`Campus "${campusName}" not found.`);
   }
@@ -644,7 +652,7 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
   // Get the student from profiles table
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("school_id")
+    .select("login_id")
     .eq("id", userId)
     .maybeSingle();
 
@@ -652,11 +660,11 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error(`Failed to fetch profile: ${profileError.message}`);
   }
 
-  if (!profile?.school_id) {
+  if (!profile?.login_id) {
     throw new Error("Student ID not found in profile.");
   }
 
-  const schoolId = profile.school_id;
+  const schoolId = profile.login_id;
 
   // Get the student
   const { data: student, error: studentError } = await supabase

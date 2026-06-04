@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle, History, Search, Settings, LogOut, User } from "lucide-react";
+import { CheckCircle, Search, Settings, User } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -21,6 +21,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Sidebar } from "@/components/shared/eclearance/Sidebar";
 import {
   DEFAULT_SCHOOL_YEAR,
   DEFAULT_SEMESTER,
@@ -38,6 +39,7 @@ interface OfficeDashboardViewProps {
   campus: string;
   officeName: string;
   officeKey: string;
+  userName?: string;
   onSaveEvaluation: (
     evaluationId: number,
     status: string,
@@ -57,6 +59,7 @@ export function OfficeDashboardView({
   campus,
   officeName,
   officeKey,
+  userName,
   onSaveEvaluation,
   onClearAll,
   onSignOut,
@@ -74,6 +77,8 @@ export function OfficeDashboardView({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [modalSchoolYear, setModalSchoolYear] = useState("");
+  const [modalSemester, setModalSemester] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
 
@@ -133,15 +138,27 @@ export function OfficeDashboardView({
     const uniqueSemesters = [...new Set(availableSemesters)].sort();
 
     // Use the first available semester if the current one doesn't exist for this school year
-    const newSemester = uniqueSemesters.includes(selectedSemester)
-      ? selectedSemester
+    const newSemester = uniqueSemesters.includes(modalSemester)
+      ? modalSemester
       : uniqueSemesters[0] || "";
 
-    pushPeriod(schoolYear, newSemester);
+    setModalSchoolYear(schoolYear);
+    setModalSemester(newSemester);
   };
 
   const handleSemesterChange = (semester: string) => {
-    pushPeriod(selectedSchoolYear, semester);
+    setModalSemester(semester);
+  };
+
+  const handleApplySettings = () => {
+    pushPeriod(modalSchoolYear, modalSemester);
+    setShowSettingsModal(false);
+  };
+
+  const handleOpenSettings = () => {
+    setModalSchoolYear(selectedSchoolYear);
+    setModalSemester(selectedSemester);
+    setShowSettingsModal(true);
   };
 
   const handleViewActive = () => {
@@ -191,52 +208,7 @@ export function OfficeDashboardView({
 
   return (
     <div className="flex min-h-screen bg-[#fef7ff]">
-      {/* Sidebar Navigation */}
-      <aside className="w-64 bg-[#4b1d8f] flex flex-col fixed h-full z-10">
-        {/* Logo Section */}
-        <div className="p-6 flex items-center gap-3">
-          <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center text-white">
-            <CheckCircle className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="font-bold text-white leading-tight text-lg">BISU</h1>
-            <p className="text-xs text-white/70">E-Clearance System</p>
-          </div>
-        </div>
-
-        {/* Nav Links */}
-        <nav className="flex-1 px-4 py-4 space-y-2">
-          <a className="flex items-center gap-3 px-4 py-3 text-white bg-white/10 rounded-lg group" href="/office/dashboard">
-            <CheckCircle className="h-5 w-5" />
-            <span className="font-medium text-sm">Dashboard</span>
-          </a>
-          <a className="flex items-center gap-3 px-4 py-3 text-white/70 hover:text-white hover:bg-white/5 rounded-lg transition-colors group" href="#">
-            <History className="h-5 w-5" />
-            <span className="font-medium text-sm">Student Evaluations</span>
-          </a>
-        </nav>
-
-        {/* Sidebar Footer: Profile and Logout */}
-        <div className="p-4 border-t border-white/10">
-          <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center overflow-hidden">
-              <User className="h-6 w-6 text-white" />
-            </div>
-            <div className="overflow-hidden flex-1">
-              <p className="text-sm font-bold text-white truncate">Francis Ryan Lopez</p>
-              <p className="text-xs text-white/70">Office Staff</p>
-              <p className="text-[10px] text-white/50">{campus}</p>
-            </div>
-            <button
-              className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center"
-              title="Logout"
-              onClick={onSignOut}
-            >
-              <LogOut className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-      </aside>
+      <Sidebar role="office" userName={userName} campus={campus} onSignOut={onSignOut} />
 
       {/* Main Content Area */}
       <main className="ml-64 flex-1 p-8">
@@ -250,14 +222,14 @@ export function OfficeDashboardView({
           <div className="flex items-center gap-3 ml-auto">
             <button
               className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
-              onClick={() => setShowSettingsModal(true)}
+              onClick={handleOpenSettings}
               title="System Settings"
             >
               <Settings className="h-5 w-5" />
             </button>
             <div className="flex items-center gap-3 ml-3">
               <div className="text-right">
-                <p className="text-sm font-bold text-[#271900]">Francis Ryan Lopez</p>
+                <p className="text-sm font-bold text-[#271900]">{userName || "Office Staff"}</p>
                 <p className="text-xs text-[#4a4452]">Office Staff</p>
               </div>
               <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483]">
@@ -401,7 +373,7 @@ export function OfficeDashboardView({
                   return (
                     <Button
                       key={pageNum}
-                      variant={currentPage === pageNum ? "default" : "ghost"}
+                      variant={currentPage === pageNum ? "primary" : "ghost"}
                       size="sm"
                       onClick={() => setCurrentPage(pageNum)}
                       className={`min-w-[32px] h-8 flex items-center justify-center text-xs font-bold rounded-lg ${
@@ -456,7 +428,7 @@ export function OfficeDashboardView({
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Academic Year</label>
                     <Select
-                      value={selectedSchoolYear}
+                      value={modalSchoolYear}
                       onChange={(e) => handleSchoolYearChange(e.target.value)}
                       className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
                     >
@@ -470,7 +442,7 @@ export function OfficeDashboardView({
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Active Semester</label>
                     <Select
-                      value={selectedSemester}
+                      value={modalSemester}
                       onChange={(e) => handleSemesterChange(e.target.value)}
                       className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
                     >
@@ -492,7 +464,7 @@ export function OfficeDashboardView({
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => setShowSettingsModal(false)}
+                  onClick={handleApplySettings}
                   className="px-6 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm shadow-[#330070]/20"
                 >
                   Apply Changes

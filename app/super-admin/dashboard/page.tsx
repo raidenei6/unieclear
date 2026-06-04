@@ -1,4 +1,6 @@
+import { redirect } from "next/navigation";
 import { createCampusAdminAccount } from "@/lib/actions/super-admin-actions";
+import { getSession } from "@/lib/auth";
 import {
   getSuperAdminDashboardStatsDirect,
   listCampusAdminsDirect,
@@ -14,6 +16,10 @@ export default async function SuperAdminDashboardPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  const session = await getSession();
+  if (!session) {
+    redirect("/super-admin");
+  }
   const params = await searchParams;
 
   const [stats, admins] = await Promise.all([

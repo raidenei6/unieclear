@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useEffect } from "react";
 import { GraduationCap } from "lucide-react";
 import { Card } from "@/components/shared/eclearance/Card";
 import { Input } from "@/components/shared/eclearance/Input";
@@ -34,13 +34,18 @@ export function StudentRegisterForm() {
   const otpError = otpState?.error?._form?.[0];
   const verifyError = verifyState?.error?._form?.[0];
 
+  // Watch for successful OTP sending
+  useEffect(() => {
+    if (otpState?.success && step === "email") {
+      console.log("OTP sent successfully, transitioning to verify page");
+      setStep("verify");
+    }
+  }, [otpState?.success, step]);
+
   const handleSendOtp = async (formData: FormData) => {
     formData.append("email", email);
     formData.append("studentId", studentId);
     await otpAction(formData);
-    if (otpState?.success) {
-      setStep("verify");
-    }
   };
 
   const handleVerifyOtp = async (formData: FormData) => {

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { createUser } from "@/lib/actions/admin-user-actions";
 import { getSession } from "@/lib/auth";
 import {
@@ -13,7 +14,10 @@ export default async function AdminDashboardPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const session = await getSession();
-  const assignedCampus = session!.campus;
+  if (!session) {
+    redirect("/admin");
+  }
+  const assignedCampus = session.campus;
   const params = await searchParams;
 
   const [stats, users] = await Promise.all([
