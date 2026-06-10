@@ -187,6 +187,27 @@ export async function verifyStudentOtp(formData: FormData) {
 
     console.log("Profile created successfully:", authUserId);
 
+    // Also insert into users table for consistency
+    const usersTableData = {
+      user_id: authUserId,
+      username: student.school_id,
+      email: student.email || `${student.school_id}@bisu.edu.ph`,
+      password: "", // Students use OTP-based auth, not password-based
+      first_name: student.first_name || "",
+      middle_name: student.middle_name || null,
+      last_name: student.last_name || "",
+      contact_number: student.contact_number || null,
+      role: ROLES.STUDENT,
+      is_active: true,
+    };
+
+    const { error: usersTableError } = await supabase.from("users").insert(usersTableData);
+
+    if (usersTableError) {
+      console.error("Failed to insert into users table:", usersTableError);
+      // Note: We don't fail here since the profile was already created successfully
+    }
+
     // Update student with auth_user_id
     const { error: updateError } = await supabase
       .from("students")

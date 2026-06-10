@@ -8,8 +8,8 @@ import {
 import {
   saveOfficeEvaluation,
   clearAllStudents,
+  unclearAllStudents,
 } from "@/lib/actions/office-evaluation-actions";
-import { signOut } from "@/lib/actions/auth-actions";
 import { listOfficeEvaluationsDirect } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -43,10 +43,9 @@ export default async function OfficeDashboardPage({
       campus={session?.campus ?? ""}
       officeName={getOfficeLabel(session?.office)}
       officeKey={session?.office ?? ""}
-      userName={session?.name}
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
-      onSignOut={signOut}
+      onUnclearAll={unclearAllStudents}
     />
   );
 }

@@ -4,7 +4,7 @@ import { HTMLAttributes, forwardRef } from 'react';
 import { cn } from '@/lib/cn';
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  variant?: 'cleared' | 'pending' | 'not-cleared' | 'active' | 'inactive' | 'default';
+  variant?: 'cleared' | 'pending' | 'not-cleared' | 'active' | 'inactive' | 'default' | 'hold' | 'on-hold';
 }
 
 export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
@@ -20,6 +20,7 @@ export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(
             'bg-error text-error-foreground': variant === 'not-cleared',
             'bg-muted text-muted-foreground': variant === 'inactive',
             'bg-accent text-accent-foreground': variant === 'default',
+            'bg-orange-500 text-white': variant === 'hold' || variant === 'on-hold',
           },
           className
         )}

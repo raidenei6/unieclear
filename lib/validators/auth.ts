@@ -7,8 +7,13 @@ export const LoginSchema = z.object({
     .refine(
       (value) => {
         const v = value.trim();
-        // Allow admin IDs like SADMIN-00001 / CADMIN-10001 and allow numeric IDs for students/staff.
-        return /^\d{6,10}$/.test(v) || /^[A-Za-z0-9-]+$/.test(v);
+        // Allow admin IDs like SADMIN-00001 / CADMIN-10001, numeric IDs for
+        // students/staff, and email addresses for super admins.
+        return (
+          /^\d{6,10}$/.test(v) ||
+          /^[A-Za-z0-9-]+$/.test(v) ||
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+        );
       },
       { message: "Enter a valid ID." }
     ),

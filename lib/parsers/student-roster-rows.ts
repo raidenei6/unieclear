@@ -30,6 +30,7 @@ function cellStr(value: unknown): string {
 
 export type ColumnMap = {
   schoolId: number;
+  email: number;
   lastName: number;
   firstName: number;
   middleName: number;
@@ -47,7 +48,8 @@ export function findColumnMap(headerRow: unknown[]): ColumnMap | null {
   const find = (...patterns: string[]) =>
     headers.findIndex((h) => patterns.some((p) => h.includes(p)));
 
-  const schoolId = find("id no", "id no.", "id number", "student id", "school id");
+  const schoolId = find("id no", "id no.", "id number", "student id", "school id", "ismis_id", "ismis id", "ismis");
+  const email = find("email");
   const lastName = find("lastname", "last name");
   const firstName = find("firstname", "first name");
   const middleName = find("middlename", "middle name", "middle");
@@ -64,6 +66,7 @@ export function findColumnMap(headerRow: unknown[]): ColumnMap | null {
 
   return {
     schoolId,
+    email: email >= 0 ? email : -1,
     lastName,
     firstName,
     middleName: middleName >= 0 ? middleName : -1,
@@ -88,6 +91,7 @@ function rowToEntry(
   const firstName = cellStr(row[map.firstName]);
   if (!lastName || !firstName) return null;
 
+  const email = map.email >= 0 ? cellStr(row[map.email]).trim() : "";
   const middleName =
     map.middleName >= 0 ? cellStr(row[map.middleName]) || undefined : undefined;
   const sex = map.sex >= 0 ? parseSex(cellStr(row[map.sex])) : "M";
@@ -113,6 +117,7 @@ function rowToEntry(
     course,
     yearLevel,
     campus,
+    email: email || undefined,
   };
 }
 
@@ -148,15 +153,16 @@ export function parseRowsToRoster(
   if (!columnMap && rows.length > 0) {
     const fallbackMap: ColumnMap = {
       schoolId: 1,
-      lastName: 2,
-      firstName: 3,
-      middleName: 4,
-      sex: 5,
-      address: 6,
-      dateOfBirth: 7,
-      college: 8,
-      course: 9,
-      yearLevel: 10,
+      email: 2,
+      lastName: 3,
+      firstName: 4,
+      middleName: 5,
+      sex: 6,
+      address: 7,
+      dateOfBirth: 8,
+      college: 9,
+      course: 10,
+      yearLevel: 11,
     };
     for (const row of rows) {
       const entry = rowToEntry(row, fallbackMap, campus);

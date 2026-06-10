@@ -43,6 +43,41 @@ export async function signIn(formData: FormData) {
   const expectedRole = formData.get("expectedRole") as string | null;
 
   try {
+    // Check if this is a super admin login (email format)
+    if (userId.includes("@")) {
+      const adminSupabase = createAdminClient();
+      if (!adminSupabase) {
+        return { error: { _form: ["Database is not configured."] } };
+      }
+
+      // Check super_admins table for email/password
+      const { data: superAdmin, error: superAdminError } = await adminSupabase
+        .from("super_admins")
+        .select("*")
+        .eq("email", userId)
+        .eq("password", password)
+        .eq("status", "active")
+        .maybeSingle();
+
+      if (superAdminError) {
+        logServerError("auth.signIn.superAdmin", superAdminError);
+        return { error: { _form: ["Failed to verify super admin credentials."] } };
+      }
+
+      if (superAdmin) {
+        // Create session for super admin
+        await setDevSession({
+          uid: superAdmin.admin_id,
+          userId: superAdmin.admin_id,
+          role: ROLES.SUPER_ADMIN,
+          campus: "All Campuses",
+          name: `${superAdmin.first_name} ${superAdmin.last_name}`,
+          email: superAdmin.email,
+        });
+        redirect(ROLE_HOME[ROLES.SUPER_ADMIN]);
+      }
+    }
+
     if (isSupabaseConfigured()) {
       const supabase = await createClient();
       if (!supabase) {

@@ -193,6 +193,12 @@ export function AdminUsersPanel({
               <option value="all">All Roles</option>
               <option value="office">Office Staff</option>
               <option value="registrar">Registrar</option>
+              <option value="sds_admin">SDS Admin</option>
+              <option value="sao_admin">SAO Admin</option>
+              <option value="guard">Guard</option>
+              <option value="accreditation_admin">Accreditation Admin</option>
+              <option value="mis_director">MIS Director</option>
+              <option value="alumni_director">Alumni Director</option>
             </Select>
             {!fixedCampus && (
               <Select
@@ -333,6 +339,12 @@ export function AdminUsersPanel({
                     >
                       <option value="office">Office Staff</option>
                       <option value="registrar">Registrar</option>
+                      <option value="sds_admin">SDS Admin</option>
+                      <option value="sao_admin">SAO Admin</option>
+                      <option value="guard">Guard</option>
+                      <option value="accreditation_admin">Accreditation Admin</option>
+                      <option value="mis_director">MIS Director</option>
+                      <option value="alumni_director">Alumni Director</option>
                     </Select>
                   </div>
                   <div>
@@ -394,6 +406,18 @@ export function AdminUsersPanel({
                       }
                       required
                       minLength={8}
+                      disabled={!!createSuccess}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">Email (Optional)</label>
+                    <Input
+                      type="email"
+                      value={formData.email ?? ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, email: e.target.value })
+                      }
+                      placeholder="email@example.com"
                       disabled={!!createSuccess}
                     />
                   </div>

@@ -12,7 +12,6 @@ import {
   Trash2,
   TrendingUp,
   X,
-  UserCircle,
 } from "lucide-react";
 import {
   Card,
@@ -75,7 +74,6 @@ function upsertClearance(
 export function RegistrarDashboardView({
   initialClearances,
   assignedCampus,
-  userName,
   onCreateClearance,
   onUpdateClearance,
   onSetClearanceStatus,
@@ -213,26 +211,7 @@ export function RegistrarDashboardView({
   };
 
   return (
-    <div className="ml-64 flex-1 p-8">
-      <header className="mb-8 flex items-center justify-between border-b border-[#ccc3d4] pb-4">
-        <div>
-          <h1 className="font-heading text-2xl font-semibold mb-2">
-            Registrar Dashboard
-          </h1>
-        </div>
-        <div className="flex items-center gap-3 ml-auto">
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-sm font-bold text-[#271900]">{userName || "Registrar"}</p>
-              <p className="text-xs text-[#4a4452]">Registrar</p>
-            </div>
-            <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483]">
-              <UserCircle className="h-6 w-6 text-[#4a4452]" />
-            </div>
-          </div>
-        </div>
-      </header>
-
+    <div className="p-8">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {stats.map((stat) => (
           <Card key={stat.label}>

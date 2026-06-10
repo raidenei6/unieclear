@@ -37,7 +37,7 @@ export function parseStudentRosterExcel(
   const entries = parseRowsToRoster(rows, campus);
   if (entries.length === 0) {
     throw new Error(
-      "No student rows found. Use the BISU template with columns: ID No., Lastname, Firstname, Middlename, Sex, Address, Date of Birth, College, Course, Year Level."
+      "No student rows found. Use the BISU template with columns: #, ismis_id, email, last_name, first_name, middle_name, sex, address, dob, college, course, year_level."
     );
   }
 

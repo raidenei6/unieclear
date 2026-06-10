@@ -26,7 +26,7 @@ export function AdminDashboardView({
   assignedCampus,
 }: AdminDashboardViewProps) {
   return (
-    <div className="ml-64 flex-1 p-8">
+    <div className="p-8">
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Admin Dashboard

@@ -28,6 +28,13 @@ export async function uploadStudentRosterFile(
     throw new Error("Choose an Excel file (.xlsx, .xls) or .csv to upload.");
   }
 
+  const schoolYear = formData.get("schoolYear") as string;
+  const semester = formData.get("semester") as string;
+
+  if (!schoolYear || !semester) {
+    throw new Error("School year and semester are required.");
+  }
+
   if (!isAllowedRosterFile(file.name)) {
     throw new Error("Only .xlsx, .xls, or .csv files are supported.");
   }
@@ -43,7 +50,7 @@ export async function uploadStudentRosterFile(
   try {
     const buffer = await file.arrayBuffer();
     const entries = parseStudentRosterExcel(buffer, campus, file.name);
-    const result = await importStudentRosterEntries(campus, entries);
+    const result = await importStudentRosterEntries(campus, entries, schoolYear, semester);
 
     if (result.imported === 0 && result.updated === 0) {
       throw new Error("No students were imported from this file.");

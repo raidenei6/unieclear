@@ -40,10 +40,11 @@ export function SuperAdminLoginForm() {
             )}
 
             <div>
-              <label className="block text-sm mb-2">Super Admin ID</label>
+              <label className="block text-sm mb-2">Email</label>
               <Input
                 name="userId"
-                placeholder="Enter your Super Admin ID"
+                type="email"
+                placeholder="Enter your email"
                 autoComplete="username"
                 required
               />

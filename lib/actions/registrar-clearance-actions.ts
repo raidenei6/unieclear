@@ -128,12 +128,31 @@ export async function createClearanceCycle(
       throw new Error(`Failed to create clearance: ${clearanceError?.message}`);
     }
 
-    // Create office slots for all departments
-    const officeInserts = OFFICE_DEPARTMENTS.map((office) => ({
-      clearance_id: clearance.clearance_id,
-      office_key: office.value,
-      office_name: getOfficeLabel(office.value),
-    }));
+    // Get active staff users for this campus to only create office slots for offices with staff
+    const { data: activeStaff, error: staffError } = await supabase
+      .from("staff_users")
+      .select("ismis_id, office")
+      .eq("campus_id", campusId)
+      .eq("role", "office")
+      .eq("status", "active");
+
+    if (staffError) {
+      throw new Error(`Failed to fetch staff users: ${staffError.message}`);
+    }
+
+    // Create office slots only for offices that have active staff users
+    const activeOfficeKeys = new Set((activeStaff ?? []).map((s) => s.office));
+    const officeInserts = OFFICE_DEPARTMENTS
+      .filter((office) => activeOfficeKeys.has(office.value))
+      .map((office) => {
+        const staffUser = activeStaff?.find((s) => s.office === office.value);
+        return {
+          clearance_id: clearance.clearance_id,
+          staff_ismis_id: staffUser?.ismis_id,
+          office_key: office.value,
+          office_name: getOfficeLabel(office.value),
+        };
+      });
 
     const { error: officesError } = await supabase
       .from("clearance_offices")

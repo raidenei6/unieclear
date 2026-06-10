@@ -22,9 +22,8 @@ interface SidebarProps {
   onSignOut: () => Promise<void>;
 }
 
-const MENU: Record<
-  Role,
-  { href: string; label: string; icon: typeof LayoutDashboard }[]
+export const MENU: Partial<
+  Record<Role, { href: string; label: string; icon: typeof LayoutDashboard }[]>
 > = {
   super_admin: [
     { href: "/super-admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -54,7 +53,7 @@ const MENU: Record<
 
 export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
   const pathname = usePathname();
-  const menuItems = MENU[role];
+  const menuItems = MENU[role] ?? [];
 
   return (
     <aside className="w-64 bg-[#4b1d8f] flex flex-col fixed h-full z-10">

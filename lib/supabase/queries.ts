@@ -263,7 +263,7 @@ export async function listClearancesByCampusDirect(campusName: string) {
 
 export async function listRosterStudentsDirect(
   campusName: string,
-  filters: { q?: string; course?: string; year?: string } = {}
+  filters: { q?: string; course?: string; year?: string; schoolYear?: string; semester?: string } = {}
 ): Promise<{ students: StudentRosterEntry[]; stats: { total: number; withAccount: number } }> {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -278,7 +278,7 @@ export async function listRosterStudentsDirect(
   // Fetch all students in campus
   const { data: students, error } = await supabase
     .from("students")
-    .select("school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, status, auth_user_id")
+    .select("school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, status, auth_user_id, email, roster_period_id")
     .eq("campus_id", campusId)
     .eq("status", "active")
     .order("last_name", { ascending: true })
@@ -288,20 +288,44 @@ export async function listRosterStudentsDirect(
     throw new Error(`Failed to fetch roster: ${error.message}`);
   }
 
-  let result = (students ?? []).map((student) => ({
-    schoolId: String(student.school_id),
-    lastName: student.last_name,
-    firstName: student.first_name,
-    middleName: student.middle_name ?? undefined,
-    sex: student.sex,
-    address: student.address,
-    dateOfBirth: student.dob,
-    college: student.college,
-    course: student.course,
-    yearLevel: student.year_level,
-    campus: campusName,
-    hasAccount: Boolean(student.auth_user_id),
-  }));
+  // Fetch all roster periods for this campus
+  const { data: rosterPeriods, error: periodsError } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id, school_year, semester")
+    .eq("campus", campusName);
+
+  if (periodsError) {
+    throw new Error(`Failed to fetch roster periods: ${periodsError.message}`);
+  }
+
+  // Create a map of roster_period_id to school_year and semester
+  const periodMap = new Map(
+    (rosterPeriods ?? []).map((p) => [
+      p.roster_period_id,
+      { school_year: p.school_year, semester: p.semester },
+    ])
+  );
+
+  let result = (students ?? []).map((student) => {
+    const rosterPeriod = student.roster_period_id ? periodMap.get(student.roster_period_id) : null;
+    return {
+      schoolId: String(student.school_id),
+      lastName: student.last_name,
+      firstName: student.first_name,
+      middleName: student.middle_name ?? undefined,
+      sex: student.sex,
+      address: student.address,
+      dateOfBirth: student.dob,
+      college: student.college,
+      course: student.course,
+      yearLevel: student.year_level,
+      campus: campusName,
+      hasAccount: Boolean(student.auth_user_id),
+      email: student.email ?? undefined,
+      schoolYear: rosterPeriod?.school_year,
+      semester: rosterPeriod?.semester,
+    };
+  });
 
   // Apply filters
   const q = filters.q?.trim().toLowerCase();
@@ -321,6 +345,14 @@ export async function listRosterStudentsDirect(
 
   if (filters.year && filters.year !== "all") {
     result = result.filter((s) => s.yearLevel === filters.year);
+  }
+
+  if (filters.schoolYear && filters.schoolYear !== "all") {
+    result = result.filter((s) => s.schoolYear === filters.schoolYear);
+  }
+
+  if (filters.semester && filters.semester !== "all") {
+    result = result.filter((s) => s.semester === filters.semester);
   }
 
   const withAccount = students?.filter((s) => s.auth_user_id).length ?? 0;
@@ -562,39 +594,93 @@ export async function listOfficeEvaluationsDirect(
     };
   }
 
-  // Get student clearance statuses for this office
+  // Get student clearance statuses for this office.
+  // NOTE: We deliberately avoid PostgREST nested embeds (student_clearances -> students)
+  // here. Embeds depend on the foreign-key relationships being present in PostgREST's
+  // schema cache, which is brittle across migrations. Instead we fetch each table
+  // separately and join in JS, which works regardless of the schema cache state.
   const { data: statuses, error: statusesError } = await supabase
     .from("student_clearance_statuses")
-    .select(`
-      *,
-      student_clearances (
-        school_id,
-        students (
-          school_id,
-          last_name,
-          first_name,
-          middle_name,
-          college,
-          course,
-          year_level
-        )
-      )
-    `)
+    .select("*")
     .eq("office_id", office.office_id);
 
   if (statusesError) {
     throw new Error(`Failed to fetch statuses: ${statusesError.message}`);
   }
 
-  const students = (statuses ?? []).map((status: any) => ({
-    id: Number(status.id),
-    studentId: String(status.student_clearances.students.school_id),
-    name: `${status.student_clearances.students.first_name} ${status.student_clearances.students.last_name}`,
-    course: status.student_clearances.students.course,
-    year: status.student_clearances.students.year_level,
-    status: status.status,
-    remarks: status.remarks,
-  }));
+  // Resolve student_clearances -> students for the fetched statuses
+  const clearanceIds = Array.from(
+    new Set((statuses ?? []).map((s: any) => s.student_clearance_id).filter((v: any) => v != null))
+  );
+
+  const { data: studentClearances, error: scError } = clearanceIds.length
+    ? await supabase
+        .from("student_clearances")
+        .select("student_clearance_id, school_id")
+        .in("student_clearance_id", clearanceIds)
+    : { data: [], error: null };
+
+  if (scError) {
+    throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+  }
+
+  const schoolIds = Array.from(
+    new Set((studentClearances ?? []).map((sc: any) => sc.school_id).filter((v: any) => v != null))
+  );
+
+  const { data: studentRows, error: studentsError } = schoolIds.length
+    ? await supabase
+        .from("students")
+        .select("school_id, last_name, first_name, middle_name, college, course, year_level")
+        .in("school_id", schoolIds)
+    : { data: [], error: null };
+
+  if (studentsError) {
+    throw new Error(`Failed to fetch students: ${studentsError.message}`);
+  }
+
+  // school_id -> student row
+  const studentMap = new Map((studentRows ?? []).map((s: any) => [String(s.school_id), s]));
+  // student_clearance_id -> student row (via student_clearances.school_id)
+  const clearanceStudentMap = new Map(
+    (studentClearances ?? []).map((sc: any) => [
+      sc.student_clearance_id,
+      studentMap.get(String(sc.school_id)),
+    ])
+  );
+
+  // Get held students for this office
+  const statusIds = (statuses ?? []).map((s: any) => s.id);
+  const { data: heldStudents, error: heldError } = await supabase
+    .from("held_students")
+    .select("student_clearance_status_id, remarks")
+    .in("student_clearance_status_id", statusIds)
+    .is("released_at", null);
+
+  if (heldError) {
+    throw new Error(`Failed to fetch held students: ${heldError.message}`);
+  }
+
+  const heldMap = new Map((heldStudents ?? []).map((h: any) => [h.student_clearance_status_id, h.remarks]));
+
+  const students = (statuses ?? [])
+    .map((status: any) => {
+      const student = clearanceStudentMap.get(status.student_clearance_id);
+      // Skip statuses with no matching student record (orphaned rows) — the
+      // table should reflect actual student data only.
+      if (!student) return null;
+      const holdRemarks = heldMap.get(status.id);
+      return {
+        id: Number(status.id),
+        studentId: String(student.school_id),
+        name: `${student.first_name} ${student.last_name}`,
+        course: student.course ?? "",
+        year: student.year_level ?? "",
+        status: holdRemarks ? "hold" : status.status,
+        remarks: holdRemarks || status.remarks,
+      };
+    })
+    .filter((s: any): s is NonNullable<typeof s> => s !== null);
 
   // Calculate student count for the current clearance
   const clearanceStudentCount = clearance ? (
@@ -649,22 +735,30 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
-  // Get the student from profiles table
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("login_id")
-    .eq("id", userId)
-    .maybeSingle();
+  // Resolve the student's school_id. A UUID userId is a real profile id
+  // (password login); a numeric userId is a school_id directly (magic-link
+  // session, which intentionally has no auth.users / profiles row).
+  const looksLikeUuid = userId.includes("-");
+  let schoolId: string;
+  if (looksLikeUuid) {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("login_id")
+      .eq("id", userId)
+      .maybeSingle();
 
-  if (profileError) {
-    throw new Error(`Failed to fetch profile: ${profileError.message}`);
+    if (profileError) {
+      throw new Error(`Failed to fetch profile: ${profileError.message}`);
+    }
+
+    if (!profile?.login_id) {
+      throw new Error("Student ID not found in profile.");
+    }
+
+    schoolId = profile.login_id;
+  } else {
+    schoolId = userId;
   }
-
-  if (!profile?.login_id) {
-    throw new Error("Student ID not found in profile.");
-  }
-
-  const schoolId = profile.login_id;
 
   // Get the student
   const { data: student, error: studentError } = await supabase
@@ -736,6 +830,35 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
   }
 
+  // Get active staff users for this campus to filter offices
+  const { data: activeStaff, error: staffError } = await supabase
+    .from("staff_users")
+    .select("ismis_id, office")
+    .eq("campus_id", campusId)
+    .eq("role", "office")
+    .eq("status", "active");
+
+  if (staffError) {
+    throw new Error(`Failed to fetch staff users: ${staffError.message}`);
+  }
+
+  // Update existing clearance offices to link them to staff users (if not already linked)
+  for (const co of clearanceOffices ?? []) {
+    const staffUser = (activeStaff ?? []).find((s) => s.office === co.office_key);
+    if (staffUser && !co.staff_ismis_id) {
+      await supabase
+        .from("clearance_offices")
+        .update({ staff_ismis_id: staffUser.ismis_id })
+        .eq("office_id", co.office_id);
+    }
+  }
+
+  // Filter offices to only those with active staff users
+  const activeOfficeKeys = new Set((activeStaff ?? []).map((s) => s.office));
+  const filteredOffices = (clearanceOffices ?? []).filter((co: any) =>
+    activeOfficeKeys.has(co.office_key)
+  );
+
   // Get student clearance statuses
   const { data: statuses, error: statusesError } = await supabase
     .from("student_clearance_statuses")
@@ -746,20 +869,20 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error(`Failed to fetch statuses: ${statusesError.message}`);
   }
 
-  const offices = (clearanceOffices ?? []).map((co: any) => {
+  const offices = filteredOffices.map((co: any) => {
     const status = (statuses ?? []).find((s: any) => s.office_id === co.office_id);
-    const statusUpper = status?.status ? status.status.charAt(0).toUpperCase() + status.status.slice(1) : "Pending";
+    const statusUpper = status?.status ? status.status.charAt(0).toUpperCase() + status.status.slice(1) : "Not Cleared";
     return {
       id: Number(co.office_id),
       name: co.office_name,
-      status: statusUpper as "Cleared" | "Pending" | "Not Cleared",
+      status: statusUpper as "Cleared" | "Pending" | "Not Cleared" | "Hold",
       remarks: status?.remarks ?? "",
       clearedDate: status?.updated_at ?? null,
     };
   });
 
   const cleared = offices.filter((o) => o.status === "Cleared").length;
-  const pending = offices.filter((o) => o.status === "Pending").length;
+  const pending = offices.filter((o) => o.status === "Hold").length;
   const notCleared = offices.filter((o) => o.status === "Not Cleared").length;
 
   return {

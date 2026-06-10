@@ -17,10 +17,12 @@ type StudentRow = {
   year_level: string;
   address: string;
   status: "active" | "inactive";
+  email: string | null;
 };
 
 type StudentDbRow = StudentRow & {
   auth_user_id: string | null;
+  roster_period_id: number | null;
 };
 
 export type RosterMergeCounts = {
@@ -93,10 +95,16 @@ function entryToRow(
     year_level: entry.yearLevel || "—",
     address: entry.address || "—",
     status: "active",
+    email: entry.email ?? null,
   };
 }
 
-function rowToEntry(row: StudentDbRow, campusName: string): StudentRosterEntry {
+function rowToEntry(
+  row: StudentDbRow,
+  campusName: string,
+  periodMap: Map<number, { school_year: string; semester: string }>
+): StudentRosterEntry {
+  const rosterPeriod = row.roster_period_id ? periodMap.get(row.roster_period_id) : null;
   return {
     schoolId: String(row.school_id),
     lastName: row.last_name,
@@ -110,12 +118,17 @@ function rowToEntry(row: StudentDbRow, campusName: string): StudentRosterEntry {
     yearLevel: row.year_level,
     campus: campusName,
     hasAccount: Boolean(row.auth_user_id),
+    schoolYear: rosterPeriod?.school_year,
+    semester: rosterPeriod?.semester,
+    email: row.email ?? undefined,
   };
 }
 
 export async function upsertStudentRosterToSupabase(
   campusName: string,
-  entries: StudentRosterEntry[]
+  entries: StudentRosterEntry[],
+  schoolYear?: string,
+  semester?: string
 ): Promise<RosterMergeCounts> {
   if (entries.length === 0) {
     return { imported: 0, updated: 0, total: 0 };
@@ -128,6 +141,42 @@ export async function upsertStudentRosterToSupabase(
 
   const ctx = await resolveCampusContext(campusName);
   const schoolIds = entries.map((e) => Number.parseInt(e.schoolId, 10));
+
+  // Get or create roster period if school year and semester are provided
+  let rosterPeriodId: number | null = null;
+  if (schoolYear && semester) {
+    const { data: existingPeriod, error: periodError } = await supabase
+      .from("student_roster_periods")
+      .select("roster_period_id")
+      .eq("school_year", schoolYear)
+      .eq("semester", semester)
+      .eq("campus", campusName)
+      .maybeSingle();
+
+    if (periodError) {
+      throw new Error(periodError.message);
+    }
+
+    if (existingPeriod) {
+      rosterPeriodId = existingPeriod.roster_period_id;
+    } else {
+      const { data: newPeriod, error: insertError } = await supabase
+        .from("student_roster_periods")
+        .insert({
+          school_year: schoolYear,
+          semester: semester,
+          campus: campusName,
+        })
+        .select("roster_period_id")
+        .single();
+
+      if (insertError) {
+        throw new Error(insertError.message);
+      }
+
+      rosterPeriodId = newPeriod.roster_period_id;
+    }
+  }
 
   const { data: existingRows, error: existingError } = await supabase
     .from("students")
@@ -153,13 +202,17 @@ export async function upsertStudentRosterToSupabase(
     }
   }
 
-  const rows = entries.map((e) => entryToRow(e, ctx));
+  const rows = entries.map((e) => ({
+    ...entryToRow(e, ctx),
+    roster_period_id: rosterPeriodId,
+  }));
   const BATCH = 200;
 
   for (let i = 0; i < rows.length; i += BATCH) {
     const batch = rows.slice(i, i + BATCH);
     const { error } = await supabase.from("students").upsert(batch, {
       onConflict: "school_id",
+      ignoreDuplicates: false,
     });
     if (error) {
       throw new Error(error.message);
@@ -196,7 +249,7 @@ export async function listStudentRosterFromSupabase(
   const { data, error } = await supabase
     .from("students")
     .select(
-      "school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, auth_user_id"
+      "school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, auth_user_id, email, roster_period_id"
     )
     .eq("campus_id", campusId)
     .order("last_name", { ascending: true })
@@ -206,8 +259,26 @@ export async function listStudentRosterFromSupabase(
     throw new Error(error.message);
   }
 
+  // Fetch all roster periods for this campus
+  const { data: rosterPeriods, error: periodsError } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id, school_year, semester")
+    .eq("campus", campusName);
+
+  if (periodsError) {
+    throw new Error(periodsError.message);
+  }
+
+  // Create a map of roster_period_id to school_year and semester
+  const periodMap = new Map(
+    (rosterPeriods ?? []).map((p) => [
+      p.roster_period_id,
+      { school_year: p.school_year, semester: p.semester },
+    ])
+  );
+
   let result = (data ?? []).map((row) =>
-    rowToEntry(row as StudentDbRow, campusName)
+    rowToEntry(row as StudentDbRow, campusName, periodMap)
   );
 
   const q = filters.q?.trim().toLowerCase();
@@ -261,7 +332,7 @@ export async function getRosterStudentFromSupabase(
   const { data, error } = await supabase
     .from("students")
     .select(
-      "school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, auth_user_id"
+      "school_id, last_name, first_name, middle_name, sex, dob, college, course, year_level, address, auth_user_id, email, roster_period_id"
     )
     .eq("campus_id", campusId)
     .eq("school_id", id)
@@ -275,5 +346,23 @@ export async function getRosterStudentFromSupabase(
     return null;
   }
 
-  return rowToEntry(data as StudentDbRow, campusName);
+  // Fetch all roster periods for this campus
+  const { data: rosterPeriods, error: periodsError } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id, school_year, semester")
+    .eq("campus", campusName);
+
+  if (periodsError) {
+    throw new Error(periodsError.message);
+  }
+
+  // Create a map of roster_period_id to school_year and semester
+  const periodMap = new Map(
+    (rosterPeriods ?? []).map((p) => [
+      p.roster_period_id,
+      { school_year: p.school_year, semester: p.semester },
+    ])
+  );
+
+  return rowToEntry(data as StudentDbRow, campusName, periodMap);
 }

@@ -13,7 +13,7 @@ export type SessionUser = {
 export type OfficeClearanceStatus = {
   id: number;
   name: string;
-  status: "Cleared" | "Pending" | "Not Cleared";
+  status: "Cleared" | "Pending" | "Not Cleared" | "Hold";
   remarks: string;
   clearedDate: string | null;
 };
@@ -101,6 +101,9 @@ export type StudentRosterEntry = {
   yearLevel: string;
   campus: string;
   hasAccount?: boolean;
+  schoolYear?: string;
+  semester?: string;
+  email?: string;
 };
 
 export type RosterImportResult = {

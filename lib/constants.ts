@@ -4,6 +4,12 @@ export const ROLES = {
   REGISTRAR: "registrar",
   ADMIN: "admin",
   SUPER_ADMIN: "super_admin",
+  SDS_ADMIN: "sds_admin",
+  SAO_ADMIN: "sao_admin",
+  GUARD: "guard",
+  ACCREDITATION_ADMIN: "accreditation_admin",
+  MIS_DIRECTOR: "mis_director",
+  ALUMNI_DIRECTOR: "alumni_director",
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -14,6 +20,12 @@ export const ROLE_LABELS: Record<Role, string> = {
   registrar: "Registrar",
   admin: "Campus Admin",
   super_admin: "Super Admin",
+  sds_admin: "SDS Admin",
+  sao_admin: "SAO Admin",
+  guard: "Guard",
+  accreditation_admin: "Accreditation Admin",
+  mis_director: "MIS Director",
+  alumni_director: "Alumni Director",
 };
 
 export const ROLE_HOME: Record<Role, string> = {
@@ -22,6 +34,12 @@ export const ROLE_HOME: Record<Role, string> = {
   registrar: "/registrar/dashboard",
   admin: "/admin/dashboard",
   super_admin: "/super-admin/dashboard",
+  sds_admin: "/sds-admin/dashboard",
+  sao_admin: "/sao-admin/dashboard",
+  guard: "/guard/dashboard",
+  accreditation_admin: "/accreditation-admin/dashboard",
+  mis_director: "/mis-director/dashboard",
+  alumni_director: "/alumni-director/dashboard",
 };
 
 /** Super Admin oversees all campuses; campus admins are scoped to one campus. */

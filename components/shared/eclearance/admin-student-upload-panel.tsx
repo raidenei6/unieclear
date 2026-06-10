@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/shared/eclearance/Card";
 import { Button } from "@/components/shared/eclearance/Button";
+import { Input } from "@/components/shared/eclearance/Input";
 import type { RosterImportResult } from "@/types/eclearance";
 
 interface AdminStudentUploadPanelProps {
@@ -29,6 +30,8 @@ export function AdminStudentUploadPanel({
   const [fileName, setFileName] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [schoolYear, setSchoolYear] = useState("2025-2026");
+  const [semester, setSemester] = useState("1");
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -49,6 +52,8 @@ export function AdminStudentUploadPanel({
     setError(null);
     const formData = new FormData();
     formData.set("file", file);
+    formData.set("schoolYear", schoolYear);
+    formData.set("semester", semester);
 
     startTransition(async () => {
       try {
@@ -88,6 +93,28 @@ export function AdminStudentUploadPanel({
           {message && (
             <p className="text-sm text-success text-center">{message}</p>
           )}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium mb-2">School Year</label>
+              <Input
+                type="text"
+                value={schoolYear}
+                onChange={(e) => setSchoolYear(e.target.value)}
+                placeholder="e.g., 2025-2026"
+                className="w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2">Semester</label>
+              <Input
+                type="text"
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                placeholder="e.g., 1, 2, or Summer"
+                className="w-full"
+              />
+            </div>
+          </div>
           <div className="border border-dashed border-border rounded-lg p-6 text-center">
             <input
               ref={inputRef}

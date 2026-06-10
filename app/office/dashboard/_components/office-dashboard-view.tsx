@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle, Search, Settings, User } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -21,7 +21,6 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
-import { Sidebar } from "@/components/shared/eclearance/Sidebar";
 import {
   DEFAULT_SCHOOL_YEAR,
   DEFAULT_SEMESTER,
@@ -39,14 +38,13 @@ interface OfficeDashboardViewProps {
   campus: string;
   officeName: string;
   officeKey: string;
-  userName?: string;
   onSaveEvaluation: (
     evaluationId: number,
     status: string,
     remarks?: string
   ) => Promise<void>;
   onClearAll: (clearanceId: number, officeKey: string) => Promise<void>;
-  onSignOut: () => Promise<void>;
+  onUnclearAll: (clearanceId: number, officeKey: string) => Promise<void>;
 }
 
 export function OfficeDashboardView({
@@ -59,10 +57,9 @@ export function OfficeDashboardView({
   campus,
   officeName,
   officeKey,
-  userName,
   onSaveEvaluation,
   onClearAll,
-  onSignOut,
+  onUnclearAll,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -72,7 +69,8 @@ export function OfficeDashboardView({
   const [selectedStudent, setSelectedStudent] = useState<EvaluationStudent | null>(
     null
   );
-  const [evaluationStatus, setEvaluationStatus] = useState("Pending");
+  const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
+  const [allCleared, setAllCleared] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
@@ -168,16 +166,58 @@ export function OfficeDashboardView({
 
   const filtered = students.filter(
     (s) =>
-      s.studentId.includes(searchQuery) ||
-      s.name.toLowerCase().includes(searchQuery.toLowerCase())
+      (s.studentId.includes(searchQuery) ||
+      s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+      (filterStatus === "all" ||
+       (filterStatus === "hold" && s.status === "hold") ||
+       (filterStatus === "cleared" && s.status === "cleared"))
   );
 
   const openEvaluate = (student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
     setSelectedStudent(student);
-    setEvaluationStatus(student.status);
     setRemarks(student.remarks ?? "");
     setFormError(null);
+  };
+
+  const handleQuickClear = (student: EvaluationStudent) => {
+    if (!canEdit || student.id < 0) return;
+    startSaveTransition(async () => {
+      try {
+        await onSaveEvaluation(student.id, "cleared", "");
+        setStudents((prev) =>
+          prev.map((s) =>
+            s.id === student.id
+              ? { ...s, status: "cleared", remarks: "" }
+              : s
+          )
+        );
+      } catch (err) {
+        setFormError(
+          err instanceof Error ? err.message : "Failed to clear student."
+        );
+      }
+    });
+  };
+
+  const handleNotCleared = (student: EvaluationStudent) => {
+    if (!canEdit || student.id < 0) return;
+    startSaveTransition(async () => {
+      try {
+        await onSaveEvaluation(student.id, "not_cleared", "");
+        setStudents((prev) =>
+          prev.map((s) =>
+            s.id === student.id
+              ? { ...s, status: "not_cleared", remarks: "" }
+              : s
+          )
+        );
+      } catch (err) {
+        setFormError(
+          err instanceof Error ? err.message : "Failed to set student as not cleared."
+        );
+      }
+    });
   };
 
   const handleSave = () => {
@@ -185,15 +225,27 @@ export function OfficeDashboardView({
     setFormError(null);
     startSaveTransition(async () => {
       try {
+        // If remarks are provided, set status to "hold"
+        // If remarks are empty and student was on hold, release to "not_cleared"
+        // If remarks are empty and student was not on hold, set to "cleared"
+        let newStatus: string;
+        if (remarks.trim()) {
+          newStatus = "hold";
+        } else if (selectedStudent.status === "hold") {
+          newStatus = "not_cleared";
+        } else {
+          newStatus = "cleared";
+        }
+        
         await onSaveEvaluation(
           selectedStudent.id,
-          evaluationStatus,
+          newStatus,
           remarks
         );
         setStudents((prev) =>
           prev.map((s) =>
             s.id === selectedStudent.id
-              ? { ...s, status: evaluationStatus, remarks }
+              ? { ...s, status: newStatus, remarks }
               : s
           )
         );
@@ -207,39 +259,22 @@ export function OfficeDashboardView({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#fef7ff]">
-      <Sidebar role="office" userName={userName} campus={campus} onSignOut={onSignOut} />
+    <div className="p-8">
+      {/* Page subheading + actions (global header handles title/profile) */}
+      <div className="mb-8 flex items-center justify-between">
+        <p className="text-sm text-[#4a4452]">
+          {officeName} — {campus}
+        </p>
+        <button
+          className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
+          onClick={handleOpenSettings}
+          title="System Settings"
+        >
+          <Settings className="h-5 w-5" />
+        </button>
+      </div>
 
-      {/* Main Content Area */}
-      <main className="ml-64 flex-1 p-8">
-        {/* Header Section */}
-        <header className="mb-8 flex items-center justify-between border-b border-[#ccc3d4] pb-4">
-          <div>
-            <h2 className="text-2xl font-bold text-[#330070]">
-              {officeName} — {campus}
-            </h2>
-          </div>
-          <div className="flex items-center gap-3 ml-auto">
-            <button
-              className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
-              onClick={handleOpenSettings}
-              title="System Settings"
-            >
-              <Settings className="h-5 w-5" />
-            </button>
-            <div className="flex items-center gap-3 ml-3">
-              <div className="text-right">
-                <p className="text-sm font-bold text-[#271900]">{userName || "Office Staff"}</p>
-                <p className="text-xs text-[#4a4452]">Office Staff</p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483]">
-                <User className="h-6 w-6 text-[#4a4452]" />
-              </div>
-            </div>
-          </div>
-        </header>
-
-        {/* Student Evaluations Table Section */}
+      {/* Student Evaluations Table Section */}
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
           {/* Table Header Tools */}
           <div className="p-6 border-b border-[#ffdea7] flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -250,28 +285,57 @@ export function OfficeDashboardView({
                   variant="outline"
                   size="sm"
                   onClick={async () => {
-                    if (!confirm("Are you sure you want to clear all students? This action cannot be undone.")) {
-                      return;
-                    }
-                    startSaveTransition(async () => {
-                      try {
-                        await onClearAll(clearance.id, officeKey);
-                        setStudents((prev) =>
-                          prev.map((s) => ({ ...s, status: "cleared" }))
-                        );
-                      } catch (err) {
-                        setFormError(
-                          err instanceof Error ? err.message : "Failed to clear all students."
-                        );
+                    if (allCleared) {
+                      if (!confirm("Are you sure you want to unclear all students? This will set all students back to not cleared.")) {
+                        return;
                       }
-                    });
+                      startSaveTransition(async () => {
+                        try {
+                          await onUnclearAll(clearance.id, officeKey);
+                          setStudents((prev) =>
+                            prev.map((s) => s.status === "hold" ? s : { ...s, status: "not_cleared" })
+                          );
+                          setAllCleared(false);
+                        } catch (err) {
+                          setFormError(
+                            err instanceof Error ? err.message : "Failed to unclear all students."
+                          );
+                        }
+                      });
+                    } else {
+                      if (!confirm("Are you sure you want to clear all students without hold status? This action cannot be undone.")) {
+                        return;
+                      }
+                      startSaveTransition(async () => {
+                        try {
+                          await onClearAll(clearance.id, officeKey);
+                          setStudents((prev) =>
+                            prev.map((s) => s.status === "hold" ? s : { ...s, status: "cleared" })
+                          );
+                          setAllCleared(true);
+                        } catch (err) {
+                          setFormError(
+                            err instanceof Error ? err.message : "Failed to clear all students."
+                          );
+                        }
+                      });
+                    }
                   }}
                   disabled={isSaving}
                   className="px-4 py-2 text-sm font-medium text-[#4a4452] hover:bg-[#ffebce] border border-[#7b7483] rounded-lg"
                 >
-                  Clear All
+                  {allCleared ? "Unclear All" : "Clear All"}
                 </Button>
               )}
+              <Select
+                className="w-32"
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value as "all" | "hold" | "cleared")}
+              >
+                <option value="all">All Status</option>
+                <option value="hold">Hold</option>
+                <option value="cleared">Cleared</option>
+              </Select>
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#7b7483]" />
                 <Input
@@ -323,26 +387,49 @@ export function OfficeDashboardView({
                           variant={
                             student.status === "cleared"
                               ? "cleared"
-                              : student.status === "not_cleared"
-                              ? "not-cleared"
-                              : "pending"
+                              : student.status === "hold"
+                              ? "hold"
+                              : "not-cleared"
                           }
                           className="px-2 py-1 bg-[#F4B942]/10 text-[#271900] border border-[#F4B942]/20 rounded text-[10px] font-bold uppercase"
                         >
-                          {student.status}
+                          {student.status === "hold" ? "Hold" : student.status === "cleared" ? "Cleared" : "Not Cleared"}
                         </Badge>
                       </TableCell>
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEvaluate(student)}
-                            disabled={student.id < 0 || isHistorical}
-                            className="p-2 text-[#712edd] hover:bg-[#ebdcff] rounded-full transition-colors inline-flex items-center justify-center"
-                          >
-                            <CheckCircle className="h-5 w-5" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleQuickClear(student)}
+                              disabled={student.id < 0 || isHistorical}
+                              className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
+                              title="Clear student"
+                            >
+                              <Check className="h-5 w-5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleNotCleared(student)}
+                              disabled={student.id < 0 || isHistorical}
+                              className="p-2 text-gray-600 hover:bg-gray-50 rounded-full transition-colors inline-flex items-center justify-center"
+                              title="Not cleared"
+                            >
+                              <XCircle className="h-5 w-5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEvaluate(student)}
+                              disabled={student.id < 0 || isHistorical}
+                              className="p-2 text-red-600 hover:bg-red-50 rounded-full transition-colors inline-flex items-center justify-center"
+                              title="Flag student"
+                            >
+                              <Flag className="h-5 w-5" />
+                            </Button>
+                          </div>
                         </TableCell>
                       )}
                     </TableRow>
@@ -366,26 +453,70 @@ export function OfficeDashboardView({
                   disabled={currentPage === 1}
                   className="flex items-center justify-center p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-lg transition-colors"
                 >
-                  <CheckCircle className="h-5 w-5" />
+                  <ChevronLeft className="h-5 w-5" />
                 </Button>
-                {Array.from({ length: Math.min(5, Math.ceil(filtered.length / itemsPerPage)) }, (_, i) => {
-                  const pageNum = i + 1;
-                  return (
-                    <Button
-                      key={pageNum}
-                      variant={currentPage === pageNum ? "primary" : "ghost"}
-                      size="sm"
-                      onClick={() => setCurrentPage(pageNum)}
-                      className={`min-w-[32px] h-8 flex items-center justify-center text-xs font-bold rounded-lg ${
-                        currentPage === pageNum
-                          ? "bg-[#4b1d8f] text-white"
-                          : "text-[#4a4452] hover:bg-[#ffdea7]"
-                      }`}
-                    >
-                      {pageNum}
-                    </Button>
-                  );
-                })}
+                {(() => {
+                  const totalPages = Math.ceil(filtered.length / itemsPerPage);
+                  const pages = [];
+                  
+                  if (totalPages <= 7) {
+                    // Show all pages if 7 or fewer
+                    for (let i = 1; i <= totalPages; i++) {
+                      pages.push(i);
+                    }
+                  } else {
+                    // Always show first page
+                    pages.push(1);
+                    
+                    if (currentPage <= 4) {
+                      // Show pages 2-5 when current page is near the start
+                      for (let i = 2; i <= 5; i++) {
+                        pages.push(i);
+                      }
+                      pages.push('...');
+                      pages.push(totalPages);
+                    } else if (currentPage >= totalPages - 3) {
+                      // Show pages near the end when current page is near the end
+                      pages.push('...');
+                      for (let i = totalPages - 4; i <= totalPages; i++) {
+                        pages.push(i);
+                      }
+                    } else {
+                      // Show pages around current page
+                      pages.push('...');
+                      for (let i = currentPage - 1; i <= currentPage + 1; i++) {
+                        pages.push(i);
+                      }
+                      pages.push('...');
+                      pages.push(totalPages);
+                    }
+                  }
+                  
+                  return pages.map((page, idx) => {
+                    if (page === '...') {
+                      return (
+                        <span key={`ellipsis-${idx}`} className="px-2 text-[#4a4452]">
+                          ...
+                        </span>
+                      );
+                    }
+                    return (
+                      <Button
+                        key={page}
+                        variant={currentPage === page ? "primary" : "ghost"}
+                        size="sm"
+                        onClick={() => setCurrentPage(page as number)}
+                        className={`min-w-[32px] h-8 flex items-center justify-center text-xs font-bold rounded-lg ${
+                          currentPage === page
+                            ? "bg-[#4b1d8f] text-white"
+                            : "text-[#4a4452] hover:bg-[#ffdea7]"
+                        }`}
+                      >
+                        {page}
+                      </Button>
+                    );
+                  });
+                })()}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -393,7 +524,7 @@ export function OfficeDashboardView({
                   disabled={currentPage >= Math.ceil(filtered.length / itemsPerPage)}
                   className="flex items-center justify-center p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-lg transition-colors"
                 >
-                  <CheckCircle className="h-5 w-5" />
+                  <ChevronRight className="h-5 w-5" />
                 </Button>
               </nav>
             </div>
@@ -416,7 +547,7 @@ export function OfficeDashboardView({
                   onClick={() => setShowSettingsModal(false)}
                   className="p-1 hover:bg-white/20 rounded-full transition-colors text-white"
                 >
-                  <CheckCircle className="h-5 w-5" />
+                  <X className="h-5 w-5" />
                 </Button>
               </div>
 
@@ -478,7 +609,7 @@ export function OfficeDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-lg">
             <CardHeader>
-              <CardTitle>Evaluate Student</CardTitle>
+              <CardTitle>Flag Student</CardTitle>
               <p className="text-sm text-muted-foreground">
                 {selectedStudent.studentId} — {selectedStudent.name}
               </p>
@@ -488,25 +619,21 @@ export function OfficeDashboardView({
                 <p className="text-sm text-error text-center">{formError}</p>
               )}
               <div>
-                <label className="block text-sm mb-2">Status *</label>
-                <Select
-                  value={evaluationStatus}
-                  onChange={(e) => setEvaluationStatus(e.target.value)}
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Cleared">Cleared</option>
-                  <option value="Not Cleared">Not Cleared</option>
-                </Select>
-              </div>
-              <div>
                 <label className="block text-sm mb-2">Remarks</label>
                 <textarea
                   className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20 resize-none"
                   rows={4}
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
+                  placeholder="Enter remarks to hold student..."
                 />
               </div>
+              {selectedStudent?.status === "hold" && (
+                <div className="flex items-center gap-2 p-3 bg-orange-50 border border-orange-200 rounded-lg">
+                  <Flag className="h-4 w-4 text-orange-600" />
+                  <p className="text-sm text-orange-800">This student is currently on hold. You can release the hold by clearing the remarks above.</p>
+                </div>
+              )}
               <div className="flex gap-3 pt-4">
                 <Button
                   variant="outline"
@@ -519,20 +646,16 @@ export function OfficeDashboardView({
                 <Button
                   className="flex-1"
                   onClick={handleSave}
-                  disabled={
-                    isSaving ||
-                    (evaluationStatus === "Not Cleared" && !remarks.trim())
-                  }
+                  disabled={isSaving}
                 >
-                  <CheckCircle className="w-4 h-4" />
-                  {isSaving ? "Saving..." : "Save Evaluation"}
+                  <Save className="w-4 h-4" />
+                  {isSaving ? "Saving..." : "Save"}
                 </Button>
               </div>
             </CardContent>
           </Card>
         </div>
       )}
-      </main>
     </div>
   );
 }

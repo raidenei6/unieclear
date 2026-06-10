@@ -59,10 +59,12 @@ function hydrateMemoryFromEntries(
 
 export async function importStudentRosterEntries(
   campus: string,
-  entries: StudentRosterEntry[]
+  entries: StudentRosterEntry[],
+  schoolYear?: string,
+  semester?: string
 ): Promise<{ imported: number; updated: number; total: number }> {
   if (isSupabaseServiceConfigured()) {
-    const result = await upsertStudentRosterToSupabase(campus, entries);
+    const result = await upsertStudentRosterToSupabase(campus, entries, schoolYear, semester);
     const listed = await listStudentRosterFromSupabase(campus);
     rosterByCampus.set(campus, new Map(listed.map((s) => [s.schoolId, s])));
     return result;

@@ -18,6 +18,12 @@ function roleDisplayLabel(role: Role, office?: string): string {
   }
   if (role === ROLES.REGISTRAR) return "Registrar";
   if (role === ROLES.ADMIN) return "Admin";
+  if (role === ROLES.SDS_ADMIN) return "SDS Admin";
+  if (role === ROLES.SAO_ADMIN) return "SAO Admin";
+  if (role === ROLES.GUARD) return "Guard";
+  if (role === ROLES.ACCREDITATION_ADMIN) return "Accreditation Admin";
+  if (role === ROLES.MIS_DIRECTOR) return "MIS Director";
+  if (role === ROLES.ALUMNI_DIRECTOR) return "Alumni Director";
   return role;
 }
 
@@ -27,6 +33,12 @@ function roleFilterKey(roleLabel: string): string {
   if (lower.includes("office")) return "office";
   if (lower.includes("registrar")) return "registrar";
   if (lower.includes("admin")) return "admin";
+  if (lower.includes("sds")) return "sds_admin";
+  if (lower.includes("sao")) return "sao_admin";
+  if (lower.includes("guard")) return "guard";
+  if (lower.includes("accreditation")) return "accreditation_admin";
+  if (lower.includes("mis")) return "mis_director";
+  if (lower.includes("alumni")) return "alumni_director";
   return lower;
 }
 
@@ -65,7 +77,7 @@ async function fetchAdminUsersFromSupabase(
 
   const { data: students } = await studentQuery;
 
-  // Fetch staff users (office and registrar) with auth_user_id (created accounts only)
+  // Fetch staff users (office, registrar, and new admin roles) with auth_user_id (created accounts only)
   let staffQuery = supabase
     .from("staff_users")
     .select("ismis_id, first_name, last_name, role, office, status, campus_id, auth_user_id")
@@ -104,14 +116,15 @@ async function fetchAdminUsersFromSupabase(
   // Convert staff users to AdminUser
   if (staffUsers) {
     staffUsers.forEach((staff) => {
-      const role = staff.role === "office" ? "Office" : "Registrar";
+      let role = staff.role === "office" ? "Office" : staff.role === "registrar" ? "Registrar" : staff.role;
+      if (staff.role === "office") {
+        const officeName = getOfficeLabel(staff.office);
+        role = officeName ? `Office Staff — ${officeName}` : "Office Staff";
+      }
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
-        role:
-          staff.role === "office"
-            ? `Office Staff — ${getOfficeLabel(staff.office) || staff.office}`
-            : role,
+        role: roleDisplayLabel(staff.role as Role, staff.office),
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
@@ -376,7 +389,10 @@ export async function createAdminUser(
     }
 
     markRosterHasAccount(loginId, campus);
-  } else {
+  } else if (role === ROLES.OFFICE || role === ROLES.REGISTRAR ||
+             role === ROLES.SDS_ADMIN || role === ROLES.SAO_ADMIN ||
+             role === ROLES.GUARD || role === ROLES.ACCREDITATION_ADMIN ||
+             role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR) {
     userId = Number.parseInt(loginId, 10);
 
     // Check if staff user exists
@@ -401,30 +417,48 @@ export async function createAdminUser(
       throw new Error("First name and last name are required.");
     }
 
-    // Create new Supabase auth user for staff (office/registrar)
-    const email = `${userId}@bisu.local`;
+    // Create new Supabase auth user for staff (office/registrar/new roles)
+    const email = input.email?.trim() || `${userId}@bisu.local`;
+    
+    // Build metadata object - only include non-null values to avoid database errors
+    const metadata: Record<string, any> = {
+      login_id: String(userId),
+      role: role,
+      campus_id: String(campusId),
+      full_name: `${firstName} ${lastName}`,
+      ismis_id: String(userId),
+    };
+    
+    // Only add optional fields if they have values
+    if (role === ROLES.OFFICE && input.office) {
+      metadata.office = input.office;
+    }
+    if (input.email?.trim()) {
+      metadata.email = input.email.trim();
+    }
+    
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email,
       password: input.password,
       email_confirm: true,
-      user_metadata: {
-        login_id: String(userId),
-        role: role as "office" | "registrar",
-        campus_id: String(campusId),
-        full_name: `${firstName} ${lastName}`,
-        office: role === ROLES.OFFICE ? input.office : null,
-        ismis_id: String(userId),
-      },
+      user_metadata: metadata,
     });
 
     if (authError) {
-      console.error("Supabase auth error:", JSON.stringify(authError));
+      const errorMsg = authError.message || JSON.stringify(authError);
+      console.error("[admin.users.create] Supabase auth error:", { 
+        error: errorMsg,
+        metadata,
+        role,
+        campusId,
+        userId 
+      });
 
-      if (authError.message.includes("already been registered") || authError.message.includes("already registered")) {
+      if (errorMsg.includes("already been registered") || errorMsg.includes("already registered")) {
         throw new Error(`A user with ISMIS ID ${userId} already exists. Please use a different ISMIS ID or delete the existing user first.`);
       }
 
-      throw new Error(`Failed to create account in Supabase Auth: ${authError.message}`);
+      throw new Error(`Failed to create account in Supabase Auth: ${errorMsg}`);
     }
 
     if (!authData.user) {
@@ -433,35 +467,77 @@ export async function createAdminUser(
 
     const authUserId = authData.user.id;
 
-    // Insert staff user into Supabase with auth_user_id
-    const { error: insertError } = await supabase.from("staff_users").insert({
+    // Prepare staff user data - only include non-null values for optional fields
+    const staffUserData: any = {
       ismis_id: userId,
       c_admin_id: cAdminId,
       campus_id: campusId,
-      role: role as "office" | "registrar",
-      office: role === ROLES.OFFICE ? input.office : null,
+      role: role,
       first_name: firstName,
       last_name: lastName,
       status: "active",
       auth_user_id: authUserId,
-    });
+    };
+    
+    // Add optional fields only if they have values
+    if (role === ROLES.OFFICE && input.office) {
+      staffUserData.office = input.office;
+    }
+    if (input.email?.trim()) {
+      staffUserData.email = input.email.trim();
+    }
+
+    // Insert staff user into Supabase with auth_user_id
+    const { error: insertError } = await supabase.from("staff_users").insert(staffUserData);
 
     if (insertError) {
       // Rollback: delete the auth user if staff user insertion fails
       await supabase.auth.admin.deleteUser(authUserId);
+      console.error("Failed to insert staff user:", insertError);
       throw new Error(`Failed to create staff user: ${insertError.message}`);
     }
 
+    // Also insert into users table
+    const usersTableData = {
+      user_id: authUserId,
+      username: `${firstName.toLowerCase()}.${lastName.toLowerCase()}`.replace(/\s+/g, ""),
+      email: email,
+      password: input.password, // Password is already stored securely in Supabase Auth
+      first_name: firstName,
+      middle_name: null,
+      last_name: lastName,
+      contact_number: input.contactNumber || null,
+      role: role,
+      is_active: true,
+    };
+
+    const { error: usersTableError } = await supabase.from("users").insert(usersTableData);
+
+    if (usersTableError) {
+      console.error("Failed to insert into users table:", usersTableError);
+      // Note: We don't rollback here since the main staff user was already created successfully
+      // The users table is for reference/legacy compatibility
+    }
+
     // Ensure profile row matches schema (trigger may have already inserted one)
+    const profileData: any = {
+      id: authUserId,
+      login_id: String(userId),
+      role: role,
+      campus_id: campusId,
+      full_name: `${firstName} ${lastName}`,
+    };
+    
+    // Add optional fields only if they have values
+    if (role === ROLES.OFFICE && input.office) {
+      profileData.office = input.office;
+    }
+    if (input.email?.trim()) {
+      profileData.email = input.email.trim();
+    }
+
     const { error: profileError } = await supabase.from("profiles").upsert(
-      {
-        id: authUserId,
-        login_id: String(userId),
-        role: role as "office" | "registrar",
-        campus_id: campusId,
-        full_name: `${firstName} ${lastName}`,
-        office: role === ROLES.OFFICE ? input.office : null,
-      },
+      profileData,
       { onConflict: "id" }
     );
 
@@ -470,6 +546,8 @@ export async function createAdminUser(
     }
 
     displayName = `${firstName} ${lastName}`;
+  } else {
+    throw new Error(`Invalid role: ${role}`);
   }
 
   const user: AdminUser = {
@@ -481,11 +559,14 @@ export async function createAdminUser(
     office: role === ROLES.OFFICE ? input.office : undefined,
     studentId: role === ROLES.STUDENT ? loginId : undefined,
     ismisId:
-      role === ROLES.OFFICE || role === ROLES.REGISTRAR ? loginId : undefined,
+      role === ROLES.OFFICE || role === ROLES.REGISTRAR || 
+      role === ROLES.SDS_ADMIN || role === ROLES.SAO_ADMIN || 
+      role === ROLES.GUARD || role === ROLES.ACCREDITATION_ADMIN ||
+      role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR ? loginId : undefined,
     college: role === ROLES.STUDENT ? college : undefined,
     course: role === ROLES.STUDENT ? course : undefined,
     year: role === ROLES.STUDENT ? year : undefined,
-    email: role === ROLES.STUDENT ? input.email : undefined,
+    email: role === ROLES.STUDENT ? input.email : input.email || undefined,
   };
 
   const devAccount: DevAccount = {
@@ -494,7 +575,7 @@ export async function createAdminUser(
       role === ROLES.STUDENT
         ? input.password ?? "password"
         : input.password,
-    email: role === ROLES.STUDENT ? input.email : undefined,
+    email: role === ROLES.STUDENT ? input.email : input.email || undefined,
     role,
     campus,
     name: displayName,
@@ -564,7 +645,10 @@ export async function deleteAdminUser(
     if (campusName) {
       clearRosterHasAccount(String(userId), campusName);
     }
-  } else if (roleKey === "office" || roleKey === "registrar") {
+  } else if (roleKey === "office" || roleKey === "registrar" ||
+             roleKey === "sds_admin" || roleKey === "sao_admin" ||
+             roleKey === "guard" || roleKey === "accreditation_admin" ||
+             roleKey === "mis_director" || roleKey === "alumni_director") {
     const { data: staff } = await supabase
       .from("staff_users")
       .select("auth_user_id, campus_id")

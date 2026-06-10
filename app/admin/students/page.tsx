@@ -16,6 +16,8 @@ export default async function AdminStudentsPage({
     q: params.q ?? undefined,
     course: params.course ?? undefined,
     year: params.year ?? undefined,
+    schoolYear: params.schoolYear ?? undefined,
+    semester: params.semester ?? undefined,
   });
 
   return (

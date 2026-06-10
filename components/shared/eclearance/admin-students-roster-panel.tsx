@@ -56,6 +56,40 @@ export function AdminStudentsRosterPanel({
     ...new Set(students.map((s) => s.course).filter(Boolean)),
   ].sort();
 
+  const uniqueSchoolYears = [
+    ...new Set(students.map((s) => s.schoolYear).filter(Boolean)),
+  ].sort();
+
+  const uniqueSemesters = [
+    ...new Set(students.map((s) => s.semester).filter(Boolean)),
+  ].sort();
+
+  // Filter students based on URL params
+  const filteredStudents = students.filter((student) => {
+    const q = params.get("q")?.toLowerCase();
+    const course = params.get("course");
+    const year = params.get("year");
+    const schoolYear = params.get("schoolYear");
+    const semester = params.get("semester");
+
+    if (q && !student.schoolId.includes(q) && !student.lastName.toLowerCase().includes(q) && !student.firstName.toLowerCase().includes(q) && !student.course?.toLowerCase().includes(q)) {
+      return false;
+    }
+    if (course && course !== "all" && student.course !== course) {
+      return false;
+    }
+    if (year && year !== "all" && student.yearLevel !== year) {
+      return false;
+    }
+    if (schoolYear && schoolYear !== "all" && student.schoolYear !== schoolYear) {
+      return false;
+    }
+    if (semester && semester !== "all" && student.semester !== semester) {
+      return false;
+    }
+    return true;
+  });
+
   return (
     <Card>
       <CardHeader>
@@ -96,12 +130,36 @@ export function AdminStudentsRosterPanel({
               </option>
             ))}
           </Select>
+          <Select
+            className="w-full lg:w-40"
+            defaultValue={params.get("schoolYear") ?? "all"}
+            onChange={(e) => pushParams({ schoolYear: e.target.value })}
+          >
+            <option value="all">All School Years</option>
+            {uniqueSchoolYears.map((sy) => (
+              <option key={sy} value={sy}>
+                {sy}
+              </option>
+            ))}
+          </Select>
+          <Select
+            className="w-full lg:w-40"
+            defaultValue={params.get("semester") ?? "all"}
+            onChange={(e) => pushParams({ semester: e.target.value })}
+          >
+            <option value="all">All Semesters</option>
+            {uniqueSemesters.map((sem) => (
+              <option key={sem} value={sem}>
+                {sem}
+              </option>
+            ))}
+          </Select>
         </div>
 
         <div className={isPending ? "opacity-60 pointer-events-none" : ""}>
-          {students.length === 0 ? (
+          {filteredStudents.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">
-              No students uploaded yet. Paste your campus roster above.
+              {students.length === 0 ? "No students uploaded yet. Paste your campus roster above." : "No students match the current filters."}
             </p>
           ) : (
             <Table>
@@ -109,14 +167,17 @@ export function AdminStudentsRosterPanel({
                 <TableRow>
                   <TableHead>School ID</TableHead>
                   <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
                   <TableHead>College</TableHead>
                   <TableHead>Course</TableHead>
                   <TableHead>Year</TableHead>
+                  <TableHead>School Year</TableHead>
+                  <TableHead>Semester</TableHead>
                   <TableHead>Login Account</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {students.map((student) => (
+                {filteredStudents.map((student) => (
                   <TableRow key={student.schoolId}>
                     <TableCell className="font-mono font-medium">
                       {student.schoolId}
@@ -124,9 +185,12 @@ export function AdminStudentsRosterPanel({
                     <TableCell className="font-medium">
                       {student.lastName}, {student.firstName}
                     </TableCell>
+                    <TableCell>{student.email || "-"}</TableCell>
                     <TableCell>{student.college}</TableCell>
                     <TableCell>{student.course}</TableCell>
                     <TableCell>{student.yearLevel}</TableCell>
+                    <TableCell>{student.schoolYear || "-"}</TableCell>
+                    <TableCell>{student.semester || "-"}</TableCell>
                     <TableCell>
                       <Badge variant={student.hasAccount ? "active" : "pending"}>
                         {student.hasAccount ? "Created" : "No account"}

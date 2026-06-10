@@ -1,6 +1,8 @@
+import { redirect } from "next/navigation";
 import { createCampusAdminAccount } from "@/lib/actions/super-admin-actions";
-import { fetchInternalApi } from "@/lib/server-fetch";
-import type { CampusAdmin } from "@/types/eclearance";
+import { getSession } from "@/lib/auth";
+import { ROLES } from "@/lib/constants";
+import { listCampusAdminsDirect } from "@/lib/supabase/queries";
 import { SuperAdminAdminsView } from "./_components/super-admin-admins-view";
 
 export default async function SuperAdminAdminsPage({
@@ -8,18 +10,17 @@ export default async function SuperAdminAdminsPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  const session = await getSession();
+  if (!session || session.role !== ROLES.SUPER_ADMIN) {
+    redirect("/super-admin");
+  }
+
   const params = await searchParams;
-  const query = new URLSearchParams();
-  if (params.q) query.set("q", params.q);
-  if (params.campus) query.set("campus", params.campus);
-  if (params.status) query.set("status", params.status);
-
-  const queryString = query.size ? `?${query}` : "";
-
-  const { data: admins } = await fetchInternalApi<{ data: CampusAdmin[] }>(
-    `/api/super-admin/admins${queryString}`,
-    { cache: "no-store" }
-  );
+  const admins = await listCampusAdminsDirect({
+    q: params.q ?? undefined,
+    campus: params.campus ?? undefined,
+    status: params.status ?? undefined,
+  });
 
   return (
     <SuperAdminAdminsView
