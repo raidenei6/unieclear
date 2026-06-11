@@ -31,9 +31,6 @@ export function AdminDashboardView({
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Admin Dashboard
         </h1>
-        <p className="text-muted-foreground">
-          Manage students and office staff for {assignedCampus}
-        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

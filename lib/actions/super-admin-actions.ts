@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { isSupabaseConfigured } from "@/lib/auth";
-import { createCampusAdmin } from "@/lib/data/campus-admins";
 import { requireSuperAdmin } from "@/lib/middleware/auth";
+import { getSession } from "@/lib/auth";
 import { logServerError } from "@/lib/logging";
+import { createCampusAdminDirect } from "@/lib/supabase/queries";
 import { CreateCampusAdminSchema } from "@/lib/validators/campus-admin";
 import type { CreateCampusAdminInput } from "@/types/eclearance";
 
@@ -12,15 +12,22 @@ export async function createCampusAdminAccount(
   data: CreateCampusAdminInput
 ): Promise<void> {
   await requireSuperAdmin();
+  const session = await getSession();
+  if (!session) {
+    throw new Error("Unauthorized");
+  }
+
   const validated = CreateCampusAdminSchema.parse(data);
 
   try {
-    if (isSupabaseConfigured()) {
-      // TODO: insert into campus_admins + supabase auth
-      createCampusAdmin(validated);
-    } else {
-      createCampusAdmin(validated);
-    }
+    await createCampusAdminDirect({
+      adminId: validated.adminId,
+      password: validated.password,
+      firstName: validated.firstName,
+      lastName: validated.lastName,
+      campus: validated.campus,
+      superAdminId: session.userId,
+    });
 
     revalidatePath("/super-admin/dashboard");
     revalidatePath("/super-admin/admins");

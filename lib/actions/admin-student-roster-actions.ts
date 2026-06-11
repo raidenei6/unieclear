@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
-import { importStudentRosterEntries } from "@/lib/data/student-roster";
+import {
+  importStudentRosterEntries,
+  clearStudentRoster,
+} from "@/lib/data/student-roster";
 import { requireAdmin } from "@/lib/middleware/auth";
 import { logServerError } from "@/lib/logging";
 import {
@@ -64,6 +67,29 @@ export async function uploadStudentRosterFile(
     return result;
   } catch (error) {
     logServerError("admin.students.uploadFile", error);
+    throw error;
+  }
+}
+
+export async function clearStudentRosterFile(): Promise<{ removed: number }> {
+  await requireAdmin();
+  const session = await getSession();
+  const campus = session?.campus;
+  if (!campus) {
+    throw new Error("Your account has no assigned campus.");
+  }
+
+  try {
+    const removed = await clearStudentRoster(campus);
+
+    revalidatePath("/admin/students");
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/office/dashboard");
+    revalidatePath("/registrar/dashboard");
+
+    return { removed };
+  } catch (error) {
+    logServerError("admin.students.clearRoster", error);
     throw error;
   }
 }

@@ -13,6 +13,7 @@ interface AdminStudentsViewProps {
   assignedCampus: string;
   rosterStats: { total: number; withAccount: number };
   onUploadFile: (formData: FormData) => Promise<RosterImportResult>;
+  onClearAll: () => Promise<{ removed: number }>;
 }
 
 export function AdminStudentsView({
@@ -20,6 +21,7 @@ export function AdminStudentsView({
   assignedCampus,
   rosterStats,
   onUploadFile,
+  onClearAll,
 }: AdminStudentsViewProps) {
   return (
     <div className="max-w-[1440px] mx-auto p-8">
@@ -39,7 +41,10 @@ export function AdminStudentsView({
         <AdminMagicLinkPanel />
       </div>
 
-      <AdminStudentsRosterPanel initialStudents={initialStudents} />
+      <AdminStudentsRosterPanel
+        initialStudents={initialStudents}
+        onClearAll={onClearAll}
+      />
     </div>
   );
 }

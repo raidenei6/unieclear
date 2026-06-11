@@ -12,6 +12,7 @@ import {
   LogOut,
   GraduationCap,
   CheckCircle,
+  Link2,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 
@@ -34,6 +35,7 @@ export const MENU: Partial<
     { href: "/admin/users", label: "User Management", icon: Users },
     { href: "/admin/students", label: "Students", icon: GraduationCap },
     { href: "/admin/offices", label: "Offices", icon: Building2 },
+    { href: "/admin/magic-links", label: "Magic Links", icon: Link2 },
     { href: "/admin/clearances", label: "Clearances", icon: FileCheck },
   ],
   registrar: [

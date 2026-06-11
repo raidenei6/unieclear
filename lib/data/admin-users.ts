@@ -467,6 +467,36 @@ export async function createAdminUser(
 
     const authUserId = authData.user.id;
 
+    // Ensure the profile row exists BEFORE inserting into staff_users, whose
+    // auth_user_id FK references profiles(id). A DB trigger may also create this
+    // profile, but we cannot rely on it (it can be unapplied or raise), so upsert
+    // it explicitly here to guarantee the FK target is present.
+    const profileData: any = {
+      id: authUserId,
+      login_id: String(userId),
+      role: role,
+      campus_id: campusId,
+      full_name: `${firstName} ${lastName}`,
+    };
+
+    if (role === ROLES.OFFICE && input.office) {
+      profileData.office = input.office;
+    }
+    if (input.email?.trim()) {
+      profileData.email = input.email.trim();
+    }
+
+    const { error: profileError } = await supabase
+      .from("profiles")
+      .upsert(profileData, { onConflict: "id" });
+
+    if (profileError) {
+      // Rollback the auth user so a retry with the same ISMIS ID can succeed.
+      await supabase.auth.admin.deleteUser(authUserId);
+      console.error("Failed to upsert profile:", profileError);
+      throw new Error(`Failed to create user profile: ${profileError.message}`);
+    }
+
     // Prepare staff user data - only include non-null values for optional fields
     const staffUserData: any = {
       ismis_id: userId,
@@ -506,7 +536,7 @@ export async function createAdminUser(
       first_name: firstName,
       middle_name: null,
       last_name: lastName,
-      contact_number: input.contactNumber || null,
+      contact_number: null,
       role: role,
       is_active: true,
     };
@@ -519,31 +549,8 @@ export async function createAdminUser(
       // The users table is for reference/legacy compatibility
     }
 
-    // Ensure profile row matches schema (trigger may have already inserted one)
-    const profileData: any = {
-      id: authUserId,
-      login_id: String(userId),
-      role: role,
-      campus_id: campusId,
-      full_name: `${firstName} ${lastName}`,
-    };
-    
-    // Add optional fields only if they have values
-    if (role === ROLES.OFFICE && input.office) {
-      profileData.office = input.office;
-    }
-    if (input.email?.trim()) {
-      profileData.email = input.email.trim();
-    }
-
-    const { error: profileError } = await supabase.from("profiles").upsert(
-      profileData,
-      { onConflict: "id" }
-    );
-
-    if (profileError) {
-      console.error("Failed to upsert profile:", profileError);
-    }
+    // Ensure profile row matches schema (already upserted before the staff
+    // insert above, so nothing more to do here).
 
     displayName = `${firstName} ${lastName}`;
   } else {

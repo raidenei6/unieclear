@@ -1,4 +1,3 @@
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, getOfficeLabel } from "@/lib/constants";
 import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin } from "@/types/eclearance";
@@ -187,7 +186,12 @@ export async function listOfficeStaffDirect(
   campusScope?: string
 ): Promise<AdminUser[]> {
   const users = await listAdminUsersDirect(filters, campusScope);
-  return users.filter((u) => u.role.toLowerCase().includes("office"));
+  // Show office staff AND registrars on the Offices page. Both are campus staff
+  // managed here; only students/campus-admins are excluded.
+  return users.filter((u) => {
+    const role = u.role.toLowerCase();
+    return role.includes("office") || role.includes("registrar");
+  });
 }
 
 export async function listClearancesByCampusDirect(campusName: string) {
@@ -306,26 +310,57 @@ export async function listRosterStudentsDirect(
     ])
   );
 
-  let result = (students ?? []).map((student) => {
-    const rosterPeriod = student.roster_period_id ? periodMap.get(student.roster_period_id) : null;
-    return {
-      schoolId: String(student.school_id),
-      lastName: student.last_name,
-      firstName: student.first_name,
-      middleName: student.middle_name ?? undefined,
-      sex: student.sex,
-      address: student.address,
-      dateOfBirth: student.dob,
-      college: student.college,
-      course: student.course,
-      yearLevel: student.year_level,
-      campus: campusName,
-      hasAccount: Boolean(student.auth_user_id),
-      email: student.email ?? undefined,
-      schoolYear: rosterPeriod?.school_year,
-      semester: rosterPeriod?.semester,
-    };
+  // Per-period membership: a student may belong to several periods. Build one
+  // roster row per (student × period) so each period keeps its own list, rather
+  // than reading a single roster_period_id off the student row.
+  const { data: members, error: membersError } = await supabase
+    .from("student_roster_members")
+    .select("roster_period_id, school_id")
+    .eq("campus_id", campusId);
+
+  if (membersError) {
+    throw new Error(`Failed to fetch roster members: ${membersError.message}`);
+  }
+
+  const studentMap = new Map(
+    (students ?? []).map((s) => [String(s.school_id), s])
+  );
+
+  const toEntry = (
+    student: any,
+    rosterPeriod?: { school_year: string; semester: string }
+  ): StudentRosterEntry => ({
+    schoolId: String(student.school_id),
+    lastName: student.last_name,
+    firstName: student.first_name,
+    middleName: student.middle_name ?? undefined,
+    sex: student.sex,
+    address: student.address,
+    dateOfBirth: student.dob,
+    college: student.college,
+    course: student.course,
+    yearLevel: student.year_level,
+    campus: campusName,
+    hasAccount: Boolean(student.auth_user_id),
+    email: student.email ?? undefined,
+    schoolYear: rosterPeriod?.school_year,
+    semester: rosterPeriod?.semester,
   });
+
+  let result: StudentRosterEntry[] = [];
+  const membered = new Set<string>();
+  for (const m of members ?? []) {
+    const student = studentMap.get(String(m.school_id));
+    if (!student) continue;
+    membered.add(String(m.school_id));
+    result.push(toEntry(student, periodMap.get(m.roster_period_id)));
+  }
+  // Include students with no period membership yet (e.g. self-registered) so
+  // nothing is hidden from the admin roster view.
+  for (const student of students ?? []) {
+    if (membered.has(String(student.school_id))) continue;
+    result.push(toEntry(student));
+  }
 
   // Apply filters
   const q = filters.q?.trim().toLowerCase();
@@ -367,9 +402,9 @@ export async function listRosterStudentsDirect(
 }
 
 export async function getSuperAdminDashboardStatsDirect(): Promise<AdminDashboardStats> {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   if (!supabase) {
-    throw new Error("Supabase client is not configured.");
+    throw new Error("Supabase admin client is not configured.");
   }
 
   // Get total campuses
@@ -425,9 +460,9 @@ export async function listCampusAdminsDirect(
     status?: string;
   }
 ): Promise<CampusAdmin[]> {
-  const supabase = await createClient();
+  const supabase = createAdminClient();
   if (!supabase) {
-    throw new Error("Supabase client is not configured.");
+    throw new Error("Supabase admin client is not configured.");
   }
 
   let query = supabase
@@ -485,6 +520,125 @@ export async function listCampusAdminsDirect(
   return result;
 }
 
+export async function createCampusAdminDirect(input: {
+  adminId: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  campus: string;
+  superAdminId: string;
+}): Promise<CampusAdmin> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const adminId = input.adminId.trim();
+  const firstName = input.firstName.trim();
+  const lastName = input.lastName.trim();
+
+  const campusId = CAMPUS_ID_BY_NAME[input.campus];
+  if (!campusId) {
+    throw new Error(`Campus "${input.campus}" not found.`);
+  }
+
+  // Make sure the creating super admin exists (FK target).
+  const { data: superAdmin, error: superAdminError } = await supabase
+    .from("super_admins")
+    .select("admin_id")
+    .eq("admin_id", input.superAdminId)
+    .maybeSingle();
+
+  if (superAdminError) {
+    throw new Error(`Failed to verify super admin: ${superAdminError.message}`);
+  }
+  if (!superAdmin) {
+    throw new Error("Creating super admin account was not found.");
+  }
+
+  // Reject duplicate campus admin IDs up front for a clear error.
+  const { data: existing, error: existingError } = await supabase
+    .from("campus_admins")
+    .select("c_admin_id")
+    .eq("c_admin_id", adminId)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new Error(`Failed to check existing admin: ${existingError.message}`);
+  }
+  if (existing) {
+    throw new Error("A campus admin with this ID already exists.");
+  }
+
+  // Create the Supabase Auth user so the admin can log in (id@bisu.local).
+  const email = `${adminId}@bisu.local`;
+  const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+    email,
+    password: input.password,
+    email_confirm: true,
+    user_metadata: {
+      login_id: adminId,
+      role: ROLES.ADMIN,
+      campus_id: String(campusId),
+      full_name: `${firstName} ${lastName}`,
+    },
+  });
+
+  if (authError || !authData?.user) {
+    const msg = authError?.message ?? "No user returned";
+    if (msg.includes("already been registered") || msg.includes("already registered")) {
+      throw new Error(`A user with ID ${adminId} already exists.`);
+    }
+    throw new Error(`Failed to create auth account: ${msg}`);
+  }
+
+  const authUserId = authData.user.id;
+
+  // Upsert the profile row FIRST: campus_admins.auth_user_id references
+  // profiles(id), so the profile must exist before the campus_admins insert.
+  // (An auth trigger may have already created one — upsert handles both cases.)
+  const { error: profileError } = await supabase.from("profiles").upsert(
+    {
+      id: authUserId,
+      login_id: adminId,
+      role: ROLES.ADMIN,
+      campus_id: campusId,
+      full_name: `${firstName} ${lastName}`,
+    },
+    { onConflict: "id" }
+  );
+
+  if (profileError) {
+    await supabase.auth.admin.deleteUser(authUserId);
+    throw new Error(`Failed to create admin profile: ${profileError.message}`);
+  }
+
+  // Insert the campus_admins row, rolling back the auth user on failure.
+  const { error: insertError } = await supabase.from("campus_admins").insert({
+    c_admin_id: adminId,
+    s_admin_id: input.superAdminId,
+    auth_user_id: authUserId,
+    campus_id: campusId,
+    first_name: firstName,
+    last_name: lastName,
+    status: "active",
+  });
+
+  if (insertError) {
+    await supabase.auth.admin.deleteUser(authUserId);
+    throw new Error(`Failed to create campus admin: ${insertError.message}`);
+  }
+
+  return {
+    id: campusId,
+    adminId,
+    firstName,
+    lastName,
+    campus: input.campus,
+    status: "Active",
+  };
+}
+
 export async function listOfficeEvaluationsDirect(
   campusName: string,
   officeKey: string,
@@ -540,6 +694,104 @@ export async function listOfficeEvaluationsDirect(
     cleared: 0,
   }));
 
+  // Also surface the admin's imported roster periods so the office can select a
+  // school year / semester and preview students even before the registrar opens
+  // a clearance. Roster periods are merged in (deduped by school year + semester);
+  // a real opened clearance always wins over a roster-only entry.
+  const { data: rosterPeriods, error: rosterPeriodsError } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id, school_year, semester")
+    .eq("campus", campusName);
+
+  if (rosterPeriodsError) {
+    throw new Error(`Failed to fetch roster periods: ${rosterPeriodsError.message}`);
+  }
+
+  const periodKey = (sy: string, sem: string) => `${sy}__${sem}`;
+  const allPeriods = [...mappedPeriods];
+  const periodSeen = new Set(
+    mappedPeriods.map((p) => periodKey(p.schoolYear, p.semester))
+  );
+  for (const rp of rosterPeriods ?? []) {
+    const key = periodKey(rp.school_year, rp.semester);
+    if (periodSeen.has(key)) continue;
+    periodSeen.add(key);
+    allPeriods.push({
+      // Negative id so it never collides with a real clearance_id.
+      id: -Number(rp.roster_period_id),
+      schoolYear: rp.school_year,
+      semester: rp.semester,
+      campus: campusName,
+      status: "Inactive",
+      students: 0,
+      cleared: 0,
+    });
+  }
+
+  // Read-only preview of the admin-imported roster for the selected period.
+  // Used when no open clearance exists for that school year / semester yet.
+  const buildRosterPreview = async () => {
+    const matched = (rosterPeriods ?? []).filter(
+      (p) =>
+        p.school_year === options.schoolYear &&
+        p.semester === options.semester
+    );
+
+    let previewStudents: any[] = [];
+    if (matched.length) {
+      const rosterIds = matched.map((p) => p.roster_period_id);
+      const { data: memberRows, error: memberRowsError } = await supabase
+        .from("student_roster_members")
+        .select("school_id")
+        .in("roster_period_id", rosterIds);
+
+      if (memberRowsError) {
+        throw new Error(`Failed to fetch roster members: ${memberRowsError.message}`);
+      }
+
+      const memberSchoolIds = Array.from(
+        new Set((memberRows ?? []).map((m: any) => m.school_id))
+      );
+
+      let rosterStudents: any[] = [];
+      if (memberSchoolIds.length) {
+        const { data, error: rosterStudentsError } = await supabase
+          .from("students")
+          .select("school_id, first_name, last_name, course, year_level")
+          .eq("campus_id", campusId)
+          .eq("status", "active")
+          .in("school_id", memberSchoolIds)
+          .order("last_name", { ascending: true })
+          .order("first_name", { ascending: true });
+
+        if (rosterStudentsError) {
+          throw new Error(`Failed to fetch roster preview: ${rosterStudentsError.message}`);
+        }
+        rosterStudents = data ?? [];
+      }
+
+      previewStudents = rosterStudents.map((s: any, idx: number) => ({
+        // Negative id marks the row as non-evaluable (UI disables actions).
+        id: -(idx + 1),
+        studentId: String(s.school_id),
+        name: `${s.first_name} ${s.last_name}`,
+        course: s.course ?? "",
+        year: s.year_level ?? "",
+        status: "not_cleared",
+        remarks: "",
+      }));
+    }
+
+    return {
+      clearance: null,
+      students: previewStudents,
+      activeClearance: null,
+      periods: allPeriods,
+      canEdit: false,
+      isRosterPreview: true,
+    };
+  };
+
   // Get active clearance for the campus
   let clearanceQuery = supabase
     .from("clearances")
@@ -561,14 +813,7 @@ export async function listOfficeEvaluationsDirect(
   }
 
   if (!clearance) {
-    return {
-      clearance: null,
-      students: [],
-      activeClearance: null,
-      periods: mappedPeriods,
-      canEdit: false,
-      isRosterPreview: false,
-    };
+    return await buildRosterPreview();
   }
 
   // Get clearance offices for this clearance
@@ -584,14 +829,7 @@ export async function listOfficeEvaluationsDirect(
 
   const office = clearanceOffices?.[0];
   if (!office) {
-    return {
-      clearance: null,
-      students: [],
-      activeClearance: null,
-      periods: mappedPeriods,
-      canEdit: false,
-      isRosterPreview: false,
-    };
+    return await buildRosterPreview();
   }
 
   // Get student clearance statuses for this office.
@@ -710,7 +948,7 @@ export async function listOfficeEvaluationsDirect(
       students: clearanceStudentCount,
       cleared: 0,
     } : null,
-    periods: mappedPeriods,
+    periods: allPeriods,
     canEdit: true,
     isRosterPreview: false,
   };

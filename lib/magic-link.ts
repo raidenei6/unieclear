@@ -1,5 +1,19 @@
 import { createAdminClient } from './supabase/admin';
+import { CAMPUS_ID_BY_NAME } from './constants';
 import crypto from 'crypto';
+
+export type MagicLinkRow = {
+  id: string;
+  schoolId: string;
+  studentName: string;
+  email: string;
+  token: string;
+  url: string;
+  status: 'active' | 'used' | 'expired';
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+};
 
 export async function generateMagicLinkToken(): Promise<string> {
   return crypto.randomBytes(32).toString('hex');
@@ -74,4 +88,128 @@ export async function verifyMagicLink(token: string): Promise<{
 export function buildMagicLinkUrl(token: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
   return `${baseUrl}/magic-link?token=${token}`;
+}
+
+/**
+ * Lists magic links for a campus. Scoped by joining to the students table on
+ * school_id (magic_links has no campus column of its own), so an admin only
+ * sees links for students at their own campus.
+ */
+export async function listMagicLinks(campus: string): Promise<MagicLinkRow[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campus];
+  if (!campusId) {
+    throw new Error(`Campus "${campus}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from('magic_links')
+    .select(
+      'id, school_id, token, email, expires_at, used_at, created_at, students!inner(first_name, last_name, campus_id)'
+    )
+    .eq('students.campus_id', campusId)
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to list magic links: ${error.message}`);
+  }
+
+  const now = Date.now();
+  return (data ?? []).map((row: any) => {
+    const expired = new Date(row.expires_at).getTime() < now;
+    const status: MagicLinkRow['status'] = expired
+      ? 'expired'
+      : row.used_at
+        ? 'used'
+        : 'active';
+    return {
+      id: String(row.id),
+      schoolId: String(row.school_id),
+      studentName: `${row.students?.first_name ?? ''} ${row.students?.last_name ?? ''}`.trim() || '—',
+      email: row.email,
+      token: row.token,
+      url: buildMagicLinkUrl(row.token),
+      status,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+      usedAt: row.used_at ?? null,
+    };
+  });
+}
+
+/** Deletes one magic link, but only if it belongs to a student at this campus. */
+export async function deleteMagicLink(id: string, campus: string): Promise<void> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campus];
+  if (!campusId) {
+    throw new Error(`Campus "${campus}" not found.`);
+  }
+
+  // Verify the link belongs to a student at this campus before deleting.
+  const { data: link, error: lookupError } = await supabase
+    .from('magic_links')
+    .select('id, students!inner(campus_id)')
+    .eq('id', id)
+    .eq('students.campus_id', campusId)
+    .maybeSingle();
+
+  if (lookupError) {
+    throw new Error(`Failed to find magic link: ${lookupError.message}`);
+  }
+  if (!link) {
+    throw new Error('Magic link not found for your campus.');
+  }
+
+  const { error } = await supabase.from('magic_links').delete().eq('id', id);
+  if (error) {
+    throw new Error(`Failed to delete magic link: ${error.message}`);
+  }
+}
+
+/** Deletes every magic link for students at this campus. Returns the count. */
+export async function clearMagicLinks(campus: string): Promise<number> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campus];
+  if (!campusId) {
+    throw new Error(`Campus "${campus}" not found.`);
+  }
+
+  // magic_links has no campus column, so resolve this campus's school_ids first.
+  const { data: students, error: studentsError } = await supabase
+    .from('students')
+    .select('school_id')
+    .eq('campus_id', campusId);
+
+  if (studentsError) {
+    throw new Error(`Failed to resolve campus students: ${studentsError.message}`);
+  }
+
+  const schoolIds = (students ?? []).map((s) => s.school_id);
+  if (schoolIds.length === 0) {
+    return 0;
+  }
+
+  const { data: deleted, error } = await supabase
+    .from('magic_links')
+    .delete()
+    .in('school_id', schoolIds)
+    .select('id');
+
+  if (error) {
+    throw new Error(`Failed to clear magic links: ${error.message}`);
+  }
+
+  return deleted?.length ?? 0;
 }

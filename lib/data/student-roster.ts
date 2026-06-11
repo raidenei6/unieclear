@@ -6,6 +6,7 @@ import {
   getRosterStudentFromSupabase,
   listStudentRosterFromSupabase,
   upsertStudentRosterToSupabase,
+  clearCampusRosterFromSupabase,
 } from "@/lib/data/student-roster-supabase";
 
 const rosterByCampus = new Map<string, Map<string, StudentRosterEntry>>();
@@ -79,6 +80,20 @@ export function importStudentRoster(
 ): { imported: number; updated: number; total: number } {
   const parsed = parseStudentRosterText(rawText, campus);
   return mergeRosterEntries(campus, parsed);
+}
+
+/** Permanently removes every uploaded student for a campus. Returns the count. */
+export async function clearStudentRoster(campus: string): Promise<number> {
+  if (isSupabaseServiceConfigured()) {
+    const removed = await clearCampusRosterFromSupabase(campus);
+    rosterByCampus.delete(campus);
+    return removed;
+  }
+
+  const map = campusMap(campus);
+  const size = map.size;
+  map.clear();
+  return size;
 }
 
 export async function getRosterStudent(

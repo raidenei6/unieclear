@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search } from "lucide-react";
+import { Search, Trash2, AlertTriangle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -19,21 +19,26 @@ import {
 } from "@/components/shared/eclearance/Table";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
+import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { COURSES, YEAR_LEVELS } from "@/lib/constants";
 import type { StudentRosterEntry } from "@/types/eclearance";
 
 interface AdminStudentsRosterPanelProps {
   initialStudents: StudentRosterEntry[];
+  onClearAll: () => Promise<{ removed: number }>;
 }
 
 export function AdminStudentsRosterPanel({
   initialStudents,
+  onClearAll,
 }: AdminStudentsRosterPanelProps) {
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [students, setStudents] = useState(initialStudents);
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   useEffect(() => {
     setStudents(initialStudents);
@@ -50,6 +55,19 @@ export function AdminStudentsRosterPanel({
         scroll: false,
       });
     });
+  };
+
+  const handleClearAll = async () => {
+    setIsClearing(true);
+    try {
+      await onClearAll();
+      setStudents([]);
+      setShowClearConfirm(false);
+    } catch (error) {
+      console.error("Failed to clear students:", error);
+    } finally {
+      setIsClearing(false);
+    }
   };
 
   const uniqueCourses = [
@@ -93,7 +111,21 @@ export function AdminStudentsRosterPanel({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Uploaded Students</CardTitle>
+        <div className="flex items-center justify-between">
+          <CardTitle>Uploaded Students</CardTitle>
+          {students.length > 0 && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setShowClearConfirm(true)}
+              disabled={isClearing}
+              className="flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              Clear All
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent>
         <div className="flex flex-col lg:flex-row gap-4 mb-6">
@@ -178,7 +210,9 @@ export function AdminStudentsRosterPanel({
               </TableHeader>
               <TableBody>
                 {filteredStudents.map((student) => (
-                  <TableRow key={student.schoolId}>
+                  <TableRow
+                    key={`${student.schoolId}-${student.schoolYear ?? "none"}-${student.semester ?? "none"}`}
+                  >
                     <TableCell className="font-mono font-medium">
                       {student.schoolId}
                     </TableCell>
@@ -202,6 +236,45 @@ export function AdminStudentsRosterPanel({
             </Table>
           )}
         </div>
+
+        {/* Confirmation Modal */}
+        {showClearConfirm && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="bg-background rounded-lg p-6 max-w-md w-full mx-4 shadow-lg">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center">
+                  <AlertTriangle className="w-6 h-6 text-destructive" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-lg">Clear All Students?</h3>
+                  <p className="text-sm text-muted-foreground">
+                    This action cannot be undone
+                  </p>
+                </div>
+              </div>
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to delete all {students.length} uploaded students?
+                This will also remove all associated clearance data.
+              </p>
+              <div className="flex gap-3 justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setShowClearConfirm(false)}
+                  disabled={isClearing}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={handleClearAll}
+                  disabled={isClearing}
+                >
+                  {isClearing ? "Clearing..." : "Clear All"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

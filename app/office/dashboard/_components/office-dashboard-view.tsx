@@ -276,6 +276,17 @@ export function OfficeDashboardView({
 
       {/* Student Evaluations Table Section */}
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
+          {isRosterPreview && students.length > 0 && (
+            <div className="px-6 py-3 bg-[#fff2e1] border-b border-[#ffdea7] text-sm text-[#4a4452]">
+              <span className="font-bold text-[#271900]">Roster preview</span> —
+              showing the admin&apos;s imported student list for{" "}
+              <span className="font-medium">
+                {selectedSchoolYear} · Semester {selectedSemester}
+              </span>
+              . This is read-only; evaluation opens once the registrar opens a
+              clearance for this period.
+            </div>
+          )}
           {/* Table Header Tools */}
           <div className="p-6 border-b border-[#ffdea7] flex flex-col md:flex-row md:items-center justify-between gap-4">
             <h3 className="font-bold text-[#271900] text-lg">Student Evaluations</h3>
