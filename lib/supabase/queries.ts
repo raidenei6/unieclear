@@ -326,6 +326,26 @@ export async function listRosterStudentsDirect(
     (students ?? []).map((s) => [String(s.school_id), s])
   );
 
+  // Resolve which students have an active (non-expired) magic link, so the
+  // roster can show an "Invited" status before the student creates an account.
+  const schoolIds = (students ?? []).map((s) => s.school_id);
+  const linkSentIds = new Set<string>();
+  if (schoolIds.length > 0) {
+    const { data: links, error: linksError } = await supabase
+      .from("magic_links")
+      .select("school_id, expires_at")
+      .in("school_id", schoolIds)
+      .gt("expires_at", new Date().toISOString());
+
+    if (linksError) {
+      throw new Error(`Failed to fetch magic links: ${linksError.message}`);
+    }
+
+    for (const link of links ?? []) {
+      linkSentIds.add(String(link.school_id));
+    }
+  }
+
   const toEntry = (
     student: any,
     rosterPeriod?: { school_year: string; semester: string }
@@ -342,6 +362,7 @@ export async function listRosterStudentsDirect(
     yearLevel: student.year_level,
     campus: campusName,
     hasAccount: Boolean(student.auth_user_id),
+    linkSent: linkSentIds.has(String(student.school_id)),
     email: student.email ?? undefined,
     schoolYear: rosterPeriod?.school_year,
     semester: rosterPeriod?.semester,

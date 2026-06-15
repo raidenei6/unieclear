@@ -101,6 +101,7 @@ export type StudentRosterEntry = {
   yearLevel: string;
   campus: string;
   hasAccount?: boolean;
+  linkSent?: boolean;
   schoolYear?: string;
   semester?: string;
   email?: string;

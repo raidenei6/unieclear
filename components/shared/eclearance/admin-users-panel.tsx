@@ -199,6 +199,8 @@ export function AdminUsersPanel({
               <option value="accreditation_admin">Accreditation Admin</option>
               <option value="mis_director">MIS Director</option>
               <option value="alumni_director">Alumni Director</option>
+              <option value="pio">PIO</option>
+              <option value="paragon">Paragon</option>
             </Select>
             {!fixedCampus && (
               <Select
@@ -345,6 +347,8 @@ export function AdminUsersPanel({
                       <option value="accreditation_admin">Accreditation Admin</option>
                       <option value="mis_director">MIS Director</option>
                       <option value="alumni_director">Alumni Director</option>
+                      <option value="pio">PIO</option>
+                      <option value="paragon">Paragon</option>
                     </Select>
                   </div>
                   <div>

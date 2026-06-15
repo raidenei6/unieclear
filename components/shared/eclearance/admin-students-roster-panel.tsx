@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, Trash2, AlertTriangle } from "lucide-react";
+import { Search, Trash2, AlertTriangle, Send } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -39,10 +39,92 @@ export function AdminStudentsRosterPanel({
   const [students, setStudents] = useState(initialStudents);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sentIds, setSentIds] = useState<Set<string>>(new Set());
+  const [sendErrors, setSendErrors] = useState<Record<string, string>>({});
+  const [isSendingAll, setIsSendingAll] = useState(false);
 
   useEffect(() => {
     setStudents(initialStudents);
   }, [initialStudents]);
+
+  const handleSendLink = async (student: StudentRosterEntry) => {
+    if (!student.email) return;
+    setSendingId(student.schoolId);
+    setSendErrors((prev) => {
+      const next = { ...prev };
+      delete next[student.schoolId];
+      return next;
+    });
+    try {
+      const response = await fetch("/api/magic-link/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ schoolId: student.schoolId, email: student.email }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to send magic link");
+      }
+      setSentIds((prev) => new Set(prev).add(student.schoolId));
+    } catch (error) {
+      setSendErrors((prev) => ({
+        ...prev,
+        [student.schoolId]:
+          error instanceof Error ? error.message : "Failed to send magic link",
+      }));
+    } finally {
+      setSendingId(null);
+    }
+  };
+
+  const handleSendAll = async () => {
+    // Require an explicit school year + semester so links go out for one period only.
+    if (!hasPeriodSelected) return;
+
+    // Eligible: in the current filter, has an email, no account yet, not already invited/sent.
+    const pending = filteredStudents.filter(
+      (s) =>
+        s.email &&
+        !s.hasAccount &&
+        !s.linkSent &&
+        !sentIds.has(s.schoolId)
+    );
+    if (pending.length === 0) return;
+
+    setIsSendingAll(true);
+    for (const student of pending) {
+      setSendingId(student.schoolId);
+      setSendErrors((prev) => {
+        const next = { ...prev };
+        delete next[student.schoolId];
+        return next;
+      });
+      try {
+        const response = await fetch("/api/magic-link/send", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            schoolId: student.schoolId,
+            email: student.email,
+          }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.error || "Failed to send magic link");
+        }
+        setSentIds((prev) => new Set(prev).add(student.schoolId));
+      } catch (error) {
+        setSendErrors((prev) => ({
+          ...prev,
+          [student.schoolId]:
+            error instanceof Error ? error.message : "Failed to send magic link",
+        }));
+      }
+    }
+    setSendingId(null);
+    setIsSendingAll(false);
+  };
 
   const pushParams = (updates: Record<string, string | undefined>) => {
     const urlParams = new URLSearchParams(params.toString());
@@ -82,6 +164,16 @@ export function AdminStudentsRosterPanel({
     ...new Set(students.map((s) => s.semester).filter(Boolean)),
   ].sort();
 
+  // Send All targets a single clearance period: both school year and semester
+  // must be filtered to a specific value (not "All").
+  const selectedSchoolYear = params.get("schoolYear");
+  const selectedSemester = params.get("semester");
+  const hasPeriodSelected =
+    !!selectedSchoolYear &&
+    selectedSchoolYear !== "all" &&
+    !!selectedSemester &&
+    selectedSemester !== "all";
+
   // Filter students based on URL params
   const filteredStudents = students.filter((student) => {
     const q = params.get("q")?.toLowerCase();
@@ -114,16 +206,33 @@ export function AdminStudentsRosterPanel({
         <div className="flex items-center justify-between">
           <CardTitle>Uploaded Students</CardTitle>
           {students.length > 0 && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setShowClearConfirm(true)}
-              disabled={isClearing}
-              className="flex items-center gap-2"
-            >
-              <Trash2 className="w-4 h-4" />
-              Clear All
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSendAll}
+                disabled={isSendingAll || isClearing || !hasPeriodSelected}
+                title={
+                  hasPeriodSelected
+                    ? undefined
+                    : "Select a specific school year and semester first"
+                }
+                className="flex items-center gap-2"
+              >
+                <Send className="w-4 h-4" />
+                {isSendingAll ? "Sending..." : "Send All Magic Link"}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => setShowClearConfirm(true)}
+                disabled={isClearing || isSendingAll}
+                className="flex items-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" />
+                Clear All
+              </Button>
+            </div>
           )}
         </div>
       </CardHeader>
@@ -226,9 +335,36 @@ export function AdminStudentsRosterPanel({
                     <TableCell>{student.schoolYear || "-"}</TableCell>
                     <TableCell>{student.semester || "-"}</TableCell>
                     <TableCell>
-                      <Badge variant={student.hasAccount ? "active" : "pending"}>
-                        {student.hasAccount ? "Created" : "No account"}
-                      </Badge>
+                      {student.hasAccount ? (
+                        <Badge variant="active">Created</Badge>
+                      ) : student.linkSent || sentIds.has(student.schoolId) ? (
+                        <Badge variant="pending">Invited</Badge>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleSendLink(student)}
+                            disabled={!student.email || sendingId === student.schoolId}
+                            className="flex items-center gap-1.5 w-fit"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            {sendingId === student.schoolId
+                              ? "Sending..."
+                              : "Send link"}
+                          </Button>
+                          {!student.email && (
+                            <span className="text-xs text-muted-foreground">
+                              No email on file
+                            </span>
+                          )}
+                          {sendErrors[student.schoolId] && (
+                            <span className="text-xs text-destructive">
+                              {sendErrors[student.schoolId]}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

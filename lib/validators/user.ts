@@ -14,7 +14,7 @@ export const CreateUserSchema = z
     lastName: z.string().optional(),
     password: z.string().optional(),
     email: z.string().optional(),
-    role: z.enum(["student", "office", "registrar", "sds_admin", "sao_admin", "guard", "accreditation_admin", "mis_director", "alumni_director"]),
+    role: z.enum(["student", "office", "registrar", "sds_admin", "sao_admin", "guard", "accreditation_admin", "mis_director", "alumni_director", "pio", "paragon"]),
     campus: z.string().min(1),
     studentId: z.string().optional(),
     ismisId: z.string().optional(),
@@ -66,7 +66,8 @@ export const CreateUserSchema = z
     if (data.role === "office" || data.role === "registrar" ||
         data.role === "sds_admin" || data.role === "sao_admin" ||
         data.role === "guard" || data.role === "accreditation_admin" ||
-        data.role === "mis_director" || data.role === "alumni_director") {
+        data.role === "mis_director" || data.role === "alumni_director" ||
+        data.role === "pio" || data.role === "paragon") {
       if (!data.firstName?.trim()) {
         ctx.addIssue({
           code: "custom",
@@ -113,10 +114,11 @@ export const CreateUserSchema = z
     const firstName = data.firstName?.trim();
     const lastName = data.lastName?.trim();
     const staffName =
-      data.role === "office" || data.role === "registrar" || 
-      data.role === "sds_admin" || data.role === "sao_admin" || 
+      data.role === "office" || data.role === "registrar" ||
+      data.role === "sds_admin" || data.role === "sao_admin" ||
       data.role === "guard" || data.role === "accreditation_admin" ||
-      data.role === "mis_director" || data.role === "alumni_director"
+      data.role === "mis_director" || data.role === "alumni_director" ||
+      data.role === "pio" || data.role === "paragon"
         ? [firstName, lastName].filter(Boolean).join(" ")
         : data.name?.trim();
 

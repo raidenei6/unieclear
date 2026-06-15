@@ -2,7 +2,6 @@
 
 import { AdminStudentUploadPanel } from "@/components/shared/eclearance/admin-student-upload-panel";
 import { AdminStudentsRosterPanel } from "@/components/shared/eclearance/admin-students-roster-panel";
-import { AdminMagicLinkPanel } from "@/components/shared/eclearance/admin-magic-link-panel";
 import type {
   RosterImportResult,
   StudentRosterEntry,
@@ -32,13 +31,12 @@ export function AdminStudentsView({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div className="mb-6">
         <AdminStudentUploadPanel
           totalRoster={rosterStats.total}
           withAccount={rosterStats.withAccount}
           onUploadFile={onUploadFile}
         />
-        <AdminMagicLinkPanel />
       </div>
 
       <AdminStudentsRosterPanel

@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { LogOut, UserCircle } from "lucide-react";
+import { UserCircle } from "lucide-react";
 import { MENU } from "@/components/shared/eclearance/Sidebar";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 
@@ -9,7 +9,6 @@ interface RoleHeaderProps {
   role: Role;
   userName?: string;
   campus?: string;
-  onSignOut: () => Promise<void>;
 }
 
 function usePageTitle(role: Role): string {
@@ -21,7 +20,7 @@ function usePageTitle(role: Role): string {
   return match?.label ?? ROLE_LABELS[role];
 }
 
-export function RoleHeader({ role, userName, campus, onSignOut }: RoleHeaderProps) {
+export function RoleHeader({ role, userName, campus }: RoleHeaderProps) {
   const title = usePageTitle(role);
 
   return (
@@ -43,15 +42,6 @@ export function RoleHeader({ role, userName, campus, onSignOut }: RoleHeaderProp
         <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483]">
           <UserCircle className="h-6 w-6 text-[#4a4452]" />
         </div>
-        <form action={onSignOut}>
-          <button
-            type="submit"
-            className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
-            title="Sign out"
-          >
-            <LogOut className="h-5 w-5" />
-          </button>
-        </form>
       </div>
     </header>
   );

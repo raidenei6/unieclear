@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     const { data: student, error: studentError } = await supabase
       .from('students')
-      .select('school_id, email')
+      .select('school_id, email, first_name, last_name')
       .eq('school_id', parseInt(schoolId, 10))
       .eq('email', email)
       .single();
@@ -43,7 +43,11 @@ export async function POST(request: NextRequest) {
     const magicLink = buildMagicLinkUrl(token);
 
     // Send email
-    await sendMagicLinkEmail(email, schoolId, magicLink);
+    const studentName = [student.first_name, student.last_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    await sendMagicLinkEmail(email, schoolId, magicLink, studentName);
 
     return NextResponse.json({
       success: true,

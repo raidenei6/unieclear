@@ -31,7 +31,6 @@ export function RoleShell({
         role={role}
         userName={userName}
         campus={campus}
-        onSignOut={onSignOut}
       />
       <main className="ml-64 pt-16 min-h-screen">{children}</main>
     </div>

@@ -10,7 +10,8 @@ export function getAccountIdLabel(role: string): string {
   if (role === "office" || role === "registrar" ||
       role === "sds_admin" || role === "sao_admin" ||
       role === "guard" || role === "accreditation_admin" ||
-      role === "mis_director" || role === "alumni_director") return "ISMIS ID";
+      role === "mis_director" || role === "alumni_director" ||
+      role === "pio" || role === "paragon") return "ISMIS ID";
   if (role === "admin" || role === "super_admin") return "Admin ID";
   return "ID";
 }
@@ -25,7 +26,8 @@ export function resolveCreateUserLoginId(
   if (role === ROLES.OFFICE || role === ROLES.REGISTRAR ||
       role === ROLES.SDS_ADMIN || role === ROLES.SAO_ADMIN ||
       role === ROLES.GUARD || role === ROLES.ACCREDITATION_ADMIN ||
-      role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR) return ismisId?.trim() ?? "";
+      role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR ||
+      role === ROLES.PIO || role === ROLES.PARAGON) return ismisId?.trim() ?? "";
   if (role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN) return cAdminId?.trim() ?? "";
   return "";
 }
