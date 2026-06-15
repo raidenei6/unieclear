@@ -12,6 +12,9 @@ export const ROLES = {
   ALUMNI_DIRECTOR: "alumni_director",
   PIO: "pio",
   PARAGON: "paragon",
+  RESEARCH_DIRECTOR: "research_director",
+  EXTENSION: "extension",
+  INNOVATION: "innovation",
 } as const;
 
 export type Role = (typeof ROLES)[keyof typeof ROLES];
@@ -30,6 +33,9 @@ export const ROLE_LABELS: Record<Role, string> = {
   alumni_director: "Alumni Director",
   pio: "PIO",
   paragon: "Paragon",
+  research_director: "Research Director",
+  extension: "Extension",
+  innovation: "Innovation",
 };
 
 export const ROLE_HOME: Record<Role, string> = {
@@ -46,6 +52,9 @@ export const ROLE_HOME: Record<Role, string> = {
   alumni_director: "/alumni-director/dashboard",
   pio: "/pio/dashboard",
   paragon: "/paragon/dashboard",
+  research_director: "/research-director/dashboard",
+  extension: "/extension/dashboard",
+  innovation: "/innovation/dashboard",
 };
 
 /** Super Admin oversees all campuses; campus admins are scoped to one campus. */

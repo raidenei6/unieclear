@@ -201,6 +201,9 @@ export function AdminUsersPanel({
               <option value="alumni_director">Alumni Director</option>
               <option value="pio">PIO</option>
               <option value="paragon">Paragon</option>
+              <option value="research_director">Research Director</option>
+              <option value="extension">Extension</option>
+              <option value="innovation">Innovation</option>
             </Select>
             {!fixedCampus && (
               <Select
@@ -349,6 +352,9 @@ export function AdminUsersPanel({
                       <option value="alumni_director">Alumni Director</option>
                       <option value="pio">PIO</option>
                       <option value="paragon">Paragon</option>
+                      <option value="research_director">Research Director</option>
+                      <option value="extension">Extension</option>
+                      <option value="innovation">Innovation</option>
                     </Select>
                   </div>
                   <div>

@@ -26,6 +26,9 @@ function roleDisplayLabel(role: Role, office?: string): string {
   if (role === ROLES.ALUMNI_DIRECTOR) return "Alumni Director";
   if (role === ROLES.PIO) return "PIO";
   if (role === ROLES.PARAGON) return "Paragon";
+  if (role === ROLES.RESEARCH_DIRECTOR) return "Research Director";
+  if (role === ROLES.EXTENSION) return "Extension";
+  if (role === ROLES.INNOVATION) return "Innovation";
   return role;
 }
 
@@ -43,6 +46,9 @@ function roleFilterKey(roleLabel: string): string {
   if (lower.includes("alumni")) return "alumni_director";
   if (lower.includes("pio")) return "pio";
   if (lower.includes("paragon")) return "paragon";
+  if (lower.includes("research")) return "research_director";
+  if (lower.includes("extension")) return "extension";
+  if (lower.includes("innovation")) return "innovation";
   return lower;
 }
 
@@ -397,7 +403,9 @@ export async function createAdminUser(
              role === ROLES.SDS_ADMIN || role === ROLES.SAO_ADMIN ||
              role === ROLES.GUARD || role === ROLES.ACCREDITATION_ADMIN ||
              role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR ||
-             role === ROLES.PIO || role === ROLES.PARAGON) {
+             role === ROLES.PIO || role === ROLES.PARAGON ||
+             role === ROLES.RESEARCH_DIRECTOR || role === ROLES.EXTENSION ||
+             role === ROLES.INNOVATION) {
     userId = Number.parseInt(loginId, 10);
 
     // Check if staff user exists
@@ -575,7 +583,9 @@ export async function createAdminUser(
       role === ROLES.SDS_ADMIN || role === ROLES.SAO_ADMIN ||
       role === ROLES.GUARD || role === ROLES.ACCREDITATION_ADMIN ||
       role === ROLES.MIS_DIRECTOR || role === ROLES.ALUMNI_DIRECTOR ||
-      role === ROLES.PIO || role === ROLES.PARAGON ? loginId : undefined,
+      role === ROLES.PIO || role === ROLES.PARAGON ||
+      role === ROLES.RESEARCH_DIRECTOR || role === ROLES.EXTENSION ||
+      role === ROLES.INNOVATION ? loginId : undefined,
     college: role === ROLES.STUDENT ? college : undefined,
     course: role === ROLES.STUDENT ? course : undefined,
     year: role === ROLES.STUDENT ? year : undefined,
@@ -662,7 +672,9 @@ export async function deleteAdminUser(
              roleKey === "sds_admin" || roleKey === "sao_admin" ||
              roleKey === "guard" || roleKey === "accreditation_admin" ||
              roleKey === "mis_director" || roleKey === "alumni_director" ||
-             roleKey === "pio" || roleKey === "paragon") {
+             roleKey === "pio" || roleKey === "paragon" ||
+             roleKey === "research_director" || roleKey === "extension" ||
+             roleKey === "innovation") {
     const { data: staff } = await supabase
       .from("staff_users")
       .select("auth_user_id, campus_id")

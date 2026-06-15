@@ -1,5 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, getOfficeLabel } from "@/lib/constants";
+import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, ROLE_LABELS, getOfficeLabel, type Role } from "@/lib/constants";
 import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin } from "@/types/eclearance";
 
 export async function getAdminDashboardStatsDirect(
@@ -119,7 +119,7 @@ export async function listAdminUsersDirect(
     staffUsers.forEach((staff) => {
       const role = staff.role === "office"
         ? `Office Staff — ${getOfficeLabel(staff.office) || staff.office}`
-        : "Registrar";
+        : ROLE_LABELS[staff.role as Role] ?? staff.role;
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
