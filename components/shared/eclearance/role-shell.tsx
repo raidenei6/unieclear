@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Sidebar } from "@/components/shared/eclearance/Sidebar";
 import { RoleHeader } from "@/components/shared/eclearance/role-header";
 import type { Role } from "@/lib/constants";
@@ -19,6 +20,8 @@ export function RoleShell({
   onSignOut,
   children,
 }: RoleShellProps) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   return (
     <div className="min-h-screen bg-background">
       <Sidebar
@@ -26,13 +29,16 @@ export function RoleShell({
         userName={userName}
         campus={campus}
         onSignOut={onSignOut}
+        mobileOpen={mobileOpen}
+        onClose={() => setMobileOpen(false)}
       />
       <RoleHeader
         role={role}
         userName={userName}
         campus={campus}
+        onMenuClick={() => setMobileOpen(true)}
       />
-      <main className="ml-64 pt-16 min-h-screen">{children}</main>
+      <main className="lg:ml-64 pt-16 min-h-screen">{children}</main>
     </div>
   );
 }

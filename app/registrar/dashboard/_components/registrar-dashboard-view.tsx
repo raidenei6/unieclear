@@ -11,6 +11,7 @@ import {
   Save,
   Trash2,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -35,11 +36,19 @@ import { SEMESTERS } from "@/lib/constants";
 import type {
   ClearanceCycle,
   CreateClearanceInput,
+  MonitoringStudent,
   UpdateClearanceInput,
 } from "@/types/eclearance";
 
+interface RosterPeriod {
+  schoolYear: string;
+  semester: string;
+  students: number;
+}
+
 interface RegistrarDashboardViewProps {
   initialClearances: ClearanceCycle[];
+  rosterPeriods: RosterPeriod[];
   assignedCampus: string;
   userName?: string;
   onCreateClearance: (data: CreateClearanceInput) => Promise<ClearanceCycle>;
@@ -49,6 +58,7 @@ interface RegistrarDashboardViewProps {
     active: boolean
   ) => Promise<ClearanceCycle>;
   onDeleteClearance: (clearanceId: number) => Promise<void>;
+  onListStudents: (clearanceId: number) => Promise<MonitoringStudent[]>;
 }
 
 function upsertClearance(
@@ -71,19 +81,29 @@ function upsertClearance(
   return next.sort((a, b) => b.id - a.id);
 }
 
+function periodKey(p: { schoolYear: string; semester: string }): string {
+  return `${p.schoolYear}__${p.semester}`;
+}
+
 export function RegistrarDashboardView({
   initialClearances,
+  rosterPeriods,
   assignedCampus,
   onCreateClearance,
   onUpdateClearance,
   onSetClearanceStatus,
   onDeleteClearance,
+  onListStudents,
 }: RegistrarDashboardViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [clearances, setClearances] = useState(initialClearances);
-  const [schoolYear, setSchoolYear] = useState("2024-2025");
-  const [semester, setSemester] = useState<string>(SEMESTERS[0]);
+  const [selectedPeriod, setSelectedPeriod] = useState<string>(
+    rosterPeriods[0] ? periodKey(rosterPeriods[0]) : ""
+  );
+  const selected = rosterPeriods.find((p) => periodKey(p) === selectedPeriod);
+  const schoolYear = selected?.schoolYear ?? "";
+  const semester = selected?.semester ?? SEMESTERS[0];
   const [formError, setFormError] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ClearanceCycle | null>(null);
@@ -91,9 +111,46 @@ export function RegistrarDashboardView({
   const [editSemester, setEditSemester] = useState<string>(SEMESTERS[0]);
   const [showCreateModal, setShowCreateModal] = useState(false);
 
+  // "View Students" modal state.
+  const [viewing, setViewing] = useState<ClearanceCycle | null>(null);
+  const [students, setStudents] = useState<MonitoringStudent[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
+  const [studentQuery, setStudentQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "cleared" | "missing">("all");
+
+  const openStudents = (cycle: ClearanceCycle) => {
+    setViewing(cycle);
+    setStudents([]);
+    setStudentsError(null);
+    setStudentQuery("");
+    setStatusFilter("all");
+    setStudentsLoading(true);
+    startTransition(async () => {
+      try {
+        const list = await onListStudents(cycle.id);
+        setStudents(list);
+      } catch (err) {
+        setStudentsError(
+          err instanceof Error ? err.message : "Failed to load students."
+        );
+      } finally {
+        setStudentsLoading(false);
+      }
+    });
+  };
+
   useEffect(() => {
     setClearances(initialClearances);
   }, [initialClearances]);
+
+  // Keep the selected period valid as imported rosters change after a refresh.
+  useEffect(() => {
+    const stillExists = rosterPeriods.some((p) => periodKey(p) === selectedPeriod);
+    if (!stillExists) {
+      setSelectedPeriod(rosterPeriods[0] ? periodKey(rosterPeriods[0]) : "");
+    }
+  }, [rosterPeriods, selectedPeriod]);
 
   const activeCount = clearances.filter((c) => c.status === "Active").length;
   const totalStudents = clearances.reduce((sum, c) => sum + c.students, 0);
@@ -145,6 +202,12 @@ export function RegistrarDashboardView({
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    if (!selected) {
+      setFormError(
+        "Select an imported roster (school year & semester) to create a clearance for."
+      );
+      return;
+    }
     startTransition(async () => {
       try {
         const created = await onCreateClearance({ schoolYear, semester });
@@ -298,6 +361,16 @@ export function RegistrarDashboardView({
                             type="button"
                             variant="ghost"
                             size="sm"
+                            title="View Students"
+                            disabled={isPending}
+                            onClick={() => openStudents(c)}
+                          >
+                            <Users className="w-4 h-4" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
                             title={isActive ? "Deactivate" : "Activate"}
                             disabled={isPending}
                             onClick={() => handleToggleStatus(c)}
@@ -423,32 +496,35 @@ export function RegistrarDashboardView({
                   <p className="text-sm text-error mb-4 text-center">{formError}</p>
                 )}
                 <p className="text-sm text-muted-foreground mb-4">
-                  Creating a clearance enrolls roster students with all offices
+                  Pick the school year &amp; semester roster the admin imported.
+                  The clearance enrolls exactly those students with all offices
                   (Library, Faculty, SSG, etc.). Only one cycle can be active at a
                   time.
                 </p>
-                <div>
-                  <label className="block text-sm mb-2">School Year *</label>
-                  <Input
-                    value={schoolYear}
-                    onChange={(e) => setSchoolYear(e.target.value)}
-                    placeholder="2024-2025"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Semester *</label>
-                  <Select
-                    value={semester}
-                    onChange={(e) => setSemester(e.target.value)}
-                  >
-                    {SEMESTERS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                {rosterPeriods.length === 0 ? (
+                  <p className="text-sm text-error">
+                    No student roster has been imported for {assignedCampus} yet.
+                    Ask the admin to import a roster for a school year and
+                    semester first.
+                  </p>
+                ) : (
+                  <div>
+                    <label className="block text-sm mb-2">
+                      Imported Roster (School Year &amp; Semester) *
+                    </label>
+                    <Select
+                      value={selectedPeriod}
+                      onChange={(e) => setSelectedPeriod(e.target.value)}
+                    >
+                      {rosterPeriods.map((p) => (
+                        <option key={periodKey(p)} value={periodKey(p)}>
+                          {p.schoolYear} — Semester {p.semester} ({p.students}{" "}
+                          {p.students === 1 ? "student" : "students"})
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-sm mb-2">Campus</label>
                   <Input value={assignedCampus} disabled />
@@ -462,12 +538,175 @@ export function RegistrarDashboardView({
                   >
                     Cancel
                   </Button>
-                  <Button type="submit" className="flex-1" disabled={isPending}>
+                  <Button
+                    type="submit"
+                    className="flex-1"
+                    disabled={isPending || rosterPeriods.length === 0}
+                  >
                     <Plus className="w-4 h-4" />
                     {isPending ? "Creating..." : "Create Clearance"}
                   </Button>
                 </div>
               </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {viewing && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-4xl max-h-[90vh] flex flex-col">
+            <CardHeader>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <CardTitle>
+                    Students — {viewing.schoolYear} · Semester {viewing.semester}
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {viewing.campus}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  className="text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </CardHeader>
+            <CardContent className="overflow-y-auto">
+              {studentsLoading ? (
+                <p className="text-center text-muted-foreground py-8">
+                  Loading students…
+                </p>
+              ) : studentsError ? (
+                <p className="text-center text-error py-8">{studentsError}</p>
+              ) : students.length === 0 ? (
+                <p className="text-center text-muted-foreground py-8">
+                  No students are enrolled in this clearance.
+                </p>
+              ) : (
+                (() => {
+                  const fullyCleared = students.filter(
+                    (s) => s.totalOffices > 0 && s.cleared === s.totalOffices
+                  ).length;
+                  const missing = students.length - fullyCleared;
+                  const q = studentQuery.trim().toLowerCase();
+                  const filtered = students.filter((s) => {
+                    const isCleared =
+                      s.totalOffices > 0 && s.cleared === s.totalOffices;
+                    if (statusFilter === "cleared" && !isCleared) return false;
+                    if (statusFilter === "missing" && isCleared) return false;
+                    if (!q) return true;
+                    return (
+                      s.studentId.toLowerCase().includes(q) ||
+                      s.name.toLowerCase().includes(q)
+                    );
+                  });
+
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2 mb-4">
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter("all")}
+                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
+                            statusFilter === "all"
+                              ? "bg-primary text-white border-primary"
+                              : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          All ({students.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter("cleared")}
+                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
+                            statusFilter === "cleared"
+                              ? "bg-success text-white border-success"
+                              : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          Cleared ({fullyCleared})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setStatusFilter("missing")}
+                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
+                            statusFilter === "missing"
+                              ? "bg-error text-white border-error"
+                              : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          Missing ({missing})
+                        </button>
+                        <div className="relative ml-auto w-full sm:w-64">
+                          <Input
+                            placeholder="Search ID or name…"
+                            value={studentQuery}
+                            onChange={(e) => setStudentQuery(e.target.value)}
+                          />
+                        </div>
+                      </div>
+
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Student ID</TableHead>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Course</TableHead>
+                            <TableHead>Year</TableHead>
+                            <TableHead className="text-center">Cleared</TableHead>
+                            <TableHead className="text-center">Pending</TableHead>
+                            <TableHead className="text-center">
+                              Not Cleared
+                            </TableHead>
+                            <TableHead>Status</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {filtered.map((s) => {
+                            const isCleared =
+                              s.totalOffices > 0 && s.cleared === s.totalOffices;
+                            return (
+                              <TableRow key={s.id}>
+                                <TableCell className="font-mono font-medium">
+                                  {s.studentId}
+                                </TableCell>
+                                <TableCell>{s.name}</TableCell>
+                                <TableCell>{s.course}</TableCell>
+                                <TableCell>{s.year}</TableCell>
+                                <TableCell className="text-center">
+                                  {s.cleared}/{s.totalOffices}
+                                </TableCell>
+                                <TableCell className="text-center">
+                                  {s.pending}
+                                </TableCell>
+                                <TableCell className="text-center">
+                                  {s.notCleared}
+                                </TableCell>
+                                <TableCell>
+                                  <Badge
+                                    variant={isCleared ? "cleared" : "pending"}
+                                  >
+                                    {isCleared ? "Cleared" : "Missing"}
+                                  </Badge>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                      {filtered.length === 0 && (
+                        <p className="text-center text-muted-foreground py-6">
+                          No students match this filter.
+                        </p>
+                      )}
+                    </>
+                  );
+                })()
+              )}
             </CardContent>
           </Card>
         </div>

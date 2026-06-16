@@ -11,9 +11,11 @@ import {
   CreateClearanceSchema,
   UpdateClearanceSchema,
 } from "@/lib/validators/clearance";
+import { listClearanceStudentsDirect } from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
   CreateClearanceInput,
+  MonitoringStudent,
   UpdateClearanceInput,
 } from "@/types/eclearance";
 
@@ -56,23 +58,62 @@ async function getCampusId(campusName: string): Promise<number> {
   return campus.id;
 }
 
-async function getStudentsForCampus(campusId: number) {
+/**
+ * Returns the students the admin imported for a specific school year + semester
+ * (the roster period), NOT every student on the campus. A clearance only enrolls
+ * the roster the registrar selected, so offices display exactly that period's
+ * students. Throws a clear error when no roster has been imported for the period.
+ */
+async function getRosterStudentsForPeriod(
+  campusName: string,
+  campusId: number,
+  schoolYear: string,
+  semester: string
+) {
   const supabase = createAdminClient();
   if (!supabase) {
     throw new Error("Supabase admin client is not configured.");
   }
 
-  const { data: students, error } = await supabase
-    .from("students")
-    .select("school_id")
-    .eq("campus_id", campusId)
-    .eq("status", "active");
+  // Find the imported roster period matching the selected school year + semester.
+  const { data: period, error: periodError } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id")
+    .eq("campus", campusName)
+    .eq("school_year", schoolYear)
+    .eq("semester", semester)
+    .maybeSingle();
 
-  if (error) {
-    throw new Error(`Failed to fetch students: ${error.message}`);
+  if (periodError) {
+    throw new Error(`Failed to look up roster period: ${periodError.message}`);
   }
 
-  return students ?? [];
+  if (!period) {
+    throw new Error(
+      `No student roster has been imported for ${schoolYear} — Semester ${semester}. ` +
+        `Ask the admin to import the roster for this school year and semester first.`
+    );
+  }
+
+  // Pull the per-period membership the admin import recorded.
+  const { data: members, error: membersError } = await supabase
+    .from("student_roster_members")
+    .select("school_id")
+    .eq("roster_period_id", period.roster_period_id)
+    .eq("campus_id", campusId);
+
+  if (membersError) {
+    throw new Error(`Failed to fetch roster students: ${membersError.message}`);
+  }
+
+  if (!members || members.length === 0) {
+    throw new Error(
+      `The imported roster for ${schoolYear} — Semester ${semester} has no students. ` +
+        `Ask the admin to re-import the roster for this period.`
+    );
+  }
+
+  return members.map((m) => ({ school_id: m.school_id }));
 }
 
 export async function createClearanceCycle(
@@ -104,6 +145,15 @@ export async function createClearanceCycle(
     if (existing) {
       throw new Error("A clearance for this school year and semester already exists.");
     }
+
+    // Resolve the imported roster for this period BEFORE any writes, so a missing
+    // roster fails fast without leaving a half-created clearance behind.
+    const students = await getRosterStudentsForPeriod(
+      campus,
+      campusId,
+      validated.schoolYear,
+      validated.semester
+    );
 
     // Deactivate other active clearances for this campus
     await supabase
@@ -161,9 +211,6 @@ export async function createClearanceCycle(
     if (officesError) {
       throw new Error(`Failed to create office slots: ${officesError.message}`);
     }
-
-    // Get students for this campus
-    const students = await getStudentsForCampus(campusId);
 
     // Create student clearance records
     const studentClearanceInserts = students.map((student) => ({
@@ -346,6 +393,18 @@ export async function setClearanceCycleStatus(
     };
   } catch (error) {
     logServerError("registrar.clearances.status", error);
+    throw error;
+  }
+}
+
+export async function listClearanceStudents(
+  clearanceId: number
+): Promise<MonitoringStudent[]> {
+  const campus = await requireRegistrarCampus();
+  try {
+    return await listClearanceStudentsDirect(clearanceId, campus);
+  } catch (error) {
+    logServerError("registrar.clearances.students", error);
     throw error;
   }
 }

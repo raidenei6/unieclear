@@ -21,6 +21,10 @@ interface SidebarProps {
   userName?: string;
   campus?: string;
   onSignOut: () => Promise<void>;
+  /** Whether the off-canvas drawer is open on mobile. */
+  mobileOpen?: boolean;
+  /** Called to dismiss the drawer (backdrop tap / nav / logout). */
+  onClose?: () => void;
 }
 
 export const MENU: Partial<
@@ -53,12 +57,28 @@ export const MENU: Partial<
   ],
 };
 
-export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
+export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const menuItems = MENU[role] ?? [];
 
   return (
-    <aside className="w-64 bg-[#4b1d8f] flex flex-col fixed h-full z-10">
+    <>
+      {/* Mobile backdrop */}
+      <div
+        className={cn(
+          "fixed inset-0 z-30 bg-black/50 lg:hidden transition-opacity",
+          mobileOpen ? "opacity-100" : "pointer-events-none opacity-0"
+        )}
+        onClick={onClose}
+        aria-hidden="true"
+      />
+    <aside
+      className={cn(
+        "w-64 bg-[#4b1d8f] flex flex-col fixed h-full z-40 transition-transform duration-300 ease-in-out",
+        "lg:translate-x-0 lg:z-10",
+        mobileOpen ? "translate-x-0" : "-translate-x-full"
+      )}
+    >
       {/* Logo Section */}
       <div className="p-6 flex items-center gap-3">
         <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center overflow-hidden">
@@ -83,6 +103,7 @@ export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
             <Link
               key={item.href}
               href={item.href}
+              onClick={onClose}
               className={cn(
                 "flex items-center gap-3 px-4 py-3 rounded-lg group transition-colors",
                 active
@@ -122,5 +143,6 @@ export function Sidebar({ role, userName, campus, onSignOut }: SidebarProps) {
         </div>
       </div>
     </aside>
+    </>
   );
 }

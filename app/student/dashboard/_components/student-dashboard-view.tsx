@@ -16,6 +16,25 @@ interface StudentDashboardViewProps {
   data: StudentClearanceData;
 }
 
+function renderStatusBadge(status: string) {
+  return (
+    <Badge
+      variant={
+        status === "Cleared"
+          ? "cleared"
+          : status === "Not Cleared"
+            ? "not-cleared"
+            : status === "Hold"
+              ? "on-hold"
+              : "not-cleared"
+      }
+      className="px-2 py-1 bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase shrink-0"
+    >
+      {status === "Hold" ? "On-Hold" : status === "Pending" ? "Not Cleared" : status}
+    </Badge>
+  );
+}
+
 export function StudentDashboardView({ data }: StudentDashboardViewProps) {
   const { studentInfo, clearanceData, offices } = data;
   const progress = Math.round(
@@ -23,13 +42,13 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
   );
 
   return (
-    <div className="p-8">
+    <div className="p-4 sm:p-6 lg:p-8">
       {/* Page-level subheading + actions (global header handles title/profile) */}
-      <div className="mb-8 flex items-center justify-between">
-        <p className="text-sm text-[#4a4452]">
+      <div className="mb-6 lg:mb-8 flex items-center justify-between gap-3">
+        <p className="text-sm text-[#4a4452] min-w-0 truncate">
           {studentInfo.studentId} - {studentInfo.course} {studentInfo.year}
         </p>
-        <Button className="bg-[#330070] text-white hover:bg-[#4b1d8f]" disabled={progress < 100}>
+        <Button className="bg-[#330070] text-white hover:bg-[#4b1d8f] shrink-0" disabled={progress < 100}>
           <Download className="w-4 h-4" />
         </Button>
       </div>
@@ -38,15 +57,15 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
           <CardHeader className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] border-b border-[#4b1d8f]/20">
             <CardTitle className="text-white">Clearance Progress</CardTitle>
           </CardHeader>
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between mb-6">
-              <div>
+          <CardContent className="p-4 sm:p-6">
+            <div className="flex items-center justify-between gap-3 mb-6">
+              <div className="min-w-0">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Academic Year</p>
-                <p className="text-lg font-bold text-[#330070]">{clearanceData.schoolYear} - {clearanceData.semester}</p>
+                <p className="text-base sm:text-lg font-bold text-[#330070] truncate">{clearanceData.schoolYear} - {clearanceData.semester}</p>
               </div>
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Completion</p>
-                <p className="text-3xl font-bold text-[#4b1d8f]">{progress}%</p>
+                <p className="text-2xl sm:text-3xl font-bold text-[#4b1d8f]">{progress}%</p>
               </div>
             </div>
             <div className="h-4 bg-gray-100 rounded-full overflow-hidden mb-6 shadow-inner">
@@ -55,21 +74,21 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <div className="grid grid-cols-3 gap-6">
-              <div className="flex flex-col items-center p-4 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
-                <CheckCircle className="w-6 h-6 text-[#4b1d8f] mb-2" />
-                <p className="text-2xl font-bold text-[#330070]">{clearanceData.cleared}</p>
-                <p className="text-xs text-[#4a4452] uppercase tracking-wide">Cleared</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-6">
+              <div className="flex flex-col items-center p-3 sm:p-4 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
+                <CheckCircle className="w-5 h-5 sm:w-6 sm:h-6 text-[#4b1d8f] mb-2" />
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.cleared}</p>
+                <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">Cleared</p>
               </div>
-              <div className="flex flex-col items-center p-4 bg-[#F4B942]/5 rounded-lg border border-[#F4B942]/10">
-                <Clock className="w-6 h-6 text-[#F4B942] mb-2" />
-                <p className="text-2xl font-bold text-[#330070]">{clearanceData.notCleared}</p>
-                <p className="text-xs text-[#4a4452] uppercase tracking-wide">Not Cleared</p>
+              <div className="flex flex-col items-center p-3 sm:p-4 bg-[#F4B942]/5 rounded-lg border border-[#F4B942]/10">
+                <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-[#F4B942] mb-2" />
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.notCleared}</p>
+                <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">Not Cleared</p>
               </div>
-              <div className="flex flex-col items-center p-4 bg-[#ba1a1a]/5 rounded-lg border border-[#ba1a1a]/10">
-                <XCircle className="w-6 h-6 text-[#ba1a1a] mb-2" />
-                <p className="text-2xl font-bold text-[#330070]">{clearanceData.pending}</p>
-                <p className="text-xs text-[#4a4452] uppercase tracking-wide">On-Hold</p>
+              <div className="flex flex-col items-center p-3 sm:p-4 bg-[#ba1a1a]/5 rounded-lg border border-[#ba1a1a]/10">
+                <XCircle className="w-5 h-5 sm:w-6 sm:h-6 text-[#ba1a1a] mb-2" />
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.pending}</p>
+                <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">On-Hold</p>
               </div>
             </div>
           </CardContent>
@@ -80,45 +99,55 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
             <CardTitle className="text-[#271900]">Office-by-Office Status</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
-            <Table className="w-full text-left border-collapse">
-              <TableHeader>
-                <TableRow className="bg-[#ffebce] text-[#4a4452] uppercase text-[11px] font-bold tracking-wider">
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Office</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Remarks</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Date Cleared</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="divide-y divide-[#ffdea7] text-sm">
-                {offices.map((office) => (
-                  <TableRow key={office.id} className="hover:bg-[#fff2e1] transition-colors">
-                    <TableCell className="px-6 py-4 font-medium text-[#271900]">{office.name}</TableCell>
-                    <TableCell className="px-6 py-4">
-                      <Badge
-                        variant={
-                          office.status === "Cleared"
-                            ? "cleared"
-                            : office.status === "Not Cleared"
-                              ? "not-cleared"
-                              : office.status === "Hold"
-                                ? "on-hold"
-                                : "not-cleared"
-                        }
-                        className="px-2 py-1 bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase"
-                      >
-                        {office.status === "Hold" ? "On-Hold" : office.status === "Pending" ? "Not Cleared" : office.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="px-6 py-4 text-[#4a4452]">
-                      {office.remarks || "-"}
-                    </TableCell>
-                    <TableCell className="px-6 py-4 text-[#4a4452]">
-                      {office.clearedDate || "-"}
-                    </TableCell>
+            {/* Desktop / tablet: table */}
+            <div className="hidden md:block">
+              <Table className="w-full text-left border-collapse">
+                <TableHeader>
+                  <TableRow className="bg-[#ffebce] text-[#4a4452] uppercase text-[11px] font-bold tracking-wider">
+                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Office</TableHead>
+                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
+                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Remarks</TableHead>
+                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Date Cleared</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody className="divide-y divide-[#ffdea7] text-sm">
+                  {offices.map((office) => (
+                    <TableRow key={office.id} className="hover:bg-[#fff2e1] transition-colors">
+                      <TableCell className="px-6 py-4 font-medium text-[#271900]">{office.name}</TableCell>
+                      <TableCell className="px-6 py-4">{renderStatusBadge(office.status)}</TableCell>
+                      <TableCell className="px-6 py-4 text-[#4a4452]">
+                        {office.remarks || "-"}
+                      </TableCell>
+                      <TableCell className="px-6 py-4 text-[#4a4452]">
+                        {office.clearedDate || "-"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Mobile: stacked cards */}
+            <ul className="md:hidden divide-y divide-[#ffdea7]">
+              {offices.map((office) => (
+                <li key={office.id} className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="font-semibold text-[#271900] text-sm">{office.name}</p>
+                    {renderStatusBadge(office.status)}
+                  </div>
+                  <dl className="mt-2 space-y-1 text-xs">
+                    <div className="flex gap-2">
+                      <dt className="text-[#4a4452] uppercase tracking-wide font-semibold shrink-0">Remarks:</dt>
+                      <dd className="text-[#271900]">{office.remarks || "-"}</dd>
+                    </div>
+                    <div className="flex gap-2">
+                      <dt className="text-[#4a4452] uppercase tracking-wide font-semibold shrink-0">Date Cleared:</dt>
+                      <dd className="text-[#271900]">{office.clearedDate || "-"}</dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
     </div>

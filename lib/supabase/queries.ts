@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, ROLE_LABELS, getOfficeLabel, type Role } from "@/lib/constants";
-import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin } from "@/types/eclearance";
+import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin, MonitoringStudent } from "@/types/eclearance";
 
 export async function getAdminDashboardStatsDirect(
   campusName: string
@@ -263,6 +263,149 @@ export async function listClearancesByCampusDirect(campusName: string) {
       cleared: stats.cleared,
     };
   });
+}
+
+/**
+ * Lists every student enrolled in a single clearance with their per-office
+ * tally (cleared / pending / not cleared), so the registrar can see exactly who
+ * is cleared and who is still missing for that clearance.
+ */
+export async function listClearanceStudentsDirect(
+  clearanceId: number,
+  campusName: string
+): Promise<MonitoringStudent[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Confirm the clearance belongs to this campus before exposing its students.
+  const { data: clearance, error: clearanceError } = await supabase
+    .from("clearances")
+    .select("clearance_id")
+    .eq("clearance_id", clearanceId)
+    .eq("campus_id", campusId)
+    .maybeSingle();
+
+  if (clearanceError) {
+    throw new Error(`Failed to verify clearance: ${clearanceError.message}`);
+  }
+  if (!clearance) {
+    throw new Error("Clearance not found for this campus.");
+  }
+
+  const { data: rows, error: rowsError } = await supabase
+    .from("student_clearances")
+    .select("student_clearance_id, school_id, student_clearance_statuses (status)")
+    .eq("clearance_id", clearanceId);
+
+  if (rowsError) {
+    throw new Error(`Failed to fetch clearance students: ${rowsError.message}`);
+  }
+
+  const schoolIds = (rows ?? []).map((r: any) => r.school_id);
+  const detailsById = new Map<
+    number,
+    { first_name: string; last_name: string; course: string; year_level: string }
+  >();
+
+  if (schoolIds.length > 0) {
+    const { data: students, error: studentsError } = await supabase
+      .from("students")
+      .select("school_id, first_name, last_name, course, year_level")
+      .in("school_id", schoolIds);
+
+    if (studentsError) {
+      throw new Error(`Failed to fetch student details: ${studentsError.message}`);
+    }
+
+    for (const s of students ?? []) {
+      detailsById.set(s.school_id, {
+        first_name: s.first_name,
+        last_name: s.last_name,
+        course: s.course,
+        year_level: s.year_level,
+      });
+    }
+  }
+
+  return (rows ?? []).map((r: any) => {
+    const statuses: Array<{ status: string }> = r.student_clearance_statuses ?? [];
+    const cleared = statuses.filter((s) => s.status === "cleared").length;
+    const notCleared = statuses.filter((s) => s.status === "not_cleared").length;
+    const totalOffices = statuses.length;
+    const pending = totalOffices - cleared - notCleared;
+    const d = detailsById.get(r.school_id);
+    const name = d
+      ? `${d.first_name} ${d.last_name}`.trim()
+      : `Student ${r.school_id}`;
+
+    return {
+      id: Number(r.student_clearance_id),
+      studentId: String(r.school_id),
+      name,
+      course: d?.course ?? "—",
+      year: d?.year_level ?? "—",
+      campus: campusName,
+      totalOffices,
+      cleared,
+      pending,
+      notCleared,
+    };
+  });
+}
+
+/**
+ * Lists the school year + semester roster periods the admin has imported for a
+ * campus, with how many students each contains. The registrar picks one of these
+ * when creating a clearance so offices display that exact imported roster.
+ */
+export async function listRosterPeriodsByCampusDirect(
+  campusName: string
+): Promise<Array<{ schoolYear: string; semester: string; students: number }>> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: periods, error } = await supabase
+    .from("student_roster_periods")
+    .select("roster_period_id, school_year, semester")
+    .eq("campus", campusName)
+    .order("school_year", { ascending: false })
+    .order("semester", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch roster periods: ${error.message}`);
+  }
+
+  const periodIds = (periods ?? []).map((p: any) => p.roster_period_id);
+  const counts = new Map<number, number>();
+  if (periodIds.length > 0) {
+    const { data: members, error: membersError } = await supabase
+      .from("student_roster_members")
+      .select("roster_period_id")
+      .in("roster_period_id", periodIds);
+
+    if (membersError) {
+      throw new Error(`Failed to count roster members: ${membersError.message}`);
+    }
+
+    for (const m of members ?? []) {
+      counts.set(m.roster_period_id, (counts.get(m.roster_period_id) ?? 0) + 1);
+    }
+  }
+
+  return (periods ?? []).map((p: any) => ({
+    schoolYear: p.school_year,
+    semester: p.semester,
+    students: counts.get(p.roster_period_id) ?? 0,
+  }));
 }
 
 export async function listRosterStudentsDirect(
