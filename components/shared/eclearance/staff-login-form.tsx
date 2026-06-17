@@ -6,14 +6,17 @@ import { signIn } from "@/lib/actions/auth-actions";
 import { Card } from "@/components/shared/eclearance/Card";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
-import Link from "next/link";
 
+// Unified staff login: office, registrar, and admin sign in here. Super admins
+// are intentionally excluded — they must use /super-admin. No expectedRole is
+// passed, so signIn accepts whichever (non super-admin) role resolves.
+// Rendered at the base URL "/".
 async function loginAction(_prev: unknown, formData: FormData) {
-  formData.append("expectedRole", "admin");
+  formData.append("blockSuperAdmin", "true");
   return signIn(formData);
 }
 
-export function AdminLoginForm() {
+export function StaffLoginForm() {
   const [state, formAction, isPending] = useActionState(loginAction, null);
 
   const formError =
@@ -31,7 +34,9 @@ export function AdminLoginForm() {
           <h1 className="font-heading text-2xl font-semibold mb-2">
             BISU E-Clearance System
           </h1>
-          <p className="text-muted-foreground">Bohol Island State University - Admin</p>
+          <p className="text-muted-foreground">
+            Bohol Island State University
+          </p>
         </div>
 
         <Card>
@@ -41,13 +46,16 @@ export function AdminLoginForm() {
             )}
 
             <div>
-              <label className="block text-sm mb-2">Admin ID</label>
+              <label className="block text-sm mb-2">User ID</label>
               <Input
                 name="userId"
-                placeholder="Enter your Admin ID"
-                autoComplete="username"
+                placeholder="ISMIS ID or Admin ID"
+                autoComplete="off"
                 required
               />
+              <p className="text-xs text-muted-foreground mt-1">
+                Office/Registrar: ISMIS ID · Admin: Admin ID
+              </p>
             </div>
 
             <div>

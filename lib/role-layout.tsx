@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { RoleShell } from "@/components/shared/eclearance/role-shell";
 import { getSession } from "@/lib/auth";
 import { signOut } from "@/lib/actions/auth-actions";
-import type { Role } from "@/lib/constants";
+import { ROLES, type Role } from "@/lib/constants";
 
 export function createRoleLayout(role: Role) {
   return async function RoleLayout({
@@ -11,7 +11,8 @@ export function createRoleLayout(role: Role) {
     children: React.ReactNode;
   }) {
     const session = await getSession();
-    if (!session) redirect("/login");
+    // Students sign in via their own page; everyone else uses the faculty base URL.
+    if (!session) redirect(role === ROLES.STUDENT ? "/student/login" : "/");
     if (session.role !== role) redirect("/unauthorized");
 
     return (

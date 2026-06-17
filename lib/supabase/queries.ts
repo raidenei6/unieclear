@@ -1207,6 +1207,7 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
         notCleared: 0,
       },
       offices: [],
+      requirements: [],
     };
   }
 
@@ -1287,6 +1288,31 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
   const pending = offices.filter((o) => o.status === "Hold").length;
   const notCleared = offices.filter((o) => o.status === "Not Cleared").length;
 
+  // Requirements broadcast by the offices in this student's clearance.
+  const officeKeyList = Array.from(activeOfficeKeys);
+  let requirements: any[] = [];
+  if (officeKeyList.length) {
+    const { data: requirementRows, error: requirementsError } = await supabase
+      .from("office_requirements")
+      .select("requirement_id, title, description, office_key, office_name, created_at")
+      .eq("campus_id", campusId)
+      .in("office_key", officeKeyList)
+      .order("created_at", { ascending: false });
+
+    if (requirementsError) {
+      throw new Error(`Failed to fetch requirements: ${requirementsError.message}`);
+    }
+
+    requirements = (requirementRows ?? []).map((r: any) => ({
+      id: Number(r.requirement_id),
+      title: r.title,
+      description: r.description ?? "",
+      officeKey: r.office_key,
+      officeName: r.office_name,
+      createdAt: r.created_at ?? null,
+    }));
+  }
+
   return {
     studentInfo: {
       studentId: String(student.school_id),
@@ -1303,5 +1329,43 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
       notCleared,
     },
     offices,
+    requirements,
   };
+}
+
+/** Requirements created by a single office (its own dashboard list). */
+export async function listOfficeRequirementsDirect(
+  campusName: string,
+  officeKey: string
+) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+  if (!officeKey) return [];
+
+  const { data, error } = await supabase
+    .from("office_requirements")
+    .select("requirement_id, title, description, office_key, office_name, created_at")
+    .eq("campus_id", campusId)
+    .eq("office_key", officeKey)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Failed to fetch requirements: ${error.message}`);
+  }
+
+  return (data ?? []).map((r: any) => ({
+    id: Number(r.requirement_id),
+    title: r.title,
+    description: r.description ?? "",
+    officeKey: r.office_key,
+    officeName: r.office_name,
+    createdAt: r.created_at ?? null,
+  }));
 }

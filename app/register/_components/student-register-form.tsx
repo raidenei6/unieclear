@@ -144,7 +144,7 @@ export function StudentRegisterForm() {
         </Card>
 
         <div className="text-center pt-4">
-          <Link href="/login" className="text-sm text-primary hover:underline">
+          <Link href="/student/login" className="text-sm text-primary hover:underline">
             Already have an account? Sign in
           </Link>
         </div>

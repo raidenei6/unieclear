@@ -10,11 +10,9 @@ export default async function AdminLayout({
 }) {
   const session = await getSession();
   
-  // Check if this is the login page by examining the children
-  // The login page renders AdminLoginForm, other pages render dashboard content
-  // We'll use a simpler approach: don't apply auth check to the root page
-  // Instead, we'll move the auth check to individual pages
-  
+  // The /admin index renders the unified StaffLoginForm (public); authenticated
+  // admin pages get the role shell. Don't guard the login page itself.
+
   if (session && session.role === ROLES.ADMIN) {
     const RoleLayout = createRoleLayout(ROLES.ADMIN);
     return <RoleLayout>{children}</RoleLayout>;

@@ -38,6 +38,7 @@ export const mockStudentClearance: StudentClearanceData = {
     { id: 7, name: "Student Affairs", status: "Cleared", remarks: "", clearedDate: "2024-05-18" },
     { id: 8, name: "Cashier", status: "Pending", remarks: "", clearedDate: null },
   ],
+  requirements: [],
 };
 
 export const mockAdminStats: AdminDashboardStats = [

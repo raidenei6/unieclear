@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import {
   CAMPUSES,
   getOfficeLabel,
@@ -42,9 +43,19 @@ export function AdminOfficesPanel({
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [staff, setStaff] = useState(initialStaff);
+  const [page, setPage] = useState(1);
+
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(staff.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedStaff = staff.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
 
   useEffect(() => {
     setStaff(initialStaff);
+    setPage(1);
   }, [initialStaff]);
 
   const pushParams = (updates: Record<string, string | undefined>) => {
@@ -133,7 +144,7 @@ export function AdminOfficesPanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {staff.map((member) => (
+                {paginatedStaff.map((member) => (
                   <TableRow key={getAccountLoginId(member)}>
                     <TableCell className="font-medium">{member.name}</TableCell>
                     <TableCell className="font-mono">
@@ -157,6 +168,13 @@ export function AdminOfficesPanel({
               </TableBody>
             </Table>
           )}
+
+          <Pagination
+            page={currentPage}
+            pageSize={PAGE_SIZE}
+            totalItems={staff.length}
+            onPageChange={setPage}
+          />
         </div>
       </CardContent>
     </Card>

@@ -32,13 +32,17 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import { SEMESTERS } from "@/lib/constants";
 import type {
   ClearanceCycle,
   CreateClearanceInput,
   MonitoringStudent,
+  RosterStudentPreview,
   UpdateClearanceInput,
 } from "@/types/eclearance";
+
+const PREVIEW_PAGE_SIZE = 10;
 
 interface RosterPeriod {
   schoolYear: string;
@@ -59,6 +63,10 @@ interface RegistrarDashboardViewProps {
   ) => Promise<ClearanceCycle>;
   onDeleteClearance: (clearanceId: number) => Promise<void>;
   onListStudents: (clearanceId: number) => Promise<MonitoringStudent[]>;
+  onPreviewRoster: (
+    schoolYear: string,
+    semester: string
+  ) => Promise<RosterStudentPreview[]>;
 }
 
 function upsertClearance(
@@ -81,10 +89,6 @@ function upsertClearance(
   return next.sort((a, b) => b.id - a.id);
 }
 
-function periodKey(p: { schoolYear: string; semester: string }): string {
-  return `${p.schoolYear}__${p.semester}`;
-}
-
 export function RegistrarDashboardView({
   initialClearances,
   rosterPeriods,
@@ -94,17 +98,21 @@ export function RegistrarDashboardView({
   onSetClearanceStatus,
   onDeleteClearance,
   onListStudents,
+  onPreviewRoster,
 }: RegistrarDashboardViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [clearances, setClearances] = useState(initialClearances);
-  const [selectedPeriod, setSelectedPeriod] = useState<string>(
-    rosterPeriods[0] ? periodKey(rosterPeriods[0]) : ""
-  );
-  const selected = rosterPeriods.find((p) => periodKey(p) === selectedPeriod);
-  const schoolYear = selected?.schoolYear ?? "";
-  const semester = selected?.semester ?? SEMESTERS[0];
+  const [schoolYear, setSchoolYear] = useState("");
+  const [semester, setSemester] = useState<string>(SEMESTERS[0]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Read-only preview of the roster students a clearance would enroll for the
+  // entered school year + semester. Loaded on demand before creating.
+  const [preview, setPreview] = useState<RosterStudentPreview[] | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewPage, setPreviewPage] = useState(1);
   const [rowError, setRowError] = useState<string | null>(null);
   const [editing, setEditing] = useState<ClearanceCycle | null>(null);
   const [editSchoolYear, setEditSchoolYear] = useState("");
@@ -144,13 +152,13 @@ export function RegistrarDashboardView({
     setClearances(initialClearances);
   }, [initialClearances]);
 
-  // Keep the selected period valid as imported rosters change after a refresh.
+  // Clear any loaded preview whenever the entered period changes, so a stale
+  // student list can't be created against a different school year/semester.
   useEffect(() => {
-    const stillExists = rosterPeriods.some((p) => periodKey(p) === selectedPeriod);
-    if (!stillExists) {
-      setSelectedPeriod(rosterPeriods[0] ? periodKey(rosterPeriods[0]) : "");
-    }
-  }, [rosterPeriods, selectedPeriod]);
+    setPreview(null);
+    setPreviewError(null);
+    setPreviewPage(1);
+  }, [schoolYear, semester]);
 
   const activeCount = clearances.filter((c) => c.status === "Active").length;
   const totalStudents = clearances.reduce((sum, c) => sum + c.students, 0);
@@ -199,18 +207,57 @@ export function RegistrarDashboardView({
     });
   };
 
+  const openCreate = () => {
+    setSchoolYear("");
+    setSemester(SEMESTERS[0]);
+    setPreview(null);
+    setPreviewError(null);
+    setFormError(null);
+    setShowCreateModal(true);
+  };
+
+  const handleLoadPreview = () => {
+    setFormError(null);
+    setPreviewError(null);
+    if (!schoolYear.trim()) {
+      setPreviewError("Enter a school year first.");
+      return;
+    }
+    setPreviewLoading(true);
+    startTransition(async () => {
+      try {
+        const list = await onPreviewRoster(schoolYear.trim(), semester);
+        setPreview(list);
+        setPreviewPage(1);
+      } catch (err) {
+        setPreviewError(
+          err instanceof Error ? err.message : "Failed to load roster students."
+        );
+      } finally {
+        setPreviewLoading(false);
+      }
+    });
+  };
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!selected) {
+    if (!schoolYear.trim()) {
+      setFormError("Enter a school year to create a clearance for.");
+      return;
+    }
+    if (!preview || preview.length === 0) {
       setFormError(
-        "Select an imported roster (school year & semester) to create a clearance for."
+        "Load the roster students for this school year & semester first. A clearance needs at least one student."
       );
       return;
     }
     startTransition(async () => {
       try {
-        const created = await onCreateClearance({ schoolYear, semester });
+        const created = await onCreateClearance({
+          schoolYear: schoolYear.trim(),
+          semester,
+        });
         setClearances((prev) => upsertClearance(prev, created));
         setFormError(null);
         setShowCreateModal(false);
@@ -296,7 +343,7 @@ export function RegistrarDashboardView({
       <Card className="mb-6">
         <CardHeader className="flex items-center justify-between">
           <CardTitle>Clearance Management</CardTitle>
-          <Button onClick={() => setShowCreateModal(true)} disabled={isPending}>
+          <Button onClick={openCreate} disabled={isPending}>
             <Plus className="w-4 h-4" />
             Create Clearance
           </Button>
@@ -477,7 +524,7 @@ export function RegistrarDashboardView({
 
       {showCreateModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <Card className="w-full max-w-md">
+          <Card className="w-full max-w-2xl max-h-[90vh] flex flex-col">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>Create New Clearance</CardTitle>
@@ -490,45 +537,129 @@ export function RegistrarDashboardView({
                 </button>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="overflow-y-auto">
               <form onSubmit={handleCreate} className="space-y-4">
                 {formError && (
-                  <p className="text-sm text-error mb-4 text-center">{formError}</p>
+                  <p className="text-sm text-error text-center">{formError}</p>
                 )}
-                <p className="text-sm text-muted-foreground mb-4">
-                  Pick the school year &amp; semester roster the admin imported.
-                  The clearance enrolls exactly those students with all offices
-                  (Library, Faculty, SSG, etc.). Only one cycle can be active at a
-                  time.
+                <p className="text-sm text-muted-foreground">
+                  Enter the school year &amp; semester, then load the imported
+                  roster students. The clearance enrolls exactly those students
+                  with all offices (Library, Faculty, SSG, etc.). Only one cycle
+                  can be active at a time.
                 </p>
-                {rosterPeriods.length === 0 ? (
-                  <p className="text-sm text-error">
-                    No student roster has been imported for {assignedCampus} yet.
-                    Ask the admin to import a roster for a school year and
-                    semester first.
-                  </p>
-                ) : (
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm mb-2">
-                      Imported Roster (School Year &amp; Semester) *
-                    </label>
+                    <label className="block text-sm mb-2">School Year *</label>
+                    <Input
+                      list="roster-school-years"
+                      value={schoolYear}
+                      onChange={(e) => setSchoolYear(e.target.value)}
+                      placeholder="2025-2026"
+                      required
+                    />
+                    <datalist id="roster-school-years">
+                      {Array.from(
+                        new Set(rosterPeriods.map((p) => p.schoolYear))
+                      ).map((sy) => (
+                        <option key={sy} value={sy} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">Semester *</label>
                     <Select
-                      value={selectedPeriod}
-                      onChange={(e) => setSelectedPeriod(e.target.value)}
+                      value={semester}
+                      onChange={(e) => setSemester(e.target.value)}
                     >
-                      {rosterPeriods.map((p) => (
-                        <option key={periodKey(p)} value={periodKey(p)}>
-                          {p.schoolYear} — Semester {p.semester} ({p.students}{" "}
-                          {p.students === 1 ? "student" : "students"})
+                      {SEMESTERS.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
                         </option>
                       ))}
                     </Select>
                   </div>
-                )}
+                </div>
+
                 <div>
                   <label className="block text-sm mb-2">Campus</label>
                   <Input value={assignedCampus} disabled />
                 </div>
+
+                <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+                  <p className="text-sm font-medium">Roster Students</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleLoadPreview}
+                    disabled={previewLoading || !schoolYear.trim()}
+                  >
+                    <Users className="w-4 h-4" />
+                    {previewLoading ? "Loading..." : "Load Students"}
+                  </Button>
+                </div>
+
+                {previewError && (
+                  <p className="text-sm text-error">{previewError}</p>
+                )}
+
+                {preview !== null && !previewError && (
+                  preview.length === 0 ? (
+                    <p className="text-sm text-error">
+                      No roster students were imported for {schoolYear.trim()} —
+                      Semester {semester} on {assignedCampus}. Ask the admin to
+                      import this roster first.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-sm text-muted-foreground">
+                        {preview.length}{" "}
+                        {preview.length === 1 ? "student" : "students"} will be
+                        enrolled in this clearance.
+                      </p>
+                      <div className="rounded-lg border border-border">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>School ID</TableHead>
+                              <TableHead>Name</TableHead>
+                              <TableHead>Course</TableHead>
+                              <TableHead>Year</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {preview
+                              .slice(
+                                (previewPage - 1) * PREVIEW_PAGE_SIZE,
+                                previewPage * PREVIEW_PAGE_SIZE
+                              )
+                              .map((s) => (
+                                <TableRow key={s.schoolId}>
+                                  <TableCell className="font-mono">
+                                    {s.schoolId}
+                                  </TableCell>
+                                  <TableCell className="font-medium">
+                                    {s.name}
+                                  </TableCell>
+                                  <TableCell>{s.course}</TableCell>
+                                  <TableCell>{s.year}</TableCell>
+                                </TableRow>
+                              ))}
+                          </TableBody>
+                        </Table>
+                      </div>
+                      <Pagination
+                        page={previewPage}
+                        pageSize={PREVIEW_PAGE_SIZE}
+                        totalItems={preview.length}
+                        onPageChange={setPreviewPage}
+                      />
+                    </div>
+                  )
+                )}
+
                 <div className="flex gap-3 pt-2">
                   <Button
                     type="button"
@@ -541,7 +672,9 @@ export function RegistrarDashboardView({
                   <Button
                     type="submit"
                     className="flex-1"
-                    disabled={isPending || rosterPeriods.length === 0}
+                    disabled={
+                      isPending || !preview || preview.length === 0
+                    }
                   >
                     <Plus className="w-4 h-4" />
                     {isPending ? "Creating..." : "Create Clearance"}

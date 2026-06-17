@@ -21,6 +21,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import {
   CAMPUSES,
   COURSES,
@@ -79,9 +80,19 @@ export function AdminUsersPanel({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedUsers = users.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
 
   useEffect(() => {
     setUsers(initialUsers);
+    setPage(1);
   }, [initialUsers]);
 
   const pushParams = (updates: Record<string, string | undefined>) => {
@@ -251,7 +262,7 @@ export function AdminUsersPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {users.map((user) => (
+                  {paginatedUsers.map((user) => (
                     <TableRow key={getAccountLoginId(user)}>
                       <TableCell className="font-medium">{user.name}</TableCell>
                       <TableCell className="font-mono">
@@ -289,6 +300,13 @@ export function AdminUsersPanel({
                 </TableBody>
               </Table>
             )}
+
+            <Pagination
+              page={currentPage}
+              pageSize={PAGE_SIZE}
+              totalItems={users.length}
+              onPageChange={setPage}
+            />
           </div>
         </CardContent>
       </Card>

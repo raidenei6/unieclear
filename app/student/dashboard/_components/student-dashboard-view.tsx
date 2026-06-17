@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   Card,
   CardContent,
@@ -9,8 +10,9 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/shared/eclearance/Table";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import type { StudentClearanceData } from "@/types/eclearance";
-import { CheckCircle, Clock, Download, XCircle } from "lucide-react";
+import { CheckCircle, ClipboardList, Clock, Download, XCircle } from "lucide-react";
 
 interface StudentDashboardViewProps {
   data: StudentClearanceData;
@@ -36,9 +38,18 @@ function renderStatusBadge(status: string) {
 }
 
 export function StudentDashboardView({ data }: StudentDashboardViewProps) {
-  const { studentInfo, clearanceData, offices } = data;
+  const { studentInfo, clearanceData, offices, requirements } = data;
   const progress = Math.round(
     (clearanceData.cleared / clearanceData.totalOffices) * 100
+  );
+
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(offices.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedOffices = offices.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
   );
 
   return (
@@ -111,7 +122,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                   </TableRow>
                 </TableHeader>
                 <TableBody className="divide-y divide-[#ffdea7] text-sm">
-                  {offices.map((office) => (
+                  {paginatedOffices.map((office) => (
                     <TableRow key={office.id} className="hover:bg-[#fff2e1] transition-colors">
                       <TableCell className="px-6 py-4 font-medium text-[#271900]">{office.name}</TableCell>
                       <TableCell className="px-6 py-4">{renderStatusBadge(office.status)}</TableCell>
@@ -129,7 +140,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
 
             {/* Mobile: stacked cards */}
             <ul className="md:hidden divide-y divide-[#ffdea7]">
-              {offices.map((office) => (
+              {paginatedOffices.map((office) => (
                 <li key={office.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-semibold text-[#271900] text-sm">{office.name}</p>
@@ -148,8 +159,50 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                 </li>
               ))}
             </ul>
+
+            <div className="px-4 sm:px-6 pb-4">
+              <Pagination
+                page={currentPage}
+                pageSize={PAGE_SIZE}
+                totalItems={offices.length}
+                onPageChange={setPage}
+              />
+            </div>
           </CardContent>
         </Card>
+
+        {requirements.length > 0 && (
+          <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mt-6">
+            <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
+              <CardTitle className="text-[#271900] flex items-center gap-2">
+                <ClipboardList className="w-5 h-5 text-[#4b1d8f]" />
+                Office Requirements
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ul className="divide-y divide-[#ffdea7]">
+                {requirements.map((req) => (
+                  <li key={req.id} className="p-4 sm:p-6">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="font-bold text-[#271900]">{req.title}</p>
+                      <Badge
+                        variant="cleared"
+                        className="px-2 py-1 bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase shrink-0"
+                      >
+                        {req.officeName}
+                      </Badge>
+                    </div>
+                    {req.description && (
+                      <p className="text-sm text-[#4a4452] mt-2 whitespace-pre-wrap">
+                        {req.description}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
     </div>
   );
 }

@@ -15,7 +15,7 @@ export default async function AdminDashboardPage({
 }) {
   const session = await getSession();
   if (!session) {
-    redirect("/admin");
+    redirect("/");
   }
   const assignedCampus = session.campus;
   const params = await searchParams;

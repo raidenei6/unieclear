@@ -21,6 +21,7 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import { COURSES, YEAR_LEVELS } from "@/lib/constants";
 import type { StudentRosterEntry } from "@/types/eclearance";
 
@@ -43,6 +44,7 @@ export function AdminStudentsRosterPanel({
   const [sentIds, setSentIds] = useState<Set<string>>(new Set());
   const [sendErrors, setSendErrors] = useState<Record<string, string>>({});
   const [isSendingAll, setIsSendingAll] = useState(false);
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     setStudents(initialStudents);
@@ -200,6 +202,19 @@ export function AdminStudentsRosterPanel({
     return true;
   });
 
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedStudents = filteredStudents.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+
+  // Reset to first page whenever the filters change.
+  useEffect(() => {
+    setPage(1);
+  }, [params]);
+
   return (
     <Card>
       <CardHeader>
@@ -318,7 +333,7 @@ export function AdminStudentsRosterPanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredStudents.map((student) => (
+                {paginatedStudents.map((student) => (
                   <TableRow
                     key={`${student.schoolId}-${student.schoolYear ?? "none"}-${student.semester ?? "none"}`}
                   >
@@ -371,6 +386,13 @@ export function AdminStudentsRosterPanel({
               </TableBody>
             </Table>
           )}
+
+          <Pagination
+            page={currentPage}
+            pageSize={PAGE_SIZE}
+            totalItems={filteredStudents.length}
+            onPageChange={setPage}
+          />
         </div>
 
         {/* Confirmation Modal */}

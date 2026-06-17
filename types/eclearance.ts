@@ -18,6 +18,15 @@ export type OfficeClearanceStatus = {
   clearedDate: string | null;
 };
 
+export type OfficeRequirement = {
+  id: number;
+  title: string;
+  description: string;
+  officeKey: string;
+  officeName: string;
+  createdAt: string | null;
+};
+
 export type StudentClearanceData = {
   studentInfo: {
     studentId: string;
@@ -34,6 +43,7 @@ export type StudentClearanceData = {
     notCleared: number;
   };
   offices: OfficeClearanceStatus[];
+  requirements: OfficeRequirement[];
 };
 
 export type AdminUser = {
@@ -80,6 +90,14 @@ export type EvaluationStudent = {
 export type CreateClearanceInput = {
   schoolYear: string;
   semester: string;
+};
+
+/** Lightweight roster student row shown in the registrar's create-clearance preview. */
+export type RosterStudentPreview = {
+  schoolId: string;
+  name: string;
+  course: string;
+  year: string;
 };
 
 export type UpdateClearanceInput = {

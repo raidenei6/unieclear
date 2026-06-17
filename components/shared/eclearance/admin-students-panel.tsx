@@ -20,6 +20,7 @@ import {
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import { CAMPUSES, COURSES, USER_STATUSES, YEAR_LEVELS } from "@/lib/constants";
 import { getAccountLoginId } from "@/lib/user-account";
 import type { AdminUser } from "@/types/eclearance";
@@ -37,9 +38,19 @@ export function AdminStudentsPanel({
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [students, setStudents] = useState(initialStudents);
+  const [page, setPage] = useState(1);
+
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(students.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedStudents = students.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
 
   useEffect(() => {
     setStudents(initialStudents);
+    setPage(1);
   }, [initialStudents]);
 
   const pushParams = (updates: Record<string, string | undefined>) => {
@@ -142,7 +153,7 @@ export function AdminStudentsPanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {students.map((student) => (
+                {paginatedStudents.map((student) => (
                   <TableRow key={getAccountLoginId(student)}>
                     <TableCell className="font-mono font-medium">
                       {student.studentId ?? "—"}
@@ -166,6 +177,13 @@ export function AdminStudentsPanel({
               </TableBody>
             </Table>
           )}
+
+          <Pagination
+            page={currentPage}
+            pageSize={PAGE_SIZE}
+            totalItems={students.length}
+            onPageChange={setPage}
+          />
         </div>
       </CardContent>
     </Card>

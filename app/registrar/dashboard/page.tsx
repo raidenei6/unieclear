@@ -3,6 +3,7 @@ import {
   createClearanceCycle,
   deleteClearanceCycle,
   listClearanceStudents,
+  previewRosterStudents,
   setClearanceCycleStatus,
   updateClearanceCycle,
 } from "@/lib/actions/registrar-clearance-actions";
@@ -33,6 +34,7 @@ export default async function RegistrarDashboardPage() {
       onSetClearanceStatus={setClearanceCycleStatus}
       onDeleteClearance={deleteClearanceCycle}
       onListStudents={listClearanceStudents}
+      onPreviewRoster={previewRosterStudents}
     />
   );
 }

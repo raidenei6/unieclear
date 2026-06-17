@@ -11,11 +11,15 @@ import {
   CreateClearanceSchema,
   UpdateClearanceSchema,
 } from "@/lib/validators/clearance";
-import { listClearanceStudentsDirect } from "@/lib/supabase/queries";
+import {
+  listClearanceStudentsDirect,
+  listRosterStudentsDirect,
+} from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
   CreateClearanceInput,
   MonitoringStudent,
+  RosterStudentPreview,
   UpdateClearanceInput,
 } from "@/types/eclearance";
 
@@ -114,6 +118,37 @@ async function getRosterStudentsForPeriod(
   }
 
   return members.map((m) => ({ school_id: m.school_id }));
+}
+
+/**
+ * Returns the roster students the admin imported for a given school year +
+ * semester so the registrar can preview exactly who a clearance will enroll
+ * before creating it. Returns an empty list when no roster matches the period.
+ */
+export async function previewRosterStudents(
+  schoolYear: string,
+  semester: string
+): Promise<RosterStudentPreview[]> {
+  const campus = await requireRegistrarCampus();
+  const sy = schoolYear.trim();
+  const sem = semester.trim();
+  if (!sy || !sem) return [];
+
+  try {
+    const { students } = await listRosterStudentsDirect(campus, {
+      schoolYear: sy,
+      semester: sem,
+    });
+    return students.map((s) => ({
+      schoolId: s.schoolId,
+      name: `${s.lastName}, ${s.firstName}`,
+      course: s.course,
+      year: s.yearLevel,
+    }));
+  } catch (error) {
+    logServerError("registrar.clearances.preview", error);
+    throw error;
+  }
 }
 
 export async function createClearanceCycle(

@@ -51,8 +51,8 @@ export function RoleHeader({ role, userName, campus, onMenuClick }: RoleHeaderPr
             {campus ? ` · ${campus}` : ""}
           </p>
         </div>
-        <div className="w-10 h-10 rounded-full bg-[#ffdea7] flex items-center justify-center overflow-hidden border border-[#7b7483] shrink-0">
-          <UserCircle className="h-6 w-6 text-[#4a4452]" />
+        <div className="w-10 h-10 rounded-full bg-[#4B1D8F] flex items-center justify-center overflow-hidden border border-[#7b7483] shrink-0">
+          <UserCircle className="h-6 w-6 text-white" />
         </div>
       </div>
     </header>

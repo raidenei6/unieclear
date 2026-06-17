@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import type { MagicLinkRow } from "@/lib/magic-link";
 
 interface AdminMagicLinksPanelProps {
@@ -47,6 +48,7 @@ export function AdminMagicLinksPanel({
   const [isClearing, setIsClearing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
   const [, startTransition] = useTransition();
 
   useEffect(() => {
@@ -62,6 +64,19 @@ export function AdminMagicLinksPanel({
           l.email.toLowerCase().includes(q)
       )
     : links;
+
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedLinks = filtered.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
+
+  // Reset to first page when the search query changes.
+  useEffect(() => {
+    setPage(1);
+  }, [query]);
 
   const handleCopy = async (link: MagicLinkRow) => {
     try {
@@ -151,7 +166,7 @@ export function AdminMagicLinksPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((link) => (
+              {paginatedLinks.map((link) => (
                 <TableRow key={link.id}>
                   <TableCell className="font-mono font-medium">
                     {link.schoolId}
@@ -203,6 +218,13 @@ export function AdminMagicLinksPanel({
             </TableBody>
           </Table>
         )}
+
+        <Pagination
+          page={currentPage}
+          pageSize={PAGE_SIZE}
+          totalItems={filtered.length}
+          onPageChange={setPage}
+        />
 
         {showClearConfirm && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">

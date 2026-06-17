@@ -10,21 +10,21 @@ export async function GET(request: Request) {
 
   if (!code) {
     return NextResponse.redirect(
-      `${origin}/login?error=${encodeURIComponent("Missing sign-in code.")}`
+      `${origin}/student/login?error=${encodeURIComponent("Missing sign-in code.")}`
     );
   }
 
   const supabase = await createClient();
   if (!supabase) {
     return NextResponse.redirect(
-      `${origin}/login?error=${encodeURIComponent("Auth is not configured.")}`
+      `${origin}/student/login?error=${encodeURIComponent("Auth is not configured.")}`
     );
   }
 
   const { error } = await supabase.auth.exchangeCodeForSession(code);
   if (error) {
     return NextResponse.redirect(
-      `${origin}/login?error=${encodeURIComponent(error.message)}`
+      `${origin}/student/login?error=${encodeURIComponent(error.message)}`
     );
   }
 
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 
   if (!user) {
     return NextResponse.redirect(
-      `${origin}/login?error=${encodeURIComponent("Sign-in failed.")}`
+      `${origin}/student/login?error=${encodeURIComponent("Sign-in failed.")}`
     );
   }
 
@@ -42,7 +42,7 @@ export async function GET(request: Request) {
   if (!profile) {
     await supabase.auth.signOut();
     return NextResponse.redirect(
-      `${origin}/login?error=${encodeURIComponent("Account is missing a valid role or campus.")}`
+      `${origin}/student/login?error=${encodeURIComponent("Account is missing a valid role or campus.")}`
     );
   }
 

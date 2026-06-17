@@ -10,7 +10,15 @@ import {
   clearAllStudents,
   unclearAllStudents,
 } from "@/lib/actions/office-evaluation-actions";
-import { listOfficeEvaluationsDirect } from "@/lib/supabase/queries";
+import {
+  createOfficeRequirement,
+  updateOfficeRequirement,
+  deleteOfficeRequirement,
+} from "@/lib/actions/office-requirement-actions";
+import {
+  listOfficeEvaluationsDirect,
+  listOfficeRequirementsDirect,
+} from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
 
@@ -32,6 +40,11 @@ export default async function OfficeDashboardPage({
     }
   );
 
+  const requirements = await listOfficeRequirementsDirect(
+    session?.campus ?? "",
+    session?.office ?? ""
+  );
+
   return (
     <OfficeDashboardView
       students={data.students}
@@ -43,9 +56,13 @@ export default async function OfficeDashboardPage({
       campus={session?.campus ?? ""}
       officeName={getOfficeLabel(session?.office)}
       officeKey={session?.office ?? ""}
+      requirements={requirements}
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
       onUnclearAll={unclearAllStudents}
+      onCreateRequirement={createOfficeRequirement}
+      onUpdateRequirement={updateOfficeRequirement}
+      onDeleteRequirement={deleteOfficeRequirement}
     />
   );
 }

@@ -45,7 +45,7 @@ export function SuperAdminLoginForm() {
                 name="userId"
                 type="email"
                 placeholder="Enter your email"
-                autoComplete="username"
+                autoComplete="off"
                 required
               />
             </div>

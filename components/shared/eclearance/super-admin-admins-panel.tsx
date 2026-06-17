@@ -21,6 +21,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Pagination } from "@/components/shared/eclearance/Pagination";
 import { CAMPUSES, USER_STATUSES } from "@/lib/constants";
 import type { CampusAdmin, CreateCampusAdminInput } from "@/types/eclearance";
 
@@ -61,9 +62,19 @@ export function SuperAdminAdminsPanel({
   const [formData, setFormData] = useState<CreateCampusAdminInput>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [page, setPage] = useState(1);
+
+  const PAGE_SIZE = 5;
+  const totalPages = Math.max(1, Math.ceil(admins.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedAdmins = admins.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  );
 
   useEffect(() => {
     setAdmins(initialAdmins);
+    setPage(1);
   }, [initialAdmins]);
 
   const pushParams = (updates: Record<string, string | undefined>) => {
@@ -169,7 +180,7 @@ export function SuperAdminAdminsPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {admins.map((admin) => (
+                  {paginatedAdmins.map((admin) => (
                     <TableRow key={admin.adminId}>
                       <TableCell className="font-mono">{admin.adminId}</TableCell>
                       <TableCell className="font-medium">
@@ -190,6 +201,13 @@ export function SuperAdminAdminsPanel({
                 </TableBody>
               </Table>
             )}
+
+            <Pagination
+              page={currentPage}
+              pageSize={PAGE_SIZE}
+              totalItems={admins.length}
+              onPageChange={setPage}
+            />
           </div>
         </CardContent>
       </Card>

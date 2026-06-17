@@ -41,8 +41,20 @@ export async function signIn(formData: FormData) {
 
   const { userId, password } = parsed.data;
   const expectedRole = formData.get("expectedRole") as string | null;
+  // The unified staff login (office/admin) sets this so super admins are kept
+  // out of that page — they must sign in at /super-admin.
+  const blockSuperAdmin = formData.get("blockSuperAdmin") === "true";
 
   try {
+    // Super admins sign in by email. Reject them on the unified staff login.
+    if (userId.includes("@") && blockSuperAdmin) {
+      return {
+        error: {
+          _form: ["Super admins must sign in at /super-admin."],
+        },
+      };
+    }
+
     // Check if this is a super admin login (email format)
     if (userId.includes("@")) {
       const adminSupabase = createAdminClient();
@@ -84,8 +96,30 @@ export async function signIn(formData: FormData) {
         return { error: { _form: ["Supabase is not configured."] } };
       }
 
+      // Staff (office/registrar) sign in with their numeric ISMIS ID. Their auth
+      // account may have been created with a real email rather than the synthetic
+      // "<id>@bisu.local", so resolve the stored email by ISMIS ID first. Falling
+      // back to the synthetic address keeps accounts created without an email working.
+      let loginEmail = userId.includes("@") ? userId : `${userId}@bisu.local`;
+      if (!userId.includes("@")) {
+        const ismisId = Number.parseInt(userId, 10);
+        if (!Number.isNaN(ismisId)) {
+          const adminSupabase = createAdminClient();
+          if (adminSupabase) {
+            const { data: staffUser } = await adminSupabase
+              .from("staff_users")
+              .select("email")
+              .eq("ismis_id", ismisId)
+              .maybeSingle();
+            if (staffUser?.email) {
+              loginEmail = staffUser.email;
+            }
+          }
+        }
+      }
+
       const { data, error } = await supabase.auth.signInWithPassword({
-        email: userId.includes("@") ? userId : `${userId}@bisu.local`,
+        email: loginEmail,
         password,
       });
 
@@ -378,16 +412,13 @@ export async function signOut() {
   const role = session?.role;
   await clearSession();
 
-  // Redirect to appropriate login page based on role
-  if (role === ROLES.ADMIN) {
-    redirect("/admin");
-  } else if (role === ROLES.SUPER_ADMIN) {
+  // Redirect to the appropriate login page. Office/registrar/admin all share
+  // the base URL "/"; super admins and students have their own login pages.
+  if (role === ROLES.SUPER_ADMIN) {
     redirect("/super-admin");
-  } else if (role === ROLES.OFFICE || role === ROLES.REGISTRAR) {
-    redirect("/faculty");
   } else if (role === ROLES.STUDENT) {
     redirect("/student/login");
   } else {
-    redirect("/login");
+    redirect("/");
   }
 }

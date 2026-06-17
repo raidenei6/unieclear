@@ -8,7 +8,7 @@ export default function UnauthorizedPage() {
       <p className="text-muted-foreground mb-6 max-w-md">
         You do not have permission to access this page.
       </p>
-      <Link href="/login">
+      <Link href="/">
         <Button>Back to Login</Button>
       </Link>
     </div>
