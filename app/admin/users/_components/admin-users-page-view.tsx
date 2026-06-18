@@ -8,6 +8,7 @@ interface AdminUsersPageViewProps {
   onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
   onDeleteUser: (userId: number, role: string) => Promise<{ message: string }>;
   assignedCampus: string;
+  officeOptions: { value: string; label: string }[];
 }
 
 export function AdminUsersPageView({
@@ -15,6 +16,7 @@ export function AdminUsersPageView({
   onCreateUser,
   onDeleteUser,
   assignedCampus,
+  officeOptions,
 }: AdminUsersPageViewProps) {
   return (
     <div className="p-8">
@@ -34,6 +36,7 @@ export function AdminUsersPageView({
         basePath="/admin/users"
         showTitle={false}
         fixedCampus={assignedCampus}
+        officeOptions={officeOptions}
       />
     </div>
   );

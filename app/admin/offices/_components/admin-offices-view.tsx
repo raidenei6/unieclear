@@ -6,11 +6,13 @@ import type { AdminUser } from "@/types/eclearance";
 interface AdminOfficesViewProps {
   initialStaff: AdminUser[];
   assignedCampus: string;
+  officeOptions?: Array<{ value: string; label: string }>;
 }
 
 export function AdminOfficesView({
   initialStaff,
   assignedCampus,
+  officeOptions,
 }: AdminOfficesViewProps) {
   return (
     <div className="p-8">
@@ -20,7 +22,7 @@ export function AdminOfficesView({
           Office staff at {assignedCampus}
         </p>
       </div>
-      <AdminOfficesPanel initialStaff={initialStaff} hideCampus />
+      <AdminOfficesPanel initialStaff={initialStaff} hideCampus officeOptions={officeOptions} />
     </div>
   );
 }

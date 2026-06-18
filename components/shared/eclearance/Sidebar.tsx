@@ -13,6 +13,8 @@ import {
   GraduationCap,
   CheckCircle,
   Link2,
+  ClipboardList,
+  Plus,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 
@@ -44,6 +46,7 @@ export const MENU: Partial<
   ],
   registrar: [
     { href: "/registrar/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/registrar/clearances/create", label: "Create Clearance", icon: Plus },
     { href: "/registrar/clearances", label: "Clearance Management", icon: FileCheck },
     { href: "/registrar/monitoring", label: "Clearance Monitoring", icon: FileCheck },
   ],
@@ -54,6 +57,7 @@ export const MENU: Partial<
   student: [
     { href: "/student/dashboard", label: "My Clearance", icon: LayoutDashboard },
     { href: "/student/status", label: "Clearance Status", icon: FileCheck },
+    { href: "/student/requirements", label: "Office Requirements", icon: ClipboardList },
   ],
 };
 
@@ -97,8 +101,13 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
       {/* Nav Links */}
       <nav className="flex-1 px-4 py-4 space-y-2">
         {menuItems.map((item) => {
-          const active =
-            pathname === item.href || pathname.startsWith(`${item.href}/`);
+          // Check if this item is the most specific match for the current pathname
+          const isExactMatch = pathname === item.href;
+          const isPrefixMatch = pathname.startsWith(`${item.href}/`);
+          const hasMoreSpecificMatch = menuItems.some(
+            (other) => other.href !== item.href && (pathname === other.href || pathname.startsWith(`${other.href}/`))
+          );
+          const active = isExactMatch || (isPrefixMatch && !hasMoreSpecificMatch);
           return (
             <Link
               key={item.href}

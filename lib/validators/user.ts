@@ -1,11 +1,5 @@
 import { z } from "zod";
-import { OFFICE_DEPARTMENTS } from "@/lib/constants";
 import { isBisuStudentEmail, normalizeBisuStudentEmail } from "@/lib/validators/bisu-email";
-
-const officeValues = OFFICE_DEPARTMENTS.map((o) => o.value) as [
-  string,
-  ...string[],
-];
 
 export const CreateUserSchema = z
   .object({
@@ -21,9 +15,11 @@ export const CreateUserSchema = z
     college: z.string().optional(),
     course: z.string().optional(),
     year: z.string().optional(),
+    // Office key is dynamic (campus offices live in the DB now), so accept any
+    // non-empty string here; the "required for Office Staff" rule is below.
     office: z.preprocess(
       (val) => (val === "" || val === null || val === undefined ? undefined : val),
-      z.enum(officeValues).optional()
+      z.string().min(1).optional()
     ),
   })
   .superRefine((data, ctx) => {

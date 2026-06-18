@@ -1,5 +1,5 @@
 import { registerDevUser, type DevAccount } from "@/lib/dev-user-registry";
-import { getOfficeLabel, ROLES, type Role, CAMPUS_ID_BY_NAME } from "@/lib/constants";
+import { ROLES, type Role, CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID } from "@/lib/constants";
 import {
   getRosterStudent,
   markRosterHasAccount,
@@ -8,12 +8,13 @@ import {
 } from "@/lib/data/student-roster";
 import { getAccountLoginId, resolveCreateUserLoginId } from "@/lib/user-account";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { listOfficesDirect } from "@/lib/supabase/queries";
 import type { AdminDashboardStats, AdminUser, CreateUserInput } from "@/types/eclearance";
 
-function roleDisplayLabel(role: Role, office?: string): string {
+function roleDisplayLabel(role: Role, office?: string, officeTitleMap?: Map<string, string>): string {
   if (role === ROLES.STUDENT) return "Student";
   if (role === ROLES.OFFICE) {
-    const officeName = getOfficeLabel(office);
+    const officeName = office ? (officeTitleMap?.get(office) ?? office) : undefined;
     return officeName ? `Office Staff — ${officeName}` : "Office Staff";
   }
   if (role === ROLES.REGISTRAR) return "Registrar";
@@ -104,6 +105,16 @@ async function fetchAdminUsersFromSupabase(
   const { data: campuses } = await supabase.from("campuses").select("id, name");
   const campusMap = new Map((campuses ?? []).map((c) => [c.id, c.name]));
 
+  // Fetch offices for title mapping
+  const officeTitleMap = new Map<string, string>();
+  if (campusId) {
+    const campusName = CAMPUS_NAME_BY_ID[campusId];
+    if (campusName) {
+      const offices = await listOfficesDirect(campusName);
+      offices.forEach((o) => officeTitleMap.set(o.officeKey, o.title));
+    }
+  }
+
   const users: AdminUser[] = [];
 
   // Convert students to AdminUser
@@ -126,15 +137,10 @@ async function fetchAdminUsersFromSupabase(
   // Convert staff users to AdminUser
   if (staffUsers) {
     staffUsers.forEach((staff) => {
-      let role = staff.role === "office" ? "Office" : staff.role === "registrar" ? "Registrar" : staff.role;
-      if (staff.role === "office") {
-        const officeName = getOfficeLabel(staff.office);
-        role = officeName ? `Office Staff — ${officeName}` : "Office Staff";
-      }
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
-        role: roleDisplayLabel(staff.role as Role, staff.office),
+        role: roleDisplayLabel(staff.role as Role, staff.office, officeTitleMap),
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),

@@ -12,7 +12,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { Pagination } from "@/components/shared/eclearance/Pagination";
 import type { StudentClearanceData } from "@/types/eclearance";
-import { CheckCircle, ClipboardList, Clock, Download, XCircle } from "lucide-react";
+import { CheckCircle, Clock, Download, FileQuestion, XCircle } from "lucide-react";
 
 interface StudentDashboardViewProps {
   data: StudentClearanceData;
@@ -38,10 +38,13 @@ function renderStatusBadge(status: string) {
 }
 
 export function StudentDashboardView({ data }: StudentDashboardViewProps) {
-  const { studentInfo, clearanceData, offices, requirements } = data;
-  const progress = Math.round(
-    (clearanceData.cleared / clearanceData.totalOffices) * 100
-  );
+  const { studentInfo, clearanceData, offices } = data;
+  // No active clearance for the current semester means the student isn't
+  // enrolled in any clearance yet.
+  const hasEnrollment = clearanceData.totalOffices > 0;
+  const progress = hasEnrollment
+    ? Math.round((clearanceData.cleared / clearanceData.totalOffices) * 100)
+    : 0;
 
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
@@ -59,11 +62,27 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
         <p className="text-sm text-[#4a4452] min-w-0 truncate">
           {studentInfo.studentId} - {studentInfo.course} {studentInfo.year}
         </p>
-        <Button className="bg-[#330070] text-white hover:bg-[#4b1d8f] shrink-0" disabled={progress < 100}>
+        <Button className="bg-[#330070] text-white hover:bg-[#4b1d8f] shrink-0" disabled={!hasEnrollment || progress < 100}>
           <Download className="w-4 h-4" />
         </Button>
       </div>
 
+      {!hasEnrollment ? (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
+          <CardContent className="py-16 flex flex-col items-center text-center gap-3">
+            <FileQuestion className="w-12 h-12 text-[#7b7483]" />
+            <p className="text-lg font-bold text-[#271900]">
+              No enrollment data for this semester
+            </p>
+            <p className="text-sm text-[#4a4452] max-w-md">
+              You&apos;re not enrolled in an active clearance right now. Once your
+              registrar opens clearance for this period, your office-by-office
+              status will appear here.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <>
       <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6 bg-white">
           <CardHeader className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] border-b border-[#4b1d8f]/20">
             <CardTitle className="text-white">Clearance Progress</CardTitle>
@@ -170,39 +189,8 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
             </div>
           </CardContent>
         </Card>
-
-        {requirements.length > 0 && (
-          <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mt-6">
-            <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
-              <CardTitle className="text-[#271900] flex items-center gap-2">
-                <ClipboardList className="w-5 h-5 text-[#4b1d8f]" />
-                Office Requirements
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-0">
-              <ul className="divide-y divide-[#ffdea7]">
-                {requirements.map((req) => (
-                  <li key={req.id} className="p-4 sm:p-6">
-                    <div className="flex items-start justify-between gap-3">
-                      <p className="font-bold text-[#271900]">{req.title}</p>
-                      <Badge
-                        variant="cleared"
-                        className="px-2 py-1 bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase shrink-0"
-                      >
-                        {req.officeName}
-                      </Badge>
-                    </div>
-                    {req.description && (
-                      <p className="text-sm text-[#4a4452] mt-2 whitespace-pre-wrap">
-                        {req.description}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        )}
+        </>
+      )}
     </div>
   );
 }

@@ -17,6 +17,7 @@ interface AdminDashboardViewProps {
   initialUsers: AdminUser[];
   onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
   assignedCampus: string;
+  officeOptions: { value: string; label: string }[];
 }
 
 export function AdminDashboardView({
@@ -24,6 +25,7 @@ export function AdminDashboardView({
   initialUsers,
   onCreateUser,
   assignedCampus,
+  officeOptions,
 }: AdminDashboardViewProps) {
   return (
     <div className="p-8">
@@ -59,6 +61,7 @@ export function AdminDashboardView({
         onCreateUser={onCreateUser}
         basePath="/admin/dashboard"
         fixedCampus={assignedCampus}
+        officeOptions={officeOptions}
       />
     </div>
   );

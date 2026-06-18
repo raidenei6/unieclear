@@ -2,6 +2,23 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, ROLE_LABELS, getOfficeLabel, type Role } from "@/lib/constants";
 import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin, MonitoringStudent } from "@/types/eclearance";
 
+export type OfficeRow = {
+  id: number;
+  officeKey: string;
+  title: string;
+  isActive: boolean;
+  sortOrder: number;
+};
+
+export type ClearanceTemplateRow = {
+  id: number;
+  campusId: number;
+  clearanceType: "internal" | "graduating" | "non_graduating";
+  officeKey: string;
+  titleOverride: string | null;
+  sortOrder: number;
+};
+
 export async function getAdminDashboardStatsDirect(
   campusName: string
 ): Promise<AdminDashboardStats> {
@@ -367,7 +384,7 @@ export async function listClearanceStudentsDirect(
  */
 export async function listRosterPeriodsByCampusDirect(
   campusName: string
-): Promise<Array<{ schoolYear: string; semester: string; students: number }>> {
+): Promise<Array<{ id: number; schoolYear: string; semester: string; students: number }>> {
   const supabase = createAdminClient();
   if (!supabase) {
     throw new Error("Supabase admin client is not configured.");
@@ -402,6 +419,7 @@ export async function listRosterPeriodsByCampusDirect(
   }
 
   return (periods ?? []).map((p: any) => ({
+    id: p.roster_period_id,
     schoolYear: p.school_year,
     semester: p.semester,
     students: counts.get(p.roster_period_id) ?? 0,
@@ -1256,10 +1274,10 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     }
   }
 
-  // Filter offices to only those with active staff users
-  const activeOfficeKeys = new Set((activeStaff ?? []).map((s) => s.office));
-  const filteredOffices = (clearanceOffices ?? []).filter((co: any) =>
-    activeOfficeKeys.has(co.office_key)
+  // Show every role on the clearance, ordered as the registrar arranged them.
+  // Roles without a linked account simply stay pending until one is linked.
+  const filteredOffices = [...(clearanceOffices ?? [])].sort(
+    (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
   );
 
   // Get student clearance statuses
@@ -1288,8 +1306,18 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
   const pending = offices.filter((o) => o.status === "Hold").length;
   const notCleared = offices.filter((o) => o.status === "Not Cleared").length;
 
+  // Map each office_key to whether this student is already cleared by that
+  // office, so requirements can show a "complied" indicator.
+  const clearedByOfficeKey = new Map<string, boolean>();
+  for (const co of filteredOffices as any[]) {
+    const status = (statuses ?? []).find((s: any) => s.office_id === co.office_id);
+    clearedByOfficeKey.set(co.office_key, status?.status === "cleared");
+  }
+
   // Requirements broadcast by the offices in this student's clearance.
-  const officeKeyList = Array.from(activeOfficeKeys);
+  const officeKeyList = Array.from(
+    new Set(filteredOffices.map((co: any) => co.office_key))
+  );
   let requirements: any[] = [];
   if (officeKeyList.length) {
     const { data: requirementRows, error: requirementsError } = await supabase
@@ -1310,6 +1338,7 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
       officeKey: r.office_key,
       officeName: r.office_name,
       createdAt: r.created_at ?? null,
+      complied: clearedByOfficeKey.get(r.office_key) ?? false,
     }));
   }
 
@@ -1368,4 +1397,89 @@ export async function listOfficeRequirementsDirect(
     officeName: r.office_name,
     createdAt: r.created_at ?? null,
   }));
+}
+
+/** Campus-scoped master offices list (replaces the hardcoded OFFICE_DEPARTMENTS). */
+export async function listOfficesDirect(campusName: string): Promise<
+  { id: number; officeKey: string; title: string; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("offices")
+    .select("office_id, office_key, title, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch offices: ${error.message}`);
+  }
+
+  return (data ?? []).map((o: any) => ({
+    id: Number(o.office_id),
+    officeKey: o.office_key,
+    title: o.title,
+    isActive: o.is_active,
+    sortOrder: o.sort_order ?? 0,
+  }));
+}
+
+/** Default role template for a clearance type (admin-managed master list). */
+export async function listClearanceTypeTemplateDirect(
+  campusName: string,
+  type: "internal" | "graduating" | "non_graduating"
+): Promise<{ officeKey: string; title: string; sortOrder: number }[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Fetch template rows and offices separately, then join in JS
+  // (no FK relationship exists between the tables)
+  const [templateData, officesData] = await Promise.all([
+    supabase
+      .from("clearance_type_offices")
+      .select("office_key, title_override, sort_order")
+      .eq("campus_id", campusId)
+      .eq("clearance_type", type)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("offices")
+      .select("office_key, title")
+      .eq("campus_id", campusId),
+  ]);
+
+  if (templateData.error) {
+    throw new Error(`Failed to fetch clearance template: ${templateData.error.message}`);
+  }
+
+  if (officesData.error) {
+    throw new Error(`Failed to fetch offices: ${officesData.error.message}`);
+  }
+
+  const officeMap = new Map(
+    (officesData.data ?? []).map((o: any) => [o.office_key, o.title])
+  );
+
+  return (templateData.data ?? []).map((row: any) => {
+    const officeTitle = officeMap.get(row.office_key);
+    return {
+      officeKey: row.office_key,
+      title: row.title_override ?? officeTitle ?? row.office_key,
+      sortOrder: row.sort_order ?? 0,
+    };
+  });
 }

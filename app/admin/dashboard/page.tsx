@@ -5,6 +5,7 @@ import {
   getAdminDashboardStats,
   listAdminUsers,
 } from "@/lib/data/admin-users";
+import { listOfficesDirect } from "@/lib/supabase/queries";
 import type { AdminDashboardStats, AdminUser } from "@/types/eclearance";
 import { AdminDashboardView } from "./_components/admin-dashboard-view";
 
@@ -20,7 +21,7 @@ export default async function AdminDashboardPage({
   const assignedCampus = session.campus;
   const params = await searchParams;
 
-  const [stats, users] = await Promise.all([
+  const [stats, users, offices] = await Promise.all([
     getAdminDashboardStats(assignedCampus),
     listAdminUsers(
       {
@@ -31,7 +32,12 @@ export default async function AdminDashboardPage({
       },
       assignedCampus
     ),
+    listOfficesDirect(assignedCampus),
   ]);
+
+  const officeOptions = offices
+    .filter((o) => o.isActive)
+    .map((o) => ({ value: o.officeKey, label: o.title }));
 
   return (
     <AdminDashboardView
@@ -39,6 +45,7 @@ export default async function AdminDashboardPage({
       initialUsers={users}
       onCreateUser={createUser}
       assignedCampus={assignedCampus}
+      officeOptions={officeOptions}
     />
   );
 }

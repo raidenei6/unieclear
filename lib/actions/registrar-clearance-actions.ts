@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
-import { OFFICE_DEPARTMENTS, getOfficeLabel } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/middleware/auth";
 import { ROLES } from "@/lib/constants";
@@ -13,10 +12,13 @@ import {
 } from "@/lib/validators/clearance";
 import {
   listClearanceStudentsDirect,
+  listClearanceTypeTemplateDirect,
   listRosterStudentsDirect,
 } from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
+  ClearanceRoleLine,
+  ClearanceType,
   CreateClearanceInput,
   MonitoringStudent,
   RosterStudentPreview,
@@ -124,10 +126,12 @@ async function getRosterStudentsForPeriod(
  * Returns the roster students the admin imported for a given school year +
  * semester so the registrar can preview exactly who a clearance will enroll
  * before creating it. Returns an empty list when no roster matches the period.
+ * For graduating clearance type, only 4th year students are included.
  */
 export async function previewRosterStudents(
   schoolYear: string,
-  semester: string
+  semester: string,
+  clearanceType?: string
 ): Promise<RosterStudentPreview[]> {
   const campus = await requireRegistrarCampus();
   const sy = schoolYear.trim();
@@ -139,7 +143,11 @@ export async function previewRosterStudents(
       schoolYear: sy,
       semester: sem,
     });
-    return students.map((s) => ({
+    let filteredStudents = students;
+    if (clearanceType === 'graduating') {
+      filteredStudents = students.filter(s => s.yearLevel === '4th Year');
+    }
+    return filteredStudents.map((s) => ({
       schoolId: s.schoolId,
       name: `${s.lastName}, ${s.firstName}`,
       course: s.course,
@@ -147,6 +155,26 @@ export async function previewRosterStudents(
     }));
   } catch (error) {
     logServerError("registrar.clearances.preview", error);
+    throw error;
+  }
+}
+
+/**
+ * Returns the admin-configured default role list for a clearance type so the
+ * registrar can edit it before creating the clearance.
+ */
+export async function getClearanceTemplate(
+  type: ClearanceType
+): Promise<ClearanceRoleLine[]> {
+  const campus = await requireRegistrarCampus();
+  try {
+    const template = await listClearanceTypeTemplateDirect(campus, type);
+    return template.map((row) => ({
+      officeKey: row.officeKey,
+      title: row.title,
+    }));
+  } catch (error) {
+    logServerError("registrar.clearances.template", error);
     throw error;
   }
 }
@@ -168,17 +196,20 @@ export async function createClearanceCycle(
   try {
     const campusId = await getCampusId(campus);
 
-    // Check for duplicate clearance period
+    // Check for duplicate clearance period (same type)
     const { data: existing } = await supabase
       .from("clearances")
       .select("clearance_id")
       .eq("campus_id", campusId)
       .eq("school_year", validated.schoolYear)
       .eq("semester", validated.semester)
+      .eq("clearance_type", validated.clearanceType)
       .maybeSingle();
 
     if (existing) {
-      throw new Error("A clearance for this school year and semester already exists.");
+      throw new Error(
+        "A clearance of this type for this school year and semester already exists."
+      );
     }
 
     // Resolve the imported roster for this period BEFORE any writes, so a missing
@@ -190,11 +221,13 @@ export async function createClearanceCycle(
       validated.semester
     );
 
-    // Deactivate other active clearances for this campus
+    // Deactivate other active clearances of the SAME type for this campus
+    // (each type runs at most one active clearance at a time).
     await supabase
       .from("clearances")
       .update({ status: "closed" })
       .eq("campus_id", campusId)
+      .eq("clearance_type", validated.clearanceType)
       .eq("status", "open");
 
     // Create the clearance
@@ -204,6 +237,7 @@ export async function createClearanceCycle(
         campus_id: campusId,
         school_year: validated.schoolYear,
         semester: validated.semester,
+        clearance_type: validated.clearanceType,
         status: "open",
       })
       .select()
@@ -213,7 +247,8 @@ export async function createClearanceCycle(
       throw new Error(`Failed to create clearance: ${clearanceError?.message}`);
     }
 
-    // Get active staff users for this campus to only create office slots for offices with staff
+    // Opportunistically link each role to an active office account by office_key.
+    // Roles without an account are still created — they stay pending until linked.
     const { data: activeStaff, error: staffError } = await supabase
       .from("staff_users")
       .select("ismis_id, office")
@@ -225,19 +260,18 @@ export async function createClearanceCycle(
       throw new Error(`Failed to fetch staff users: ${staffError.message}`);
     }
 
-    // Create office slots only for offices that have active staff users
-    const activeOfficeKeys = new Set((activeStaff ?? []).map((s) => s.office));
-    const officeInserts = OFFICE_DEPARTMENTS
-      .filter((office) => activeOfficeKeys.has(office.value))
-      .map((office) => {
-        const staffUser = activeStaff?.find((s) => s.office === office.value);
-        return {
-          clearance_id: clearance.clearance_id,
-          staff_ismis_id: staffUser?.ismis_id,
-          office_key: office.value,
-          office_name: getOfficeLabel(office.value),
-        };
-      });
+    const staffByOfficeKey = new Map(
+      (activeStaff ?? []).map((s) => [s.office, s.ismis_id])
+    );
+
+    const officeInserts = validated.roles.map((role, index) => ({
+      clearance_id: clearance.clearance_id,
+      staff_ismis_id: staffByOfficeKey.get(role.officeKey) ?? null,
+      office_key: role.officeKey,
+      office_name: role.title,
+      head_name: role.headName?.trim() || null,
+      sort_order: index,
+    }));
 
     const { error: officesError } = await supabase
       .from("clearance_offices")
@@ -310,6 +344,7 @@ export async function createClearanceCycle(
       status: clearance.status === "open" ? "Active" : "Inactive",
       students: students.length,
       cleared: 0,
+      clearanceType: clearance.clearance_type as ClearanceType,
     };
   } catch (error) {
     logServerError("registrar.clearances.create", error);

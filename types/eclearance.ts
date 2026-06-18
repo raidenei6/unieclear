@@ -25,6 +25,8 @@ export type OfficeRequirement = {
   officeKey: string;
   officeName: string;
   createdAt: string | null;
+  /** Whether the student has already been cleared by this office (student view only). */
+  complied?: boolean;
 };
 
 export type StudentClearanceData = {
@@ -75,6 +77,7 @@ export type ClearanceCycle = {
   status: string;
   students: number;
   cleared: number;
+  clearanceType?: ClearanceType;
 };
 
 export type EvaluationStudent = {
@@ -87,9 +90,20 @@ export type EvaluationStudent = {
   remarks?: string;
 };
 
+export type ClearanceType = "internal" | "graduating" | "non_graduating";
+
+/** A single role/office line on a clearance (editable when creating). */
+export type ClearanceRoleLine = {
+  officeKey: string; // stable join key for account-linking
+  title: string; // displayed title (may differ per type)
+  headName?: string; // current head's name (optional; account overrides display)
+};
+
 export type CreateClearanceInput = {
   schoolYear: string;
   semester: string;
+  clearanceType: ClearanceType;
+  roles: ClearanceRoleLine[];
 };
 
 /** Lightweight roster student row shown in the registrar's create-clearance preview. */
@@ -104,6 +118,13 @@ export type UpdateClearanceInput = {
   id: number;
   schoolYear: string;
   semester: string;
+};
+
+export type RosterPeriod = {
+  id: number;
+  schoolYear: string;
+  semester: string;
+  students: number;
 };
 
 export type StudentRosterEntry = {

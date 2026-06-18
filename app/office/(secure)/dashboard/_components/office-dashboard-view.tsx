@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle, Plus, Trash2, ClipboardList } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle, Plus, Trash2, ClipboardList, ClipboardX } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -359,6 +359,10 @@ export function OfficeDashboardView({
     });
   };
 
+  // No open clearance for the selected period and no roster to preview means
+  // there's no enrollment data for this semester.
+  const noEnrollment = !clearance && students.length === 0;
+
   return (
     <div className="p-8">
       {/* Page subheading + actions (global header handles title/profile) */}
@@ -445,6 +449,24 @@ export function OfficeDashboardView({
       </Card>
 
       {/* Student Evaluations Table Section */}
+      {noEnrollment ? (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
+          <CardContent className="py-16 flex flex-col items-center text-center gap-3">
+            <ClipboardX className="w-12 h-12 text-[#7b7483]" />
+            <p className="text-lg font-bold text-[#271900]">
+              No enrollment data for this semester
+            </p>
+            <p className="text-sm text-[#4a4452] max-w-md">
+              There&apos;s no active clearance for{" "}
+              <span className="font-medium">
+                {selectedSchoolYear} · Semester {selectedSemester}
+              </span>
+              . Once the registrar opens a clearance for this period, enrolled
+              students will appear here for evaluation.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
           {isRosterPreview && students.length > 0 && (
             <div className="px-6 py-3 bg-[#fff2e1] border-b border-[#ffdea7] text-sm text-[#4a4452]">
@@ -711,6 +733,7 @@ export function OfficeDashboardView({
             </div>
           )}
         </Card>
+      )}
 
         {/* Settings Modal */}
         {showSettingsModal && (

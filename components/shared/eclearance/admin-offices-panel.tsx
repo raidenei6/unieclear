@@ -23,8 +23,6 @@ import { Badge } from "@/components/shared/eclearance/Badge";
 import { Pagination } from "@/components/shared/eclearance/Pagination";
 import {
   CAMPUSES,
-  getOfficeLabel,
-  OFFICE_DEPARTMENTS,
   USER_STATUSES,
 } from "@/lib/constants";
 import { getAccountLoginId } from "@/lib/user-account";
@@ -33,16 +31,20 @@ import type { AdminUser } from "@/types/eclearance";
 interface AdminOfficesPanelProps {
   initialStaff: AdminUser[];
   hideCampus?: boolean;
+  officeOptions?: Array<{ value: string; label: string }>;
 }
 
 export function AdminOfficesPanel({
   initialStaff,
   hideCampus = false,
+  officeOptions = [],
 }: AdminOfficesPanelProps) {
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [staff, setStaff] = useState(initialStaff);
+
+  const officeLabelMap = new Map(officeOptions.map((o) => [o.value, o.label]));
   const [page, setPage] = useState(1);
 
   const PAGE_SIZE = 5;
@@ -93,7 +95,7 @@ export function AdminOfficesPanel({
             onChange={(e) => pushParams({ office: e.target.value })}
           >
             <option value="all">All Offices</option>
-            {OFFICE_DEPARTMENTS.map((o) => (
+            {officeOptions.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>
@@ -151,7 +153,7 @@ export function AdminOfficesPanel({
                       {member.ismisId ?? "—"}
                     </TableCell>
                     <TableCell>
-                      {getOfficeLabel(member.office) || "—"}
+                      {member.office ? (officeLabelMap.get(member.office) || member.office) : "—"}
                     </TableCell>
                     {!hideCampus && <TableCell>{member.campus}</TableCell>}
                     <TableCell>

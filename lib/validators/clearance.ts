@@ -8,11 +8,35 @@ const schoolYearField = z
   .min(1, "School year is required")
   .regex(/^\d{4}-\d{4}$/, "Use format YYYY-YYYY (e.g., 2024-2025)");
 
-export const CreateClearanceSchema = z.object({
-  schoolYear: schoolYearField,
-  semester: z.enum(semesterValues),
-  campus: z.string().min(1, "Campus is required"),
+const clearanceRoleField = z.object({
+  officeKey: z.string().min(1, "Role key is required"),
+  title: z.string().min(1, "Role title is required"),
+  headName: z.string().optional(),
 });
+
+export const CreateClearanceSchema = z
+  .object({
+    schoolYear: schoolYearField,
+    semester: z.enum(semesterValues),
+    campus: z.string().min(1, "Campus is required"),
+    clearanceType: z.enum(["internal", "graduating", "non_graduating"]),
+    roles: z.array(clearanceRoleField).min(1, "Add at least one role"),
+  })
+  .superRefine((data, ctx) => {
+    // The clearance_offices unique(clearance_id, office_key) constraint rejects
+    // duplicate office keys; surface it as a friendly validation error.
+    const seen = new Set<string>();
+    data.roles.forEach((role, index) => {
+      if (seen.has(role.officeKey)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate role "${role.title}". Each role can appear once.`,
+          path: ["roles", index, "officeKey"],
+        });
+      }
+      seen.add(role.officeKey);
+    });
+  });
 
 export const UpdateClearanceSchema = z.object({
   id: z.number().int().positive(),

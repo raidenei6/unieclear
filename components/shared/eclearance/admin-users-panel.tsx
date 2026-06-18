@@ -41,6 +41,9 @@ interface AdminUsersPanelProps {
   showTitle?: boolean;
   /** Campus assigned by Super Admin; locks create form and hides campus filter */
   fixedCampus?: string;
+  /** Campus offices for the Office Staff dropdown (DB-driven). Falls back to the
+   *  legacy OFFICE_DEPARTMENTS constant when not provided. */
+  officeOptions?: { value: string; label: string }[];
 }
 
 const emptyForm: CreateUserInput = {
@@ -66,8 +69,13 @@ export function AdminUsersPanel({
   basePath = "/admin/dashboard",
   showTitle = true,
   fixedCampus,
+  officeOptions,
 }: AdminUsersPanelProps) {
   const router = useRouter();
+  const officeChoices =
+    officeOptions && officeOptions.length > 0
+      ? officeOptions
+      : OFFICE_DEPARTMENTS.map((o) => ({ value: o.value, label: o.label }));
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [users, setUsers] = useState(initialUsers);
@@ -482,7 +490,7 @@ export function AdminUsersPanel({
                         required
                       >
                         <option value="">Select Office</option>
-                        {OFFICE_DEPARTMENTS.map((o) => (
+                        {officeChoices.map((o) => (
                           <option key={o.value} value={o.value}>
                             {o.label}
                           </option>
