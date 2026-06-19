@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
+import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod } from "@/types/eclearance";
 
@@ -25,26 +26,30 @@ const TYPE_LABELS: Record<ClearanceType, string> = {
 interface CreateClearanceViewProps {
   assignedCampus: string;
   rosterPeriods: RosterPeriod[];
+  officesWithHeads: { officeKey: string; title: string; headName: string }[];
+  clearanceTypes: { type_id: number; type_name: string; description: string | null }[];
   onCreateClearance: (data: {
     schoolYear: string;
     semester: string;
-    clearanceType: ClearanceType;
+    clearanceType: string;
     roles: ClearanceRoleLine[];
-  }) => Promise<void>;
-  onPreviewRoster: (schoolYear: string, semester: string, clearanceType: ClearanceType) => Promise<{
+  }) => Promise<{ clearance: any; warning?: string }>;
+  onPreviewRoster: (schoolYear: string, semester: string, clearanceType: string) => Promise<{
     schoolId: string;
     name: string;
     course: string;
     year: string;
   }[]>;
-  onLoadTemplate: (type: ClearanceType) => Promise<
-    Array<{ officeKey: string; title: string; sortOrder: number }>
+  onLoadTemplate: (type: string) => Promise<
+    Array<{ officeKey: string; title: string; sortOrder: number } | ClearanceRoleLine>
   >;
 }
 
 export function CreateClearanceView({
   assignedCampus,
   rosterPeriods,
+  officesWithHeads,
+  clearanceTypes,
   onCreateClearance,
   onPreviewRoster,
   onLoadTemplate,
@@ -52,7 +57,7 @@ export function CreateClearanceView({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [clearanceType, setClearanceType] = useState<ClearanceType>("internal");
+  const [clearanceType, setClearanceType] = useState(clearanceTypes[0]?.type_name || "internal");
   const [roles, setRoles] = useState<ClearanceRoleLine[]>([]);
   const [selectedRosterPeriodId, setSelectedRosterPeriodId] = useState<number | null>(null);
   const [schoolYear, setSchoolYear] = useState("");
@@ -62,24 +67,30 @@ export function CreateClearanceView({
   const PREVIEW_PAGE_SIZE = 10;
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formWarning, setFormWarning] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
-  const loadTemplate = async (type: ClearanceType) => {
+  const loadTemplate = async (type: string) => {
     try {
       const template = await onLoadTemplate(type);
       setRoles(
-        template.map((t) => ({
-          officeKey: t.officeKey,
-          title: t.title,
-          headName: "",
-        }))
+        template.map((t: any) => {
+          const officeKey = t.officeKey;
+          const title = t.title;
+          const officeWithHead = officesWithHeads.find((o) => o.officeKey === officeKey);
+          return {
+            officeKey,
+            title,
+            headName: officeWithHead?.headName ?? "",
+          };
+        })
       );
     } catch (error) {
       console.error("Failed to load template:", error);
     }
   };
 
-  const handleTypeChange = (type: ClearanceType) => {
+  const handleTypeChange = (type: string) => {
     setClearanceType(type);
     loadTemplate(type);
   };
@@ -97,7 +108,21 @@ export function CreateClearanceView({
 
   const handleRoleChange = (index: number, field: keyof ClearanceRoleLine, value: string) => {
     setRoles((prev) =>
-      prev.map((r, i) => (i === index ? { ...r, [field]: value } : r))
+      prev.map((r, i) => {
+        if (i === index) {
+          const updated = { ...r, [field]: value };
+          // If office key is changed, auto-populate head name
+          if (field === "officeKey") {
+            const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
+            if (officeWithHead) {
+              updated.headName = officeWithHead.headName;
+              updated.title = officeWithHead.title;
+            }
+          }
+          return updated;
+        }
+        return r;
+      })
     );
   };
 
@@ -166,13 +191,18 @@ export function CreateClearanceView({
       return;
     }
     setIsCreating(true);
+    setFormWarning(null);
+    setFormError(null);
     try {
-      await onCreateClearance({
+      const result = await onCreateClearance({
         schoolYear,
         semester,
         clearanceType,
         roles,
       });
+      if (result.warning) {
+        setFormWarning(result.warning);
+      }
       router.push("/registrar/dashboard");
     } catch (error) {
       setFormError(
@@ -217,12 +247,15 @@ export function CreateClearanceView({
               <label className="block text-sm mb-2">Clearance Type *</label>
               <Select
                 value={clearanceType}
-                onChange={(e) => handleTypeChange(e.target.value as ClearanceType)}
+                onChange={(e) => handleTypeChange(e.target.value)}
                 className="w-full"
               >
-                <option value="internal">Internal</option>
-                <option value="graduating">Graduating</option>
-                <option value="non_graduating">Non-Graduating</option>
+                {clearanceTypes.map((ct) => (
+                  <option key={ct.type_id} value={ct.type_name}>
+                    {ct.type_name.charAt(0).toUpperCase() + ct.type_name.slice(1)}
+                    {ct.description && ` - ${ct.description}`}
+                  </option>
+                ))}
               </Select>
             </div>
 
@@ -374,11 +407,16 @@ export function CreateClearanceView({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs mb-1">Office key</label>
-                    <Input
+                    <label className="block text-xs mb-1">Office</label>
+                    <CustomSelect
                       value={role.officeKey}
-                      onChange={(e) => handleRoleChange(index, "officeKey", e.target.value)}
-                      placeholder="e.g. library"
+                      onChange={(value) => handleRoleChange(index, "officeKey", value)}
+                      options={officesWithHeads.map((o) => ({
+                        value: o.officeKey,
+                        label: `${o.title} ${o.headName ? `(${o.headName})` : ""}`,
+                      }))}
+                      placeholder="Select office..."
+                      maxVisibleOptions={8}
                     />
                   </div>
                   <div>
@@ -409,6 +447,12 @@ export function CreateClearanceView({
           </CardContent>
         </Card>
       </div>
+
+      {formWarning && (
+        <div className="mt-6 p-4 bg-[#F4B942]/10 border border-[#F4B942] rounded-lg">
+          <p className="text-sm text-[#271900]">{formWarning}</p>
+        </div>
+      )}
 
       {formError && (
         <div className="mt-6 p-4 bg-error/10 border border-error rounded-lg">

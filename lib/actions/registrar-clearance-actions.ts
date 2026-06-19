@@ -29,14 +29,37 @@ function revalidateClearancePaths() {
   revalidatePath("/registrar/dashboard");
   revalidatePath("/office/dashboard");
   revalidatePath("/registrar/monitoring");
+  // Revalidate all office secure routes to clear cached clearance data
+  revalidatePath("/office/(secure)/dashboard");
+  revalidatePath("/registrar/clearances/create");
 }
 
 async function requireRegistrarCampus(): Promise<string> {
   await requireRole(ROLES.REGISTRAR);
   const session = await getSession();
-  const campus = session?.campus;
+  let campus = session?.campus;
+  
+  // If session doesn't have campus, try to fetch from profiles table as fallback
   if (!campus) {
-    throw new Error("Your account has no assigned campus.");
+    const supabase = createAdminClient();
+    if (supabase) {
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("campus_id")
+        .eq("id", session?.uid)
+        .maybeSingle();
+      
+      if (profile?.campus_id) {
+        const { CAMPUS_NAME_BY_ID } = await import("@/lib/constants");
+        campus = CAMPUS_NAME_BY_ID[profile.campus_id];
+      }
+    }
+  }
+  
+  if (!campus) {
+    throw new Error(
+      "Your account has no assigned campus. Contact your administrator to assign a campus to your registrar account."
+    );
   }
   return campus;
 }
@@ -164,7 +187,7 @@ export async function previewRosterStudents(
  * registrar can edit it before creating the clearance.
  */
 export async function getClearanceTemplate(
-  type: ClearanceType
+  type: string
 ): Promise<ClearanceRoleLine[]> {
   const campus = await requireRegistrarCampus();
   try {
@@ -181,7 +204,7 @@ export async function getClearanceTemplate(
 
 export async function createClearanceCycle(
   data: CreateClearanceInput
-): Promise<ClearanceCycle> {
+): Promise<{ clearance: ClearanceCycle; warning?: string }> {
   const campus = await requireRegistrarCampus();
   const validated = CreateClearanceSchema.parse({
     ...data,
@@ -208,8 +231,25 @@ export async function createClearanceCycle(
 
     if (existing) {
       throw new Error(
-        "A clearance of this type for this school year and semester already exists."
+        `A ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance for this school year and semester already exists.`
       );
+    }
+
+    // Check for clearances of different types for the same period
+    let warning: string | undefined;
+    const { data: otherTypeClearances } = await supabase
+      .from("clearances")
+      .select("clearance_type")
+      .eq("campus_id", campusId)
+      .eq("school_year", validated.schoolYear)
+      .eq("semester", validated.semester)
+      .neq("clearance_type", validated.clearanceType);
+
+    if (otherTypeClearances && otherTypeClearances.length > 0) {
+      const existingTypes = otherTypeClearances
+        .map((c: any) => c.clearance_type.replace('_', ' ').toUpperCase())
+        .join(", ");
+      warning = `Note: Clearances of type(s) ${existingTypes} already exist for ${validated.schoolYear} Semester ${validated.semester}. Creating ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance.`;
     }
 
     // Resolve the imported roster for this period BEFORE any writes, so a missing
@@ -337,14 +377,17 @@ export async function createClearanceCycle(
     revalidateClearancePaths();
 
     return {
-      id: Number(clearance.clearance_id),
-      schoolYear: clearance.school_year,
-      semester: clearance.semester,
-      campus,
-      status: clearance.status === "open" ? "Active" : "Inactive",
-      students: students.length,
-      cleared: 0,
-      clearanceType: clearance.clearance_type as ClearanceType,
+      clearance: {
+        id: Number(clearance.clearance_id),
+        schoolYear: clearance.school_year,
+        semester: clearance.semester,
+        campus,
+        status: clearance.status === "open" ? "Active" : "Inactive",
+        students: students.length,
+        cleared: 0,
+        clearanceType: clearance.clearance_type as ClearanceType,
+      },
+      warning,
     };
   } catch (error) {
     logServerError("registrar.clearances.create", error);

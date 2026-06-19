@@ -16,6 +16,7 @@ export type OfficeClearanceStatus = {
   status: "Cleared" | "Pending" | "Not Cleared" | "Hold";
   remarks: string;
   clearedDate: string | null;
+  headName?: string;
 };
 
 export type OfficeRequirement = {
@@ -39,6 +40,7 @@ export type StudentClearanceData = {
   clearanceData: {
     schoolYear: string;
     semester: string;
+    clearanceType?: ClearanceType;
     totalOffices: number;
     cleared: number;
     pending: number;
@@ -46,6 +48,12 @@ export type StudentClearanceData = {
   };
   offices: OfficeClearanceStatus[];
   requirements: OfficeRequirement[];
+  allClearances?: {
+    clearanceId: number;
+    schoolYear: string;
+    semester: string;
+    clearanceType: ClearanceType;
+  }[];
 };
 
 export type AdminUser = {
@@ -88,9 +96,20 @@ export type EvaluationStudent = {
   year: string;
   status: string;
   remarks?: string;
+  clearanceType?: string;
 };
 
-export type ClearanceType = "internal" | "graduating" | "non_graduating";
+export type ClearanceType = string;
+
+export type ClearanceTypeData = {
+  type_id: number;
+  type_name: string;
+  display_name: string;
+  description: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
 
 /** A single role/office line on a clearance (editable when creating). */
 export type ClearanceRoleLine = {

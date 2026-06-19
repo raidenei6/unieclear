@@ -548,7 +548,6 @@ export async function createAdminUser(
 
     // Also insert into users table
     const usersTableData = {
-      user_id: authUserId,
       username: `${firstName.toLowerCase()}.${lastName.toLowerCase()}`.replace(/\s+/g, ""),
       email: email,
       password: input.password, // Password is already stored securely in Supabase Auth
@@ -700,6 +699,42 @@ export async function deleteAdminUser(
     }
 
     authUserId = staff.auth_user_id;
+
+    // Get username/email for users table deletion before deleting staff_users
+    const { data: staffData } = await supabase
+      .from("staff_users")
+      .select("first_name, last_name, email")
+      .eq("ismis_id", userId)
+      .maybeSingle();
+
+    let username: string | undefined;
+    let email: string | undefined;
+
+    if (staffData) {
+      username = `${staffData.first_name.toLowerCase()}.${staffData.last_name.toLowerCase()}`.replace(/\s+/g, "");
+      email = staffData.email;
+    }
+
+    // Delete from users table using username or email
+    if (username) {
+      const { error: usersError } = await supabase
+        .from("users")
+        .delete()
+        .eq("username", username);
+
+      if (usersError) {
+        console.error("Failed to delete from users table by username:", usersError);
+      }
+    } else if (email) {
+      const { error: usersError } = await supabase
+        .from("users")
+        .delete()
+        .eq("email", email);
+
+      if (usersError) {
+        console.error("Failed to delete from users table by email:", usersError);
+      }
+    }
 
     // Delete from staff_users table (staff users don't have roster data)
     const { error: deleteError } = await supabase

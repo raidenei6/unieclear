@@ -56,8 +56,9 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     if (profile.role && VALID_ROLES.has(profile.role)) {
       role = profile.role as Role;
     }
+    // Prefer profile.campus_id for authoritative campus assignment
     if (profile.campus_id != null) {
-      campus = CAMPUS_NAME_BY_ID[profile.campus_id] ?? campus;
+      campus = CAMPUS_NAME_BY_ID[profile.campus_id] ?? "";
     }
     if (profile.full_name) name = profile.full_name;
     if (profile.office) office = profile.office;
@@ -71,6 +72,8 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
   if (role === ROLES.SUPER_ADMIN) {
     campus = campus || ALL_CAMPUSES_LABEL;
   } else if (!campus) {
+    // If campus is still not resolved for non-super-admin roles, return null
+    // This prevents the session from being created with a missing campus
     return null;
   }
 

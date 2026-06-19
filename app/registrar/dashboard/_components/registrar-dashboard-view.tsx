@@ -256,6 +256,7 @@ export function RegistrarDashboardView({
                 <TableRow>
                   <TableHead>School Year</TableHead>
                   <TableHead>Semester</TableHead>
+                  <TableHead>Type</TableHead>
                   <TableHead>Campus</TableHead>
                   <TableHead>Students</TableHead>
                   <TableHead>Cleared</TableHead>
@@ -277,6 +278,11 @@ export function RegistrarDashboardView({
                         {c.schoolYear}
                       </TableCell>
                       <TableCell>{c.semester}</TableCell>
+                      <TableCell>
+                        <span className="text-xs font-semibold text-[#4b1d8f] bg-[#4b1d8f]/10 px-2 py-1 rounded">
+                          {c.clearanceType ? c.clearanceType.replace('_', ' ').toUpperCase() : 'N/A'}
+                        </span>
+                      </TableCell>
                       <TableCell>{c.campus}</TableCell>
                       <TableCell>{c.students}</TableCell>
                       <TableCell>{c.cleared}</TableCell>

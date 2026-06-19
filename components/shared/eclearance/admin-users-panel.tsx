@@ -289,7 +289,11 @@ export function AdminUsersPanel({
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <Button variant="ghost" size="sm">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => router.push(`/admin/users/${getAccountLoginId(user)}/edit`)}
+                          >
                             <Edit className="w-4 h-4" />
                           </Button>
                           {onDeleteUser && (

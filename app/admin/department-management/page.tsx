@@ -1,0 +1,28 @@
+import { getSession } from "@/lib/auth";
+import { listDepartmentsDirect } from "@/lib/supabase/queries";
+import { AdminDepartmentManagementView } from "./_components/admin-department-management-view";
+import {
+  createDepartment,
+  updateDepartment,
+  deleteDepartment,
+} from "@/lib/actions/admin-department-actions";
+
+export default async function DepartmentManagementPage() {
+  const session = await getSession();
+  
+  if (!session || session.role !== "admin") {
+    return null;
+  }
+
+  const departments = await listDepartmentsDirect(session!.campus);
+
+  return (
+    <AdminDepartmentManagementView
+      initialDepartments={departments}
+      assignedCampus={session!.campus}
+      onCreate={createDepartment}
+      onUpdate={updateDepartment}
+      onDelete={deleteDepartment}
+    />
+  );
+}

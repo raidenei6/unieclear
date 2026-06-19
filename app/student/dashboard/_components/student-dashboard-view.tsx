@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -38,13 +39,28 @@ function renderStatusBadge(status: string) {
 }
 
 export function StudentDashboardView({ data }: StudentDashboardViewProps) {
-  const { studentInfo, clearanceData, offices } = data;
+  const { studentInfo, clearanceData, offices, allClearances } = data;
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const currentClearanceId = searchParams.get("clearanceId");
+
   // No active clearance for the current semester means the student isn't
   // enrolled in any clearance yet.
   const hasEnrollment = clearanceData.totalOffices > 0;
   const progress = hasEnrollment
     ? Math.round((clearanceData.cleared / clearanceData.totalOffices) * 100)
     : 0;
+
+  const [selectedClearance, setSelectedClearance] = useState(
+    allClearances && allClearances.length > 0
+      ? allClearances[0]
+      : null
+  );
+
+  const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
+    setSelectedClearance(clearance);
+    router.push(`/student/dashboard?clearanceId=${clearance.clearanceId}`);
+  };
 
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
@@ -66,6 +82,29 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
           <Download className="w-4 h-4" />
         </Button>
       </div>
+
+      {/* Clearance Type Selector */}
+      {allClearances && allClearances.length > 1 && (
+        <div className="mb-6">
+          <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
+          <div className="flex gap-4 flex-wrap">
+            {allClearances.map((c) => (
+              <button
+                key={c.clearanceId}
+                onClick={() => handleClearanceSelect(c)}
+                className={`px-6 py-4 rounded-xl border-2 transition-all ${
+                  selectedClearance?.clearanceId === c.clearanceId
+                    ? "bg-[#4b1d8f] text-white border-[#4b1d8f]"
+                    : "bg-white text-[#271900] border-[#7b7483] hover:border-[#4b1d8f]"
+                }`}
+              >
+                <div className="font-bold">{c.clearanceType.replace('_', ' ').toUpperCase()}</div>
+                <div className="text-sm opacity-80">{c.schoolYear} - {c.semester}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!hasEnrollment ? (
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
@@ -92,6 +131,11 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
               <div className="min-w-0">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Academic Year</p>
                 <p className="text-base sm:text-lg font-bold text-[#330070] truncate">{clearanceData.schoolYear} - {clearanceData.semester}</p>
+                {clearanceData.clearanceType && (
+                  <p className="text-xs text-[#4a4452] mt-1">
+                    Type: <span className="font-semibold text-[#4b1d8f]">{clearanceData.clearanceType.replace('_', ' ').toUpperCase()}</span>
+                  </p>
+                )}
               </div>
               <div className="text-right shrink-0">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Completion</p>
@@ -135,6 +179,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                 <TableHeader>
                   <TableRow className="bg-[#ffebce] text-[#4a4452] uppercase text-[11px] font-bold tracking-wider">
                     <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Office</TableHead>
+                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Head/Director</TableHead>
                     <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
                     <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Remarks</TableHead>
                     <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Date Cleared</TableHead>
@@ -144,6 +189,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                   {paginatedOffices.map((office) => (
                     <TableRow key={office.id} className="hover:bg-[#fff2e1] transition-colors">
                       <TableCell className="px-6 py-4 font-medium text-[#271900]">{office.name}</TableCell>
+                      <TableCell className="px-6 py-4 text-[#4a4452]">{office.headName || "-"}</TableCell>
                       <TableCell className="px-6 py-4">{renderStatusBadge(office.status)}</TableCell>
                       <TableCell className="px-6 py-4 text-[#4a4452]">
                         {office.remarks || "-"}
@@ -166,6 +212,10 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                     {renderStatusBadge(office.status)}
                   </div>
                   <dl className="mt-2 space-y-1 text-xs">
+                    <div className="flex gap-2">
+                      <dt className="text-[#4a4452] uppercase tracking-wide font-semibold shrink-0">Head/Director:</dt>
+                      <dd className="text-[#271900]">{office.headName || "-"}</dd>
+                    </div>
                     <div className="flex gap-2">
                       <dt className="text-[#4a4452] uppercase tracking-wide font-semibold shrink-0">Remarks:</dt>
                       <dd className="text-[#271900]">{office.remarks || "-"}</dd>

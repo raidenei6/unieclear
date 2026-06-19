@@ -15,8 +15,12 @@ import {
   Link2,
   ClipboardList,
   Plus,
+  Server,
+  Tag,
+  Shield,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
+import { useEffect } from "react";
 
 interface SidebarProps {
   role: Role;
@@ -38,9 +42,15 @@ export const MENU: Partial<
   ],
   admin: [
     { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/admin/users/create", label: "Create User", icon: Plus },
     { href: "/admin/users", label: "User Management", icon: Users },
     { href: "/admin/students", label: "Students", icon: GraduationCap },
-    { href: "/admin/offices", label: "Offices", icon: Building2 },
+    { href: "/admin/office-management", label: "Office Management", icon: Building2 },
+    { href: "/admin/department-management", label: "Department Management", icon: Building2 },
+    { href: "/admin/system-management", label: "System Management", icon: Server },
+    { href: "/admin/offices", label: "Office Staff", icon: Users },
+    { href: "/admin/roles", label: "Roles", icon: Shield },
+    { href: "/admin/clearance-types", label: "Clearance Types", icon: Tag },
     { href: "/admin/magic-links", label: "Magic Links", icon: Link2 },
     { href: "/admin/clearances", label: "Clearances", icon: FileCheck },
   ],
@@ -65,6 +75,24 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
   const pathname = usePathname();
   const menuItems = MENU[role] ?? [];
 
+  // Hide scrollbar for all browsers
+  useEffect(() => {
+    const style = document.createElement('style');
+    style.textContent = `
+      .scrollbar-hide::-webkit-scrollbar {
+        display: none;
+      }
+      .scrollbar-hide {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+    `;
+    document.head.appendChild(style);
+    return () => {
+      document.head.removeChild(style);
+    };
+  }, []);
+
   return (
     <>
       {/* Mobile backdrop */}
@@ -84,7 +112,7 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
       )}
     >
       {/* Logo Section */}
-      <div className="p-6 flex items-center gap-3">
+      <div className="p-6 flex items-center gap-3 flex-shrink-0">
         <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center overflow-hidden">
           <img
             src="https://bisu.edu.ph/wp-content/themes/gwt-wordpress-gwt-wordpress-26.0.0/images/bisu-logo2.png"
@@ -98,8 +126,8 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
         </div>
       </div>
 
-      {/* Nav Links */}
-      <nav className="flex-1 px-4 py-4 space-y-2">
+      {/* Nav Links - Scrollable */}
+      <nav className="flex-1 px-4 py-4 space-y-2 overflow-y-auto scrollbar-hide">
         {menuItems.map((item) => {
           // Check if this item is the most specific match for the current pathname
           const isExactMatch = pathname === item.href;
@@ -127,13 +155,16 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
         })}
       </nav>
 
-      {/* Sidebar Footer: Profile and Logout */}
-      <div className="p-4 border-t border-white/10">
-        <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3 mb-3">
-          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center overflow-hidden">
+      {/* Separator Line */}
+      <div className="border-t border-white/10 flex-shrink-0" />
+
+      {/* Sidebar Footer: Profile and Logout - Fixed at bottom */}
+      <div className="p-4 flex-shrink-0">
+        <div className="bg-white/10 rounded-xl p-3 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center overflow-hidden flex-shrink-0">
             <UserCircle className="h-6 w-6 text-white" />
           </div>
-          <div className="overflow-hidden flex-1">
+          <div className="overflow-hidden flex-1 min-w-0">
             <p className="text-sm font-bold text-white truncate">{userName || "User"}</p>
             <p className="text-xs text-white/70">{ROLE_LABELS[role]}</p>
             {campus && (
@@ -143,7 +174,7 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
           <form action={onSignOut}>
             <button
               type="submit"
-              className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center"
+              className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center flex-shrink-0"
               title="Logout"
             >
               <LogOut className="h-5 w-5" />

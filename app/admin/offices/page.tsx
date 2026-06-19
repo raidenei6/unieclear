@@ -1,5 +1,6 @@
 import { getSession } from "@/lib/auth";
 import { listOfficeStaffDirect, listOfficesDirect, listClearanceTypeTemplateDirect } from "@/lib/supabase/queries";
+import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminOfficesView } from "./_components/admin-offices-view";
 import { AdminOfficesMasterPanel } from "@/components/shared/eclearance/admin-offices-master-panel";
@@ -19,6 +20,8 @@ export default async function AdminOfficesPage({
   const session = await getSession();
   const params = await searchParams;
 
+  const campusId = CAMPUS_ID_BY_NAME[session!.campus];
+  
   const [staff, offices, templates] = await Promise.all([
     listOfficeStaffDirect(
       {
@@ -30,7 +33,36 @@ export default async function AdminOfficesPage({
       session!.campus
     ),
     listOfficesDirect(session!.campus),
-    listClearanceTypeTemplateDirect(session!.campus),
+    Promise.all([
+      listClearanceTypeTemplateDirect(session!.campus, "internal"),
+      listClearanceTypeTemplateDirect(session!.campus, "graduating"),
+      listClearanceTypeTemplateDirect(session!.campus, "non_graduating"),
+    ]).then(([internal, graduating, nonGraduating]) => [
+      ...internal.map((t, i) => ({ 
+        id: i, 
+        campusId: campusId || 1, 
+        clearanceType: "internal" as const, 
+        officeKey: t.officeKey, 
+        titleOverride: t.title, 
+        sortOrder: t.sortOrder 
+      })),
+      ...graduating.map((t, i) => ({ 
+        id: i + 1000, 
+        campusId: campusId || 1, 
+        clearanceType: "graduating" as const, 
+        officeKey: t.officeKey, 
+        titleOverride: t.title, 
+        sortOrder: t.sortOrder 
+      })),
+      ...nonGraduating.map((t, i) => ({ 
+        id: i + 2000, 
+        campusId: campusId || 1, 
+        clearanceType: "non_graduating" as const, 
+        officeKey: t.officeKey, 
+        titleOverride: t.title, 
+        sortOrder: t.sortOrder 
+      })),
+    ]),
   ]);
 
   const officeOptions = offices.map((o) => ({

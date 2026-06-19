@@ -30,6 +30,7 @@ import type {
   ClearanceCycle,
   EvaluationStudent,
   OfficeRequirement,
+  ClearanceTypeData,
 } from "@/types/eclearance";
 
 interface OfficeDashboardViewProps {
@@ -43,6 +44,14 @@ interface OfficeDashboardViewProps {
   officeName: string;
   officeKey: string;
   requirements: OfficeRequirement[];
+  clearanceTypes: ClearanceTypeData[];
+  officeClearanceTypes: string[];
+  officeClearances: Array<{
+    clearanceId: number;
+    schoolYear: string;
+    semester: string;
+    clearanceType: string;
+  }>;
   onSaveEvaluation: (
     evaluationId: number,
     status: string,
@@ -73,6 +82,9 @@ export function OfficeDashboardView({
   officeName,
   officeKey,
   requirements: initialRequirements,
+  clearanceTypes,
+  officeClearanceTypes,
+  officeClearances,
   onSaveEvaluation,
   onClearAll,
   onUnclearAll,
@@ -89,6 +101,18 @@ export function OfficeDashboardView({
     null
   );
   const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
+  const [selectedClearanceType, setSelectedClearanceType] = useState<string | null>(null);
+  const [selectedClearance, setSelectedClearance] = useState(
+    officeClearances && officeClearances.length > 0
+      ? officeClearances[0]
+      : null
+  );
+
+  const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
+    setSelectedClearance(clearance);
+    router.push(`/office/dashboard?clearanceId=${clearance.clearanceId}`);
+  };
+
   const [allCleared, setAllCleared] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -271,7 +295,9 @@ export function OfficeDashboardView({
       s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
       (filterStatus === "all" ||
        (filterStatus === "hold" && s.status === "hold") ||
-       (filterStatus === "cleared" && s.status === "cleared"))
+       (filterStatus === "cleared" && s.status === "cleared")) &&
+      (!selectedClearanceType || s.clearanceType === selectedClearanceType) &&
+      (!selectedClearance || s.clearanceType === selectedClearance.clearanceType)
   );
 
   const openEvaluate = (student: EvaluationStudent) => {
@@ -367,9 +393,16 @@ export function OfficeDashboardView({
     <div className="p-8">
       {/* Page subheading + actions (global header handles title/profile) */}
       <div className="mb-8 flex items-center justify-between">
-        <p className="text-sm text-[#4a4452]">
-          {officeName} — {campus}
-        </p>
+        <div>
+          <p className="text-sm text-[#4a4452]">
+            {officeName} — {campus}
+          </p>
+          {officeClearanceTypes.length > 0 && (
+            <p className="text-xs text-[#4a4452] mt-1">
+              Handles: {officeClearanceTypes.map(ct => ct.replace('_', ' ').toUpperCase()).join(', ')}
+            </p>
+          )}
+        </div>
         <button
           className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
           onClick={handleOpenSettings}
@@ -378,6 +411,44 @@ export function OfficeDashboardView({
           <Settings className="h-5 w-5" />
         </button>
       </div>
+
+      {/* Clearance Cards */}
+      {officeClearances && officeClearances.length > 0 && (
+        <div className="mb-6">
+          <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
+          <div className="flex gap-4 flex-wrap">
+            {officeClearances.map((c) => (
+              <button
+                key={c.clearanceId}
+                onClick={() => handleClearanceSelect(c)}
+                className={`px-6 py-4 rounded-xl border-2 transition-all ${
+                  selectedClearance?.clearanceId === c.clearanceId
+                    ? "bg-[#4b1d8f] text-white border-[#4b1d8f]"
+                    : "bg-white text-[#271900] border-[#7b7483] hover:border-[#4b1d8f]"
+                }`}
+              >
+                <div className="font-bold">{c.clearanceType.replace('_', ' ').toUpperCase()}</div>
+                <div className="text-sm opacity-80">{c.schoolYear} - {c.semester}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Empty state when no clearances */}
+      {(!officeClearances || officeClearances.length === 0) && (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
+          <CardContent className="py-12 flex flex-col items-center text-center gap-3">
+            <ClipboardX className="w-12 h-12 text-[#7b7483]" />
+            <p className="text-lg font-bold text-[#271900]">
+              No Active Clearances
+            </p>
+            <p className="text-sm text-[#4a4452] max-w-md">
+              There are no active clearances assigned to {officeName} right now. Contact your registrar to add this office to a clearance cycle.
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Requirements broadcast to all students */}
       <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
@@ -461,6 +532,11 @@ export function OfficeDashboardView({
               <span className="font-medium">
                 {selectedSchoolYear} · Semester {selectedSemester}
               </span>
+              {clearance && (clearance as any).clearanceType && (
+                <span className="font-medium">
+                   ({(clearance as any).clearanceType.replace('_', ' ').toUpperCase()})
+                </span>
+              )}
               . Once the registrar opens a clearance for this period, enrolled
               students will appear here for evaluation.
             </p>
@@ -481,7 +557,14 @@ export function OfficeDashboardView({
           )}
           {/* Table Header Tools */}
           <div className="p-6 border-b border-[#ffdea7] flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <h3 className="font-bold text-[#271900] text-lg">Student Evaluations</h3>
+            <div>
+              <h3 className="font-bold text-[#271900] text-lg">Student Evaluations</h3>
+              {clearance && (clearance as any).clearanceType && (
+                <p className="text-xs text-[#4a4452] mt-1">
+                  Clearance Type: <span className="font-semibold text-[#4b1d8f]">{(clearance as any).clearanceType.replace('_', ' ').toUpperCase()}</span>
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-3">
               {canEdit && clearance && filtered.length > 0 && (
                 <Button
@@ -561,6 +644,7 @@ export function OfficeDashboardView({
                   <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Name</TableHead>
                   <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Course</TableHead>
                   <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Year Level</TableHead>
+                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Clearance Type</TableHead>
                   <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
                   {canEdit && (
                     <TableHead className="px-6 py-4 border-b border-[#ffdea7] text-right">Actions</TableHead>
@@ -570,7 +654,7 @@ export function OfficeDashboardView({
               <TableBody className="divide-y divide-[#ffdea7] text-sm">
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 6 : 5} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? 7 : 6} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -585,6 +669,14 @@ export function OfficeDashboardView({
                       <TableCell className="px-6 py-4 font-bold text-[#271900]">{student.name}</TableCell>
                       <TableCell className="px-6 py-4 text-[#4a4452]">{student.course}</TableCell>
                       <TableCell className="px-6 py-4 text-[#4a4452]">{student.year}</TableCell>
+                      <TableCell className="px-6 py-4">
+                        <Badge
+                          variant="default"
+                          className="px-2 py-1 bg-[#4b1d8f]/10 text-[#4b1d8f] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase"
+                        >
+                          {student.clearanceType ? student.clearanceType.replace('_', ' ').toUpperCase() : '-'}
+                        </Badge>
+                      </TableCell>
                       <TableCell className="px-6 py-4">
                         <Badge
                           variant={

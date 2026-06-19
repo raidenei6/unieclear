@@ -1,6 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, ROLE_LABELS, getOfficeLabel, type Role } from "@/lib/constants";
-import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin, MonitoringStudent } from "@/types/eclearance";
+import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin, MonitoringStudent, ClearanceType } from "@/types/eclearance";
 
 export type OfficeRow = {
   id: number;
@@ -10,10 +10,27 @@ export type OfficeRow = {
   sortOrder: number;
 };
 
+export type DepartmentRow = {
+  id: number;
+  departmentKey: string;
+  title: string;
+  isActive: boolean;
+  sortOrder: number;
+};
+
+export type SystemRow = {
+  id: number;
+  systemKey: string;
+  title: string;
+  isActive: boolean;
+  sortOrder: number;
+  campusId: number;
+};
+
 export type ClearanceTemplateRow = {
   id: number;
   campusId: number;
-  clearanceType: "internal" | "graduating" | "non_graduating";
+  clearanceType: string;
   officeKey: string;
   titleOverride: string | null;
   sortOrder: number;
@@ -134,13 +151,13 @@ export async function listAdminUsersDirect(
   // Convert staff users to AdminUser
   if (staffUsers) {
     staffUsers.forEach((staff) => {
-      const role = staff.role === "office"
+      const roleLabel = staff.role === "office"
         ? `Office Staff — ${getOfficeLabel(staff.office) || staff.office}`
         : ROLE_LABELS[staff.role as Role] ?? staff.role;
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
-        role,
+        role: roleLabel,
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
@@ -165,7 +182,15 @@ export async function listAdminUsersDirect(
 
   if (filters.role && filters.role !== "all") {
     const roleLower = filters.role.toLowerCase();
-    result = result.filter((u) => u.role.toLowerCase().includes(roleLower));
+    result = result.filter((u) => {
+      const userRole = u.role.toLowerCase();
+      // For office staff, check if it contains "office"
+      if (roleLower === "office") {
+        return userRole.includes("office");
+      }
+      // For other roles, check exact match or includes
+      return userRole.includes(roleLower);
+    });
   }
 
   if (filters.campus && filters.campus !== "all") {
@@ -209,6 +234,143 @@ export async function listOfficeStaffDirect(
     const role = u.role.toLowerCase();
     return role.includes("office") || role.includes("registrar");
   });
+}
+
+export async function listClearanceTypesDirect() {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: clearanceTypes, error } = await supabase
+    .from("clearance_types")
+    .select("*")
+    .eq("is_active", true)
+    .order("type_name", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch clearance types: ${error.message}`);
+  }
+
+  return clearanceTypes ?? [];
+}
+
+export async function listOfficeClearanceTypesDirect(
+  campusName: string,
+  officeKey: string
+) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Get all clearance offices for this office
+  const { data: clearanceOffices, error: coError } = await supabase
+    .from("clearance_offices")
+    .select("clearance_id")
+    .eq("office_key", officeKey);
+
+  if (coError) {
+    throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
+  }
+
+  if (!clearanceOffices || clearanceOffices.length === 0) {
+    return [];
+  }
+
+  // Get the clearances for these clearance offices
+  const clearanceIds = clearanceOffices.map((co: any) => co.clearance_id);
+  const { data: clearances, error: clearancesError } = await supabase
+    .from("clearances")
+    .select("clearance_id, clearance_type")
+    .in("clearance_id", clearanceIds)
+    .eq("status", "open");
+
+  if (clearancesError) {
+    throw new Error(`Failed to fetch clearances: ${clearancesError.message}`);
+  }
+
+  // Get unique clearance types
+  const clearanceTypes = Array.from(
+    new Set((clearances ?? []).map((c: any) => c.clearance_type))
+  );
+
+  return clearanceTypes;
+}
+
+export async function listOfficeClearancesDirect(
+  campusName: string,
+  officeKey: string
+) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Get all clearance offices for this office - these are the clearances where
+  // this office has an assigned role. Only show clearances that have this office
+  // as a clearance_office role.
+  const { data: clearanceOffices, error: coError } = await supabase
+    .from("clearance_offices")
+    .select("clearance_id, office_key")
+    .eq("office_key", officeKey);
+
+  if (coError) {
+    throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
+  }
+
+  if (!clearanceOffices || clearanceOffices.length === 0) {
+    return [];
+  }
+
+  // Get the clearances for these clearance offices - only OPEN clearances
+  const clearanceIds = clearanceOffices.map((co: any) => co.clearance_id);
+  const { data: clearances, error: clearancesError } = await supabase
+    .from("clearances")
+    .select("*")
+    .in("clearance_id", clearanceIds)
+    .eq("status", "open")
+    .order("created_at", { ascending: false });
+
+  if (clearancesError) {
+    throw new Error(`Failed to fetch clearances: ${clearancesError.message}`);
+  }
+
+  return (clearances ?? []).map((c: any) => ({
+    clearanceId: c.clearance_id,
+    schoolYear: c.school_year,
+    semester: c.semester,
+    clearanceType: c.clearance_type,
+  }));
+}
+
+export async function listRolesDirect() {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: roles, error } = await supabase
+    .from("user_roles")
+    .select("*")
+    .eq("is_active", true)
+    .order("display_name", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch roles: ${error.message}`);
+  }
+
+  return roles ?? [];
 }
 
 export async function listClearancesByCampusDirect(campusName: string) {
@@ -268,7 +430,7 @@ export async function listClearancesByCampusDirect(campusName: string) {
   // Map clearance_id to id for compatibility with frontend components
   return (clearances ?? []).map((c: any) => {
     const stats = clearanceStats.get(c.clearance_id) ?? { students: 0, cleared: 0 };
-    
+
     return {
       ...c,
       id: Number(c.clearance_id),
@@ -278,6 +440,7 @@ export async function listClearancesByCampusDirect(campusName: string) {
       status: c.status === "open" ? "Active" : "Inactive",
       students: stats.students,
       cleared: stats.cleared,
+      clearanceType: c.clearance_type as ClearanceType,
     };
   });
 }
@@ -824,7 +987,7 @@ export async function createCampusAdminDirect(input: {
 export async function listOfficeEvaluationsDirect(
   campusName: string,
   officeKey: string,
-  options: { schoolYear?: string; semester?: string } = {}
+  options: { schoolYear?: string; semester?: string; clearanceId?: number } = {}
 ) {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -961,6 +1124,7 @@ export async function listOfficeEvaluationsDirect(
         year: s.year_level ?? "",
         status: "not_cleared",
         remarks: "",
+        clearanceType: clearance?.clearance_type,
       }));
     }
 
@@ -975,22 +1139,31 @@ export async function listOfficeEvaluationsDirect(
   };
 
   // Get active clearance for the campus
+  // If clearanceId is provided, use it directly. Otherwise, filter by schoolYear/semester.
   let clearanceQuery = supabase
     .from("clearances")
     .select("*")
     .eq("campus_id", campusId)
     .eq("status", "open");
 
-  if (options.schoolYear) {
-    clearanceQuery = clearanceQuery.eq("school_year", options.schoolYear);
-  }
-  if (options.semester) {
-    clearanceQuery = clearanceQuery.eq("semester", options.semester);
+  if (options.clearanceId) {
+    clearanceQuery = clearanceQuery.eq("clearance_id", options.clearanceId);
+  } else {
+    if (options.schoolYear) {
+      clearanceQuery = clearanceQuery.eq("school_year", options.schoolYear);
+    }
+    if (options.semester) {
+      clearanceQuery = clearanceQuery.eq("semester", options.semester);
+    }
   }
 
-  const { data: clearance, error: clearanceError } = await clearanceQuery.maybeSingle();
+  const { data: clearance, error: clearanceError } = await clearanceQuery.limit(1).single();
 
   if (clearanceError) {
+    // If no clearance found, return roster preview
+    if (clearanceError.code === "PGRST116") {
+      return await buildRosterPreview();
+    }
     throw new Error(`Failed to fetch clearance: ${clearanceError.message}`);
   }
 
@@ -1036,7 +1209,7 @@ export async function listOfficeEvaluationsDirect(
   const { data: studentClearances, error: scError } = clearanceIds.length
     ? await supabase
         .from("student_clearances")
-        .select("student_clearance_id, school_id")
+        .select("student_clearance_id, school_id, clearance_id")
         .in("student_clearance_id", clearanceIds)
     : { data: [], error: null };
 
@@ -1046,6 +1219,28 @@ export async function listOfficeEvaluationsDirect(
 
   const schoolIds = Array.from(
     new Set((studentClearances ?? []).map((sc: any) => sc.school_id).filter((v: any) => v != null))
+  );
+
+  // Get clearance IDs to fetch clearance types
+  const clearanceIdsForType = Array.from(
+    new Set((studentClearances ?? []).map((sc: any) => sc.clearance_id).filter((v: any) => v != null))
+  );
+
+  // Fetch clearance types
+  const { data: clearanceTypesData, error: clearanceTypesError } = clearanceIdsForType.length
+    ? await supabase
+        .from("clearances")
+        .select("clearance_id, clearance_type")
+        .in("clearance_id", clearanceIdsForType)
+    : { data: [], error: null };
+
+  if (clearanceTypesError) {
+    throw new Error(`Failed to fetch clearance types: ${clearanceTypesError.message}`);
+  }
+
+  // clearance_id -> clearance_type
+  const clearanceTypeMap = new Map(
+    (clearanceTypesData ?? []).map((c: any) => [c.clearance_id, c.clearance_type])
   );
 
   const { data: studentRows, error: studentsError } = schoolIds.length
@@ -1061,11 +1256,14 @@ export async function listOfficeEvaluationsDirect(
 
   // school_id -> student row
   const studentMap = new Map((studentRows ?? []).map((s: any) => [String(s.school_id), s]));
-  // student_clearance_id -> student row (via student_clearances.school_id)
+  // student_clearance_id -> { student row, clearance_type }
   const clearanceStudentMap = new Map(
     (studentClearances ?? []).map((sc: any) => [
       sc.student_clearance_id,
-      studentMap.get(String(sc.school_id)),
+      {
+        student: studentMap.get(String(sc.school_id)),
+        clearanceType: clearanceTypeMap.get(sc.clearance_id),
+      },
     ])
   );
 
@@ -1085,10 +1283,11 @@ export async function listOfficeEvaluationsDirect(
 
   const students = (statuses ?? [])
     .map((status: any) => {
-      const student = clearanceStudentMap.get(status.student_clearance_id);
+      const clearanceStudentData = clearanceStudentMap.get(status.student_clearance_id);
       // Skip statuses with no matching student record (orphaned rows) — the
       // table should reflect actual student data only.
-      if (!student) return null;
+      if (!clearanceStudentData || !clearanceStudentData.student) return null;
+      const student = clearanceStudentData.student;
       const holdRemarks = heldMap.get(status.id);
       return {
         id: Number(status.id),
@@ -1098,6 +1297,7 @@ export async function listOfficeEvaluationsDirect(
         year: student.year_level ?? "",
         status: holdRemarks ? "hold" : status.status,
         remarks: holdRemarks || status.remarks,
+        clearanceType: clearanceStudentData.clearanceType,
       };
     })
     .filter((s: any): s is NonNullable<typeof s> => s !== null);
@@ -1136,7 +1336,11 @@ export async function listOfficeEvaluationsDirect(
   };
 }
 
-export async function getStudentClearanceDirect(userId: string, campusName: string) {
+export async function getStudentClearanceDirect(
+  userId: string,
+  campusName: string,
+  options: { clearanceId?: number } = {}
+) {
   const supabase = createAdminClient();
   if (!supabase) {
     throw new Error("Supabase admin client is not configured.");
@@ -1196,16 +1400,56 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     throw new Error("Student not found.");
   }
 
-  // Get active clearance for the campus
-  const { data: clearance, error: clearanceError } = await supabase
+  // Get active clearances for the campus (there can be multiple with different types)
+  const { data: clearances, error: clearancesError } = await supabase
     .from("clearances")
     .select("*")
     .eq("campus_id", campusId)
-    .eq("status", "open")
-    .maybeSingle();
+    .eq("status", "open");
 
-  if (clearanceError) {
-    throw new Error(`Failed to fetch clearance: ${clearanceError.message}`);
+  if (clearancesError) {
+    throw new Error(`Failed to fetch clearances: ${clearancesError.message}`);
+  }
+
+  // Find which clearances the student is enrolled in
+  let clearance = null;
+  let studentClearance = null;
+  let studentClearances: any[] = [];
+  if (clearances && clearances.length > 0) {
+    const clearanceIds = clearances.map((c: any) => c.clearance_id);
+    const { data: fetchedStudentClearances, error: scError } = await supabase
+      .from("student_clearances")
+      .select("*")
+      .eq("school_id", student.school_id)
+      .in("clearance_id", clearanceIds);
+
+    if (scError) {
+      throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+    }
+
+    // Store all student clearances
+    studentClearances = fetchedStudentClearances ?? [];
+
+    // If a specific clearanceId is provided, use that one
+    if (options.clearanceId) {
+      const targetClearance = studentClearances.find((sc) => sc.clearance_id === options.clearanceId);
+      if (targetClearance) {
+        clearance = clearances.find((c: any) => c.clearance_id === targetClearance.clearance_id);
+        studentClearance = targetClearance;
+      } else {
+        // If the specified clearance is not found, fall back to the first one
+        if (studentClearances.length > 0) {
+          clearance = clearances.find((c: any) => c.clearance_id === studentClearances[0].clearance_id);
+          studentClearance = studentClearances[0];
+        }
+      }
+    } else {
+      // Get the first clearance the student is enrolled in (default selection)
+      if (studentClearances.length > 0) {
+        clearance = clearances.find((c: any) => c.clearance_id === studentClearances[0].clearance_id);
+        studentClearance = studentClearances[0];
+      }
+    }
   }
 
   if (!clearance) {
@@ -1229,18 +1473,6 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
     };
   }
 
-  // Get student clearance
-  const { data: studentClearance, error: scError } = await supabase
-    .from("student_clearances")
-    .select("*")
-    .eq("clearance_id", clearance.clearance_id)
-    .eq("school_id", student.school_id)
-    .maybeSingle();
-
-  if (scError) {
-    throw new Error(`Failed to fetch student clearance: ${scError.message}`);
-  }
-
   // Get clearance offices
   const { data: clearanceOffices, error: coError } = await supabase
     .from("clearance_offices")
@@ -1252,15 +1484,15 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
   }
 
   // Get active staff users for this campus to filter offices
-  const { data: activeStaff, error: staffError } = await supabase
+  const { data: activeStaff, error: activeStaffError } = await supabase
     .from("staff_users")
     .select("ismis_id, office")
     .eq("campus_id", campusId)
     .eq("role", "office")
     .eq("status", "active");
 
-  if (staffError) {
-    throw new Error(`Failed to fetch staff users: ${staffError.message}`);
+  if (activeStaffError) {
+    throw new Error(`Failed to fetch active staff users: ${activeStaffError.message}`);
   }
 
   // Update existing clearance offices to link them to staff users (if not already linked)
@@ -1299,6 +1531,7 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
       status: statusUpper as "Cleared" | "Pending" | "Not Cleared" | "Hold",
       remarks: status?.remarks ?? "",
       clearedDate: status?.updated_at ?? null,
+      headName: co.head_name ?? "",
     };
   });
 
@@ -1356,9 +1589,19 @@ export async function getStudentClearanceDirect(userId: string, campusName: stri
       cleared,
       pending,
       notCleared,
+      clearanceType: clearance.clearance_type,
     },
     offices,
     requirements,
+    allClearances: studentClearances.map((sc: any) => {
+      const c = clearances.find((cl: any) => cl.clearance_id === sc.clearance_id);
+      return {
+        clearanceId: c.clearance_id,
+        schoolYear: c.school_year,
+        semester: c.semester,
+        clearanceType: c.clearance_type,
+      };
+    }),
   };
 }
 
@@ -1432,10 +1675,128 @@ export async function listOfficesDirect(campusName: string): Promise<
   }));
 }
 
+/** Campus-scoped departments list (dynamic department management). */
+export async function listDepartmentsDirect(campusName: string): Promise<
+  { id: number; departmentKey: string; title: string; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("departments")
+    .select("department_id, department_key, title, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch departments: ${error.message}`);
+  }
+
+  return (data ?? []).map((d: any) => ({
+    id: Number(d.department_id),
+    departmentKey: d.department_key,
+    title: d.title,
+    isActive: d.is_active,
+    sortOrder: d.sort_order ?? 0,
+  }));
+}
+
+export async function listSystemsDirect(campusName: string): Promise<SystemRow[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("systems")
+    .select("*")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch systems: ${error.message}`);
+  }
+
+  return data.map((s) => ({
+    id: s.id,
+    systemKey: s.system_key,
+    title: s.title,
+    isActive: s.is_active,
+    sortOrder: s.sort_order ?? 0,
+    campusId: s.campus_id,
+  }));
+}
+
+export async function listOfficesWithHeadsDirect(campusName: string): Promise<{ officeKey: string; title: string; headName: string }[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Fetch offices and staff users separately, then join in JavaScript
+  const [officesResult, staffUsersResult] = await Promise.all([
+    supabase
+      .from("offices")
+      .select("office_key, title")
+      .eq("campus_id", campusId)
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true }),
+    supabase
+      .from("staff_users")
+      .select("office, first_name, last_name")
+      .eq("campus_id", campusId)
+      .eq("role", "office")
+      .eq("status", "active"),
+  ]);
+
+  if (officesResult.error) {
+    throw new Error(`Failed to fetch offices: ${officesResult.error.message}`);
+  }
+
+  if (staffUsersResult.error) {
+    throw new Error(`Failed to fetch staff users: ${staffUsersResult.error.message}`);
+  }
+
+  const offices = officesResult.data ?? [];
+  const staffUsers = staffUsersResult.data ?? [];
+
+  // Create a map of office key to head name
+  const officeToHeadMap = new Map<string, string>();
+  staffUsers.forEach((su: any) => {
+    if (su.office) {
+      officeToHeadMap.set(su.office, `${su.first_name} ${su.last_name}`);
+    }
+  });
+
+  // Join offices with their heads
+  return offices.map((o: any) => ({
+    officeKey: o.office_key,
+    title: o.title,
+    headName: officeToHeadMap.get(o.office_key) ?? "",
+  }));
+}
+
 /** Default role template for a clearance type (admin-managed master list). */
 export async function listClearanceTypeTemplateDirect(
   campusName: string,
-  type: "internal" | "graduating" | "non_graduating"
+  type: string
 ): Promise<{ officeKey: string; title: string; sortOrder: number }[]> {
   const supabase = createAdminClient();
   if (!supabase) {

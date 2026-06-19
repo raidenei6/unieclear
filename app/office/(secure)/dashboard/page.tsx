@@ -18,29 +18,53 @@ import {
 import {
   listOfficeEvaluationsDirect,
   listOfficeRequirementsDirect,
+  listClearanceTypesDirect,
+  listOfficeClearanceTypesDirect,
+  listOfficeClearancesDirect,
 } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
+import { unstable_noStore } from "next/cache";
 
 export default async function OfficeDashboardPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  unstable_noStore();
   await requireOffice();
   const session = await getSession();
   const params = await searchParams;
+
+  // Get office clearances first to determine which clearance to load
+  const officeClearances = await listOfficeClearancesDirect(
+    session?.campus ?? "",
+    session?.office ?? ""
+  );
+
+  // If no clearanceId is provided in params, use the first available office clearance
+  const clearanceId = params.clearanceId
+    ? Number.parseInt(params.clearanceId, 10)
+    : (officeClearances.length > 0 ? officeClearances[0].clearanceId : undefined);
 
   const data = await listOfficeEvaluationsDirect(
     session?.campus ?? "",
     session?.office ?? "",
     {
-      schoolYear: params.schoolYear ?? DEFAULT_SCHOOL_YEAR,
-      semester: params.semester ?? DEFAULT_SEMESTER,
+      schoolYear: params.schoolYear,
+      semester: params.semester,
+      clearanceId: clearanceId,
     }
   );
 
   const requirements = await listOfficeRequirementsDirect(
+    session?.campus ?? "",
+    session?.office ?? ""
+  );
+
+  const clearanceTypes = await listClearanceTypesDirect();
+
+  const officeClearanceTypes = await listOfficeClearanceTypesDirect(
     session?.campus ?? "",
     session?.office ?? ""
   );
@@ -57,6 +81,9 @@ export default async function OfficeDashboardPage({
       officeName={getOfficeLabel(session?.office)}
       officeKey={session?.office ?? ""}
       requirements={requirements}
+      clearanceTypes={clearanceTypes}
+      officeClearanceTypes={officeClearanceTypes}
+      officeClearances={officeClearances}
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
       onUnclearAll={unclearAllStudents}

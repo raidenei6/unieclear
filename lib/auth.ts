@@ -31,14 +31,22 @@ export async function getSession(): Promise<SessionUser | null> {
   const supabase = await createClient();
 
   if (supabase) {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    if (user) {
-      const { resolveUserProfile } = await import("@/lib/user-profile");
-      const profile = await resolveUserProfile(user);
-      if (profile) return profile;
+      if (user) {
+        const { resolveUserProfile } = await import("@/lib/user-profile");
+        const profile = await resolveUserProfile(user);
+        if (profile) return profile;
+        // If profile resolution failed (e.g., missing campus), log it but still try dev session
+        console.warn(
+          `[auth] Could not resolve profile for user ${user.id}. Checking dev session.`
+        );
+      }
+    } catch (error) {
+      console.warn(`[auth] Error resolving Supabase session:`, error);
     }
   }
 
@@ -48,7 +56,10 @@ export async function getSession(): Promise<SessionUser | null> {
 export async function requireSession(): Promise<SessionUser> {
   const session = await getSession();
   if (!session) {
-    throw new Error("Unauthorized");
+    console.error("[auth] requireSession failed - no session available");
+    throw new Error(
+      "Your session has expired. Please log in again."
+    );
   }
   return session;
 }

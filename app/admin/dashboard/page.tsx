@@ -8,12 +8,14 @@ import {
 import { listOfficesDirect } from "@/lib/supabase/queries";
 import type { AdminDashboardStats, AdminUser } from "@/types/eclearance";
 import { AdminDashboardView } from "./_components/admin-dashboard-view";
+import { unstable_noStore } from "next/cache";
 
 export default async function AdminDashboardPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+  unstable_noStore();
   const session = await getSession();
   if (!session) {
     redirect("/");

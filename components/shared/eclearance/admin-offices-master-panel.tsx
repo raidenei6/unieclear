@@ -40,14 +40,15 @@ export function AdminOfficesMasterPanel({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [createForm, setCreateForm] = useState({ office_key: "", title: "", sort_order: 0 });
-  const [editForm, setEditForm] = useState({ title: "", is_active: true, sort_order: 0 });
+  const [createForm, setCreateForm] = useState({ office_key: "", title: "" });
+  const [editForm, setEditForm] = useState({ title: "", is_active: true });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      await onCreate(createForm);
+      const maxSortOrder = offices.length > 0 ? Math.max(...offices.map((o) => o.sortOrder)) : 0;
+      await onCreate({ ...createForm, sort_order: maxSortOrder + 1 });
       setOffices((prev) => [
         ...prev,
         {
@@ -55,10 +56,10 @@ export function AdminOfficesMasterPanel({
           officeKey: createForm.office_key,
           title: createForm.title,
           isActive: true,
-          sortOrder: createForm.sort_order ?? 0,
+          sortOrder: maxSortOrder + 1,
         },
       ]);
-      setCreateForm({ office_key: "", title: "", sort_order: 0 });
+      setCreateForm({ office_key: "", title: "" });
       setShowCreate(false);
     } catch (error) {
       console.error("Failed to create office:", error);
@@ -69,7 +70,7 @@ export function AdminOfficesMasterPanel({
 
   const handleEdit = (office: OfficeRow) => {
     setEditingId(office.id);
-    setEditForm({ title: office.title, is_active: office.isActive, sort_order: office.sortOrder });
+    setEditForm({ title: office.title, is_active: office.isActive });
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -81,7 +82,7 @@ export function AdminOfficesMasterPanel({
       setOffices((prev) =>
         prev.map((o) =>
           o.id === editingId
-            ? { ...o, title: editForm.title, isActive: editForm.is_active, sortOrder: editForm.sort_order }
+            ? { ...o, title: editForm.title, isActive: editForm.is_active }
             : o
         )
       );
@@ -121,7 +122,7 @@ export function AdminOfficesMasterPanel({
         {showCreate && (
           <form onSubmit={handleCreate} className="mb-6 p-4 border rounded-lg space-y-4">
             <h3 className="font-semibold">Create New Office</h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm mb-2">Office Key</label>
                 <Input
@@ -138,15 +139,6 @@ export function AdminOfficesMasterPanel({
                   onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
                   placeholder="e.g. Library"
                   required
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-2">Sort Order</label>
-                <Input
-                  type="number"
-                  value={createForm.sort_order}
-                  onChange={(e) => setCreateForm({ ...createForm, sort_order: parseInt(e.target.value) || 0 })}
-                  min="0"
                 />
               </div>
             </div>
@@ -167,7 +159,6 @@ export function AdminOfficesMasterPanel({
               <TableHead>Key</TableHead>
               <TableHead>Title</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Order</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
@@ -200,19 +191,6 @@ export function AdminOfficesMasterPanel({
                     <Badge variant={office.isActive ? "active" : "inactive"}>
                       {office.isActive ? "Active" : "Inactive"}
                     </Badge>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {editingId === office.id ? (
-                    <Input
-                      type="number"
-                      value={editForm.sort_order}
-                      onChange={(e) => setEditForm({ ...editForm, sort_order: parseInt(e.target.value) || 0 })}
-                      min="0"
-                      className="w-20"
-                    />
-                  ) : (
-                    office.sortOrder
                   )}
                 </TableCell>
                 <TableCell className="text-right">
