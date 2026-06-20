@@ -125,6 +125,62 @@ export async function POST(
       console.error("Failed to update profile:", profileError);
     }
 
+    // Fetch current staff user to get old name for username lookup
+    const { data: currentStaffUser, error: currentStaffError } = await supabase
+      .from("staff_users")
+      .select("first_name, last_name, email")
+      .eq("ismis_id", userId)
+      .maybeSingle();
+
+    if (currentStaffError) {
+      console.error("Failed to fetch current staff user:", currentStaffError);
+    }
+
+    // Construct old username from current staff user data
+    const oldUsername = currentStaffUser
+      ? `${currentStaffUser.first_name.toLowerCase()}.${currentStaffUser.last_name.toLowerCase()}`
+      : `${firstName.toLowerCase()}.${lastName.toLowerCase()}`;
+
+    // Fetch current user record from users table using old username
+    const { data: currentUser, error: currentUserError } = await supabase
+      .from("users")
+      .select("username, user_id")
+      .eq("username", oldUsername)
+      .maybeSingle();
+
+    // If not found by old username, try to find by email
+    let userRecord = currentUser;
+    if (!userRecord && email?.trim()) {
+      const { data: userByEmail } = await supabase
+        .from("users")
+        .select("username, user_id")
+        .eq("email", email.trim())
+        .maybeSingle();
+      userRecord = userByEmail;
+    }
+
+    // Update users table
+    if (userRecord) {
+      const usersData: any = {
+        first_name: firstName,
+        last_name: lastName,
+        role: role,
+      };
+
+      if (email?.trim()) {
+        usersData.email = email.trim();
+      }
+
+      const { error: usersError } = await supabase
+        .from("users")
+        .update(usersData)
+        .eq("username", userRecord.username);
+
+      if (usersError) {
+        console.error("Failed to update users table:", usersError);
+      }
+    }
+
     // Fetch auth_user_id and user_uuid for system access
     const { data: staffUser, error: staffFetchError } = await supabase
       .from("staff_users")
@@ -132,14 +188,18 @@ export async function POST(
       .eq("ismis_id", userId)
       .maybeSingle();
 
-    const { data: userRecord, error: userFetchError } = await supabase
-      .from("users")
-      .select("user_id")
-      .eq("username", `${firstName.toLowerCase()}.${lastName.toLowerCase()}`)
-      .maybeSingle();
+    // Use the user_id from the fetched user record or fetch it
+    let userUuid = userRecord?.user_id;
+    if (!userUuid && email?.trim()) {
+      const { data: userByLatestEmail } = await supabase
+        .from("users")
+        .select("user_id")
+        .eq("email", email.trim())
+        .maybeSingle();
+      userUuid = userByLatestEmail?.user_id;
+    }
 
     const authUserId = staffUser?.auth_user_id;
-    const userUuid = userRecord?.user_id;
 
     // Update system access - delete existing and insert new
     const { error: deleteError } = await supabase

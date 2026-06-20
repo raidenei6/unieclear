@@ -3,9 +3,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id } = await params;
     const supabase = createAdminClient();
     if (!supabase) {
       return NextResponse.json(
@@ -29,7 +30,7 @@ export async function PATCH(
       .from("postgraduate_education_titles")
       .select("id")
       .eq("title", title.trim())
-      .neq("id", parseInt(params.id))
+      .neq("id", parseInt(id))
       .maybeSingle();
 
     if (existing) {
@@ -44,7 +45,7 @@ export async function PATCH(
       .update({
         title: title.trim(),
       })
-      .eq("id", parseInt(params.id))
+      .eq("id", parseInt(id))
       .select()
       .single();
 
@@ -67,9 +68,10 @@ export async function PATCH(
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id } = await params;
     const supabase = createAdminClient();
     if (!supabase) {
       return NextResponse.json(
@@ -81,7 +83,7 @@ export async function DELETE(
     const { error } = await supabase
       .from("postgraduate_education_titles")
       .delete()
-      .eq("id", parseInt(params.id));
+      .eq("id", parseInt(id));
 
     if (error) {
       return NextResponse.json(

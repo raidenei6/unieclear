@@ -63,6 +63,7 @@ export type AdminUser = {
   campus: string;
   status: string;
   office?: string;
+  officeTitle?: string;
   studentId?: string;
   ismisId?: string;
   college?: string;

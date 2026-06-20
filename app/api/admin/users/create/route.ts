@@ -288,6 +288,15 @@ export async function POST(request: NextRequest) {
       console.error("Failed to insert into users table:", usersError);
     }
 
+    // Fetch the user_id from users table for system access
+    const { data: userRecord, error: userFetchError } = await supabase
+      .from("users")
+      .select("user_id")
+      .eq("username", username)
+      .maybeSingle();
+
+    const userUuid = userRecord?.user_id;
+
     // Insert system access records
     // Fetch system IDs from systems table
     const { data: systemsData, error: systemsError } = await supabase
@@ -312,6 +321,8 @@ export async function POST(request: NextRequest) {
           user_type: "staff",
           user_id: userId,
           system_id: systemId,
+          auth_user_id: authUserId,
+          user_uuid: userUuid,
         };
       })
       .filter((record: any) => record !== null);

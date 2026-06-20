@@ -87,6 +87,7 @@ export function CreateClearanceView({
       );
     } catch (error) {
       console.error("Failed to load template:", error);
+      setRoles([]);
     }
   };
 
@@ -215,7 +216,7 @@ export function CreateClearanceView({
 
   // Load initial template on mount
   useEffect(() => {
-    loadTemplate("internal");
+    loadTemplate(clearanceType);
   }, []);
 
   return (

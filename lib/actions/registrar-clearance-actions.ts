@@ -142,7 +142,25 @@ async function getRosterStudentsForPeriod(
     );
   }
 
-  return members.map((m) => ({ school_id: m.school_id }));
+  // Fetch student year levels for filtering
+  const schoolIds = members.map((m: any) => m.school_id);
+  const { data: studentsData, error: studentsError } = await supabase
+    .from("students")
+    .select("school_id, year_level")
+    .in("school_id", schoolIds);
+
+  if (studentsError) {
+    throw new Error(`Failed to fetch student year levels: ${studentsError.message}`);
+  }
+
+  const studentYearMap = new Map(
+    (studentsData ?? []).map((s: any) => [s.school_id, s.year_level])
+  );
+
+  return members.map((m: any) => ({
+    school_id: m.school_id,
+    year_level: studentYearMap.get(m.school_id),
+  }));
 }
 
 /**
@@ -261,6 +279,12 @@ export async function createClearanceCycle(
       validated.semester
     );
 
+    // Filter students by year level based on clearance type
+    let filteredStudents = students;
+    if (validated.clearanceType === 'graduating') {
+      filteredStudents = students.filter((s: any) => s.year_level === '4th Year');
+    }
+
     // Deactivate other active clearances of the SAME type for this campus
     // (each type runs at most one active clearance at a time).
     await supabase
@@ -322,7 +346,7 @@ export async function createClearanceCycle(
     }
 
     // Create student clearance records
-    const studentClearanceInserts = students.map((student) => ({
+    const studentClearanceInserts = filteredStudents.map((student) => ({
       school_id: student.school_id,
       clearance_id: clearance.clearance_id,
       overall_status: "pending",

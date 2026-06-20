@@ -129,25 +129,29 @@ export async function listAdminUsersDirect(
   const { data: campuses } = await supabase.from("campuses").select("id, name");
   const campusMap = new Map((campuses ?? []).map((c) => [c.id, c.name]));
 
+  // Fetch office titles for mapping
+  const { data: offices } = await supabase.from("offices").select("office_key, title");
+  const officeTitleMap = new Map((offices ?? []).map((o) => [o.office_key, o.title]));
+
   // Fetch postgraduate education titles for mapping
   const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
   const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
 
-  // Fetch system access data
+  // Fetch system access data with system titles
   const { data: systemAccessData } = await supabase
     .from("system_access")
-    .select("user_id, user_type, systems!inner(system_key)");
+    .select("user_id, user_type, systems!inner(system_key, title)");
 
-  // Create system access map
+  // Create system access map with titles
   const systemAccessMap = new Map<number, string[]>();
   (systemAccessData ?? []).forEach((sa: any) => {
     const userId = sa.user_id;
-    const systemKey = sa.systems?.system_key;
-    if (userId && systemKey) {
+    const systemTitle = sa.systems?.title;
+    if (userId && systemTitle) {
       if (!systemAccessMap.has(userId)) {
         systemAccessMap.set(userId, []);
       }
-      systemAccessMap.get(userId)!.push(systemKey);
+      systemAccessMap.get(userId)!.push(systemTitle);
     }
   });
 
@@ -178,8 +182,9 @@ export async function listAdminUsersDirect(
   // Convert staff users to AdminUser
   if (staffUsers) {
     staffUsers.forEach((staff) => {
+      const officeTitle = staff.office ? officeTitleMap.get(staff.office) : undefined;
       const roleLabel = staff.role === "office"
-        ? `Office Staff — ${getOfficeLabel(staff.office) || staff.office}`
+        ? "Office Staff"
         : ROLE_LABELS[staff.role as Role] ?? staff.role;
       const postgraduateTitle = staff.postgraduate_education_id
         ? postgraduateTitleMap.get(staff.postgraduate_education_id)
@@ -192,6 +197,7 @@ export async function listAdminUsersDirect(
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
         office: staff.role === "office" ? staff.office : undefined,
+        officeTitle: officeTitle ?? undefined,
         postgraduateTitle: postgraduateTitle ?? undefined,
         systemAccess: systemAccessMap.get(Number(staff.ismis_id)),
       });

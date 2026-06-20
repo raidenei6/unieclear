@@ -264,6 +264,7 @@ export function AdminUsersPanel({
                     <TableHead>Name</TableHead>
                     <TableHead>ID</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Office</TableHead>
                     <TableHead>Postgraduate Education</TableHead>
                     <TableHead>System Access</TableHead>
                     {!fixedCampus && <TableHead>Campus</TableHead>}
@@ -280,11 +281,14 @@ export function AdminUsersPanel({
                       </TableCell>
                       <TableCell>{user.role}</TableCell>
                       <TableCell>
+                        {user.officeTitle || "-"}
+                      </TableCell>
+                      <TableCell>
                         {user.postgraduateTitle || "-"}
                       </TableCell>
                       <TableCell>
                         {user.systemAccess && user.systemAccess.length > 0
-                          ? user.systemAccess.map((s) => s.toUpperCase()).join(", ")
+                          ? user.systemAccess.join(", ")
                           : "-"}
                       </TableCell>
                       {!fixedCampus && <TableCell>{user.campus}</TableCell>}
