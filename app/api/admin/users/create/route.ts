@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
+import bcrypt from "bcrypt";
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,6 +26,7 @@ export async function POST(request: NextRequest) {
       campus,
       office,
       systems,
+      postgraduateEducationId,
     } = body;
 
     // Validate required fields
@@ -213,6 +215,9 @@ export async function POST(request: NextRequest) {
     if (email?.trim()) {
       profileData.email = email.trim();
     }
+    if (postgraduateEducationId) {
+      profileData.postgraduate_education_id = postgraduateEducationId;
+    }
 
     const { error: profileError } = await supabase
       .from("profiles")
@@ -244,6 +249,9 @@ export async function POST(request: NextRequest) {
     if (email?.trim()) {
       staffUserData.email = email.trim();
     }
+    if (postgraduateEducationId) {
+      staffUserData.postgraduate_education_id = postgraduateEducationId;
+    }
 
     const { error: insertError } = await supabase
       .from("staff_users")
@@ -258,10 +266,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Insert into users table
+    const hashedPassword = await bcrypt.hash(password, 10);
     const usersData: any = {
       username: username,
       email: emailToUse,
-      password: password,
+      password: hashedPassword,
       first_name: firstName,
       middle_name: null,
       last_name: lastName,

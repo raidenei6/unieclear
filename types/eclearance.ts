@@ -69,6 +69,8 @@ export type AdminUser = {
   course?: string;
   year?: string;
   email?: string;
+  postgraduateTitle?: string;
+  systemAccess?: string[];
 };
 
 export type AdminDashboardStats = {
@@ -200,6 +202,7 @@ export type CreateUserInput = {
   course?: string;
   year?: string;
   office?: string;
+  postgraduateEducationId?: number;
 };
 
 export type CreateUserResult = {

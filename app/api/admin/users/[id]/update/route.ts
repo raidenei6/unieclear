@@ -125,6 +125,22 @@ export async function POST(
       console.error("Failed to update profile:", profileError);
     }
 
+    // Fetch auth_user_id and user_uuid for system access
+    const { data: staffUser, error: staffFetchError } = await supabase
+      .from("staff_users")
+      .select("auth_user_id")
+      .eq("ismis_id", userId)
+      .maybeSingle();
+
+    const { data: userRecord, error: userFetchError } = await supabase
+      .from("users")
+      .select("user_id")
+      .eq("username", `${firstName.toLowerCase()}.${lastName.toLowerCase()}`)
+      .maybeSingle();
+
+    const authUserId = staffUser?.auth_user_id;
+    const userUuid = userRecord?.user_id;
+
     // Update system access - delete existing and insert new
     const { error: deleteError } = await supabase
       .from("system_access")
@@ -159,6 +175,8 @@ export async function POST(
           user_type: "staff",
           user_id: userId,
           system_id: systemId,
+          auth_user_id: authUserId,
+          user_uuid: userUuid,
         };
       })
       .filter((record: any) => record !== null);

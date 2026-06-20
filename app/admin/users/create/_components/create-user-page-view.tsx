@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Save } from "lucide-react";
+import { Loader2, Save, Eye, EyeOff } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -24,6 +24,7 @@ interface CreateUserPageViewProps {
   officeOptions: { value: string; label: string }[];
   systemOptions: { value: string; label: string }[];
   roleOptions: { value: string; label: string }[];
+  postgraduateEducationOptions: { value: string; label: string }[];
 }
 
 export function CreateUserPageView({
@@ -31,6 +32,7 @@ export function CreateUserPageView({
   officeOptions,
   systemOptions,
   roleOptions,
+  postgraduateEducationOptions,
 }: CreateUserPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -45,6 +47,7 @@ export function CreateUserPageView({
     campus: string;
     office: string;
     systems: string[];
+    postgraduateEducationId: string;
   }>({
     firstName: "",
     lastName: "",
@@ -55,10 +58,20 @@ export function CreateUserPageView({
     campus: assignedCampus,
     office: "",
     systems: ["uecs"], // Default to UECS
+    postgraduateEducationId: "",
   });
 
   const [formError, setFormError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const capitalizeFirstLetter = (str: string) => {
+    return str
+      .toLowerCase()
+      .split(' ')
+      .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -109,6 +122,7 @@ export function CreateUserPageView({
             campus: formData.campus,
             office: formData.office,
             systems: formData.systems,
+            postgraduateEducationId: formData.postgraduateEducationId ? parseInt(formData.postgraduateEducationId) : undefined,
           }),
         });
 
@@ -174,7 +188,7 @@ export function CreateUserPageView({
                 <Input
                   value={formData.firstName ?? ""}
                   onChange={(e) =>
-                    setFormData({ ...formData, firstName: e.target.value })
+                    setFormData({ ...formData, firstName: capitalizeFirstLetter(e.target.value) })
                   }
                   autoComplete="given-name"
                   required
@@ -187,7 +201,7 @@ export function CreateUserPageView({
                 <Input
                   value={formData.lastName ?? ""}
                   onChange={(e) =>
-                    setFormData({ ...formData, lastName: e.target.value })
+                    setFormData({ ...formData, lastName: capitalizeFirstLetter(e.target.value) })
                   }
                   autoComplete="family-name"
                   required
@@ -211,16 +225,31 @@ export function CreateUserPageView({
 
               <div>
                 <label className="block text-sm mb-2">Password *</label>
-                <Input
-                  type="password"
-                  value={formData.password ?? ""}
-                  onChange={(e) =>
-                    setFormData({ ...formData, password: e.target.value })
-                  }
-                  required
-                  minLength={8}
-                  disabled={isCreating}
-                />
+                <div className="relative">
+                  <Input
+                    type={showPassword ? "text" : "password"}
+                    value={formData.password ?? ""}
+                    onChange={(e) =>
+                      setFormData({ ...formData, password: e.target.value })
+                    }
+                    required
+                    minLength={8}
+                    disabled={isCreating}
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    disabled={isCreating}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="w-5 h-5" />
+                    ) : (
+                      <Eye className="w-5 h-5" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -257,6 +286,19 @@ export function CreateUserPageView({
                   />
                 </div>
               )}
+
+              <div>
+                <label className="block text-sm mb-2">Postgraduate Education Title</label>
+                <CustomSelect
+                  value={formData.postgraduateEducationId}
+                  onChange={(value) =>
+                    setFormData({ ...formData, postgraduateEducationId: value })
+                  }
+                  options={postgraduateEducationOptions}
+                  placeholder="Select Postgraduate Education Title (optional)"
+                  maxVisibleOptions={8}
+                />
+              </div>
             </div>
 
             <div>

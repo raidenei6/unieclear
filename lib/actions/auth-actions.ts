@@ -7,11 +7,12 @@ import {
   isSupabaseConfigured,
   setDevSession,
 } from "@/lib/auth";
-import { CAMPUS_NAME_BY_ID, ROLE_HOME, ROLES } from "@/lib/constants";
+import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLE_HOME, ROLES } from "@/lib/constants";
 import { findDevUser } from "@/lib/dev-user-registry";
 import { logServerError } from "@/lib/logging";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { checkUserSystemAccess } from "@/lib/supabase/queries";
 import { resolveUserProfile } from "@/lib/user-profile";
 import { LoginSchema } from "@/lib/validators/auth";
 import type { DevAccount } from "@/lib/dev-user-registry";
@@ -160,6 +161,27 @@ export async function signIn(formData: FormData) {
         };
       }
 
+      // Check system access - user must have access to "uecs" (clearance system)
+      const campusId = CAMPUS_ID_BY_NAME[profile.campus];
+      if (campusId) {
+        const userId = Number.parseInt(profile.userId, 10);
+        const userType = profile.role === ROLES.STUDENT ? "student" : "staff";
+        
+        if (!Number.isNaN(userId)) {
+          const hasSystemAccess = await checkUserSystemAccess(userId, userType, "uecs", campusId);
+          if (!hasSystemAccess) {
+            await supabase.auth.signOut();
+            return {
+              error: {
+                _form: [
+                  "You do not have access to the E-Clearance System. Please contact your administrator to grant system access.",
+                ],
+              },
+            };
+          }
+        }
+      }
+
       // Validate role if expectedRole is provided
       if (expectedRole && profile.role !== expectedRole) {
         await supabase.auth.signOut();
@@ -293,6 +315,27 @@ export async function signInFaculty(formData: FormData) {
                   ],
                 },
               };
+            }
+
+            // Check system access - user must have access to "uecs" (clearance system)
+            const campusId = CAMPUS_ID_BY_NAME[profile.campus];
+            if (campusId) {
+              const userId = Number.parseInt(profile.userId, 10);
+              const userType = profile.role === ROLES.STUDENT ? "student" : "staff";
+              
+              if (!Number.isNaN(userId)) {
+                const hasSystemAccess = await checkUserSystemAccess(userId, userType, "uecs", campusId);
+                if (!hasSystemAccess) {
+                  await supabase.auth.signOut();
+                  return {
+                    error: {
+                      _form: [
+                        "You do not have access to the E-Clearance System. Please contact your administrator to grant system access.",
+                      ],
+                    },
+                  };
+                }
+              }
             }
 
             // Only allow office and registrar roles

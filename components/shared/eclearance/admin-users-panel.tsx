@@ -264,6 +264,8 @@ export function AdminUsersPanel({
                     <TableHead>Name</TableHead>
                     <TableHead>ID</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Postgraduate Education</TableHead>
+                    <TableHead>System Access</TableHead>
                     {!fixedCampus && <TableHead>Campus</TableHead>}
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -277,6 +279,14 @@ export function AdminUsersPanel({
                         {getAccountLoginId(user)}
                       </TableCell>
                       <TableCell>{user.role}</TableCell>
+                      <TableCell>
+                        {user.postgraduateTitle || "-"}
+                      </TableCell>
+                      <TableCell>
+                        {user.systemAccess && user.systemAccess.length > 0
+                          ? user.systemAccess.map((s) => s.toUpperCase()).join(", ")
+                          : "-"}
+                      </TableCell>
                       {!fixedCampus && <TableCell>{user.campus}</TableCell>}
                       <TableCell>
                         <Badge

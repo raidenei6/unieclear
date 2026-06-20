@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { listOfficesDirect, listSystemsDirect, listRolesDirect } from "@/lib/supabase/queries";
+import { listOfficesDirect, listSystemsDirect, listRolesDirect, listPostgraduateEducationTitlesDirect } from "@/lib/supabase/queries";
 import { CreateUserPageView } from "./_components/create-user-page-view";
 
 export default async function CreateUserPage() {
@@ -27,12 +27,19 @@ export default async function CreateUserPage() {
     label: r.display_name,
   }));
 
+  const postgraduateEducationTitles = await listPostgraduateEducationTitlesDirect();
+  const postgraduateEducationOptions = postgraduateEducationTitles.map((pet) => ({
+    value: String(pet.id),
+    label: pet.title,
+  }));
+
   return (
     <CreateUserPageView
       assignedCampus={assignedCampus}
       officeOptions={officeOptions}
       systemOptions={systemOptions}
       roleOptions={roleOptions}
+      postgraduateEducationOptions={postgraduateEducationOptions}
     />
   );
 }

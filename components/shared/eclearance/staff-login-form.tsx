@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState } from "react";
-import { GraduationCap } from "lucide-react";
+import { useActionState, useState } from "react";
+import { GraduationCap, Eye, EyeOff } from "lucide-react";
 import { signIn } from "@/lib/actions/auth-actions";
 import { Card } from "@/components/shared/eclearance/Card";
 import { Input } from "@/components/shared/eclearance/Input";
@@ -18,6 +18,7 @@ async function loginAction(_prev: unknown, formData: FormData) {
 
 export function StaffLoginForm() {
   const [state, formAction, isPending] = useActionState(loginAction, null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const formError =
     state && typeof state === "object" && "error" in state
@@ -60,13 +61,27 @@ export function StaffLoginForm() {
 
             <div>
               <label className="block text-sm mb-2">Password</label>
-              <Input
-                name="password"
-                type="password"
-                placeholder="Enter your password"
-                autoComplete="current-password"
-                required
-              />
+              <div className="relative">
+                <Input
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Enter your password"
+                  autoComplete="current-password"
+                  required
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-5 h-5" />
+                  ) : (
+                    <Eye className="w-5 h-5" />
+                  )}
+                </button>
+              </div>
             </div>
 
             <Button type="submit" className="w-full" disabled={isPending}>

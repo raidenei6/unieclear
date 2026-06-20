@@ -103,7 +103,7 @@ export async function listAdminUsersDirect(
   // Fetch students with auth_user_id
   let studentQuery = supabase
     .from("students")
-    .select("school_id, last_name, first_name, college, course, year_level, status, campus_id, auth_user_id")
+    .select("school_id, last_name, first_name, college, course, year_level, status, campus_id, auth_user_id, postgraduate_education_id")
     .eq("status", "active")
     .not("auth_user_id", "is", null);
 
@@ -116,7 +116,7 @@ export async function listAdminUsersDirect(
   // Fetch staff users (show all, not just those with auth_user_id)
   let staffQuery = supabase
     .from("staff_users")
-    .select("ismis_id, first_name, last_name, role, office, status, campus_id, auth_user_id")
+    .select("ismis_id, first_name, last_name, role, office, status, campus_id, auth_user_id, postgraduate_education_id")
     .eq("status", "active");
 
   if (campusId) {
@@ -129,11 +129,36 @@ export async function listAdminUsersDirect(
   const { data: campuses } = await supabase.from("campuses").select("id, name");
   const campusMap = new Map((campuses ?? []).map((c) => [c.id, c.name]));
 
+  // Fetch postgraduate education titles for mapping
+  const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
+  const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
+
+  // Fetch system access data
+  const { data: systemAccessData } = await supabase
+    .from("system_access")
+    .select("user_id, user_type, systems!inner(system_key)");
+
+  // Create system access map
+  const systemAccessMap = new Map<number, string[]>();
+  (systemAccessData ?? []).forEach((sa: any) => {
+    const userId = sa.user_id;
+    const systemKey = sa.systems?.system_key;
+    if (userId && systemKey) {
+      if (!systemAccessMap.has(userId)) {
+        systemAccessMap.set(userId, []);
+      }
+      systemAccessMap.get(userId)!.push(systemKey);
+    }
+  });
+
   const users: AdminUser[] = [];
 
   // Convert students to AdminUser
   if (students) {
     students.forEach((student) => {
+      const postgraduateTitle = student.postgraduate_education_id
+        ? postgraduateTitleMap.get(student.postgraduate_education_id)
+        : undefined;
       users.push({
         id: Number(student.school_id),
         name: `${student.first_name} ${student.last_name}`,
@@ -144,6 +169,8 @@ export async function listAdminUsersDirect(
         college: student.college,
         course: student.course,
         year: student.year_level,
+        postgraduateTitle: postgraduateTitle ?? undefined,
+        systemAccess: systemAccessMap.get(Number(student.school_id)),
       });
     });
   }
@@ -154,6 +181,9 @@ export async function listAdminUsersDirect(
       const roleLabel = staff.role === "office"
         ? `Office Staff — ${getOfficeLabel(staff.office) || staff.office}`
         : ROLE_LABELS[staff.role as Role] ?? staff.role;
+      const postgraduateTitle = staff.postgraduate_education_id
+        ? postgraduateTitleMap.get(staff.postgraduate_education_id)
+        : undefined;
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
@@ -162,6 +192,8 @@ export async function listAdminUsersDirect(
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
         office: staff.role === "office" ? staff.office : undefined,
+        postgraduateTitle: postgraduateTitle ?? undefined,
+        systemAccess: systemAccessMap.get(Number(staff.ismis_id)),
       });
     });
   }
@@ -253,6 +285,70 @@ export async function listClearanceTypesDirect() {
   }
 
   return clearanceTypes ?? [];
+}
+
+export async function listPostgraduateEducationTitlesDirect() {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: postgraduateEducationTitles, error } = await supabase
+    .from("postgraduate_education_titles")
+    .select("*")
+    .order("title", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch postgraduate education titles: ${error.message}`);
+  }
+
+  return postgraduateEducationTitles ?? [];
+}
+
+/**
+ * Check if a user has access to a specific system
+ * @param userId - The user's ISMIS ID (for staff) or school ID (for students)
+ * @param userType - Either "staff" or "student"
+ * @param systemKey - The system key to check access for (e.g., "uecs")
+ * @param campusId - The campus ID to check system access within
+ */
+export async function checkUserSystemAccess(
+  userId: number,
+  userType: "staff" | "student",
+  systemKey: string,
+  campusId: number
+): Promise<boolean> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  // Get the system ID for the given system key
+  const { data: system, error: systemError } = await supabase
+    .from("systems")
+    .select("id")
+    .eq("system_key", systemKey)
+    .eq("campus_id", campusId)
+    .maybeSingle();
+
+  if (systemError || !system) {
+    return false;
+  }
+
+  // Check if user has access to this system
+  const { data: systemAccess, error: accessError } = await supabase
+    .from("system_access")
+    .select("*")
+    .eq("user_type", userType)
+    .eq("user_id", userId)
+    .eq("system_id", system.id)
+    .maybeSingle();
+
+  if (accessError) {
+    return false;
+  }
+
+  return !!systemAccess;
 }
 
 export async function listOfficeClearanceTypesDirect(

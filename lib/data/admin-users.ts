@@ -35,8 +35,8 @@ function roleDisplayLabel(role: Role, office?: string, officeTitleMap?: Map<stri
 
 function roleFilterKey(roleLabel: string): string {
   const lower = roleLabel.toLowerCase();
-  if (lower.includes("student")) return "student";
   if (lower.includes("office")) return "office";
+  if (lower.includes("student")) return "student";
   if (lower.includes("registrar")) return "registrar";
   if (lower.includes("admin")) return "admin";
   if (lower.includes("sds")) return "sds_admin";
