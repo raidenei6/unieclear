@@ -11,13 +11,7 @@ import {
   unclearAllStudents,
 } from "@/lib/actions/office-evaluation-actions";
 import {
-  createOfficeRequirement,
-  updateOfficeRequirement,
-  deleteOfficeRequirement,
-} from "@/lib/actions/office-requirement-actions";
-import {
   listOfficeEvaluationsDirect,
-  listOfficeRequirementsDirect,
   listClearanceTypesDirect,
   listOfficeClearanceTypesDirect,
   listOfficeClearancesDirect,
@@ -57,11 +51,6 @@ export default async function OfficeDashboardPage({
     }
   );
 
-  const requirements = await listOfficeRequirementsDirect(
-    session?.campus ?? "",
-    session?.office ?? ""
-  );
-
   const clearanceTypes = await listClearanceTypesDirect();
 
   const officeClearanceTypes = await listOfficeClearanceTypesDirect(
@@ -80,16 +69,12 @@ export default async function OfficeDashboardPage({
       campus={session?.campus ?? ""}
       officeName={getOfficeLabel(session?.office)}
       officeKey={session?.office ?? ""}
-      requirements={requirements}
       clearanceTypes={clearanceTypes}
       officeClearanceTypes={officeClearanceTypes}
       officeClearances={officeClearances}
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
       onUnclearAll={unclearAllStudents}
-      onCreateRequirement={createOfficeRequirement}
-      onUpdateRequirement={updateOfficeRequirement}
-      onDeleteRequirement={deleteOfficeRequirement}
     />
   );
 }

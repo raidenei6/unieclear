@@ -65,6 +65,7 @@ export const MENU: Partial<
   office: [
     { href: "/office/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/office/evaluations", label: "Student Evaluations", icon: FileCheck },
+    { href: "/office/requirements", label: "Requirements", icon: ClipboardList },
   ],
   student: [
     { href: "/student/dashboard", label: "My Clearance", icon: LayoutDashboard },

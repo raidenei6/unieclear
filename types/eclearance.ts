@@ -89,6 +89,7 @@ export type ClearanceCycle = {
   students: number;
   cleared: number;
   clearanceType?: ClearanceType;
+  roles?: ClearanceRoleLine[];
 };
 
 export type EvaluationStudent = {

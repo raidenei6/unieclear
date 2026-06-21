@@ -334,7 +334,7 @@ export function RegistrarDashboardView({
                             size="sm"
                             title="Edit"
                             disabled={isPending}
-                            onClick={() => openEdit(c)}
+                            onClick={() => router.push(`/registrar/clearances/create?clearanceId=${c.id}`)}
                           >
                             <Edit className="w-4 h-4" />
                           </Button>

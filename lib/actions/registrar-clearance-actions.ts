@@ -220,6 +220,77 @@ export async function getClearanceTemplate(
   }
 }
 
+export async function getClearanceById(clearanceId: number): Promise<ClearanceCycle | null> {
+  const campusName = await requireRegistrarCampus();
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Failed to create admin client");
+  }
+
+  try {
+    // Get campus_id from campus name
+    const { data: campusData } = await supabase
+      .from("campuses")
+      .select("id")
+      .eq("name", campusName)
+      .single();
+
+    if (!campusData) {
+      throw new Error(`Campus not found: ${campusName}`);
+    }
+
+    const campusId = campusData.id;
+
+    const { data: clearance, error } = await supabase
+      .from("clearances")
+      .select("*")
+      .eq("clearance_id", clearanceId)
+      .eq("campus_id", campusId)
+      .single();
+
+    if (error) throw error;
+    if (!clearance) return null;
+
+    console.log("Clearance data:", clearance);
+
+    // Fetch the actual offices assigned to this clearance
+    const { data: clearanceOffices, error: officesError } = await supabase
+      .from("clearance_offices")
+      .select("*")
+      .eq("clearance_id", clearanceId)
+      .order("sort_order", { ascending: true });
+
+    if (officesError) throw officesError;
+
+    console.log("Clearance offices:", clearanceOffices);
+
+    // Map database column names to TypeScript interface
+    const mappedRoles = clearanceOffices?.map((office: any) => ({
+      officeKey: office.office_key,
+      title: office.office_name,
+      headName: office.head_name || "",
+      sortOrder: office.sort_order || 0,
+    })) || [];
+
+    console.log("Mapped roles:", mappedRoles);
+
+    return {
+      id: clearance.clearance_id,
+      schoolYear: clearance.school_year,
+      semester: clearance.semester,
+      campus: campusName, // Use the campus name from the session
+      status: clearance.status || "Active",
+      students: clearance.students || 0,
+      cleared: clearance.cleared || 0,
+      clearanceType: clearance.clearance_type as ClearanceType,
+      roles: mappedRoles,
+    } as ClearanceCycle;
+  } catch (err) {
+    logServerError("getClearanceById", err);
+    throw err;
+  }
+}
+
 export async function createClearanceCycle(
   data: CreateClearanceInput
 ): Promise<{ clearance: ClearanceCycle; warning?: string }> {

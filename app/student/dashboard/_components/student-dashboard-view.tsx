@@ -38,6 +38,22 @@ function renderStatusBadge(status: string) {
   );
 }
 
+function formatDate(dateString: string | null | undefined): string {
+  if (!dateString) return "-";
+  try {
+    const date = new Date(dateString);
+    return date.toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return dateString;
+  }
+}
+
 export function StudentDashboardView({ data }: StudentDashboardViewProps) {
   const { studentInfo, clearanceData, offices, allClearances } = data;
   const router = useRouter();
@@ -195,7 +211,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                         {office.remarks || "-"}
                       </TableCell>
                       <TableCell className="px-6 py-4 text-[#4a4452]">
-                        {office.clearedDate || "-"}
+                        {formatDate(office.clearedDate)}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -222,7 +238,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
                     </div>
                     <div className="flex gap-2">
                       <dt className="text-[#4a4452] uppercase tracking-wide font-semibold shrink-0">Date Cleared:</dt>
-                      <dd className="text-[#271900]">{office.clearedDate || "-"}</dd>
+                      <dd className="text-[#271900]">{formatDate(office.clearedDate)}</dd>
                     </div>
                   </dl>
                 </li>

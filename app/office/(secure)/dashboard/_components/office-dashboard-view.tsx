@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle, Plus, Trash2, ClipboardList, ClipboardX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -29,7 +29,6 @@ import {
 import type {
   ClearanceCycle,
   EvaluationStudent,
-  OfficeRequirement,
   ClearanceTypeData,
 } from "@/types/eclearance";
 
@@ -43,7 +42,6 @@ interface OfficeDashboardViewProps {
   campus: string;
   officeName: string;
   officeKey: string;
-  requirements: OfficeRequirement[];
   clearanceTypes: ClearanceTypeData[];
   officeClearanceTypes: string[];
   officeClearances: Array<{
@@ -59,16 +57,6 @@ interface OfficeDashboardViewProps {
   ) => Promise<void>;
   onClearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onUnclearAll: (clearanceId: number, officeKey: string) => Promise<void>;
-  onCreateRequirement: (
-    title: string,
-    description?: string
-  ) => Promise<OfficeRequirement>;
-  onUpdateRequirement: (
-    id: number,
-    title: string,
-    description?: string
-  ) => Promise<OfficeRequirement>;
-  onDeleteRequirement: (id: number) => Promise<void>;
 }
 
 export function OfficeDashboardView({
@@ -81,16 +69,12 @@ export function OfficeDashboardView({
   campus,
   officeName,
   officeKey,
-  requirements: initialRequirements,
   clearanceTypes,
   officeClearanceTypes,
   officeClearances,
   onSaveEvaluation,
   onClearAll,
   onUnclearAll,
-  onCreateRequirement,
-  onUpdateRequirement,
-  onDeleteRequirement,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -122,88 +106,6 @@ export function OfficeDashboardView({
   const [modalSemester, setModalSemester] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
-
-  // Requirements broadcast to all students of this office.
-  const [requirements, setRequirements] = useState(initialRequirements);
-  const [showRequirementModal, setShowRequirementModal] = useState(false);
-  const [editingRequirement, setEditingRequirement] =
-    useState<OfficeRequirement | null>(null);
-  const [requirementTitle, setRequirementTitle] = useState("");
-  const [requirementDescription, setRequirementDescription] = useState("");
-  const [requirementError, setRequirementError] = useState<string | null>(null);
-  const [isSavingRequirement, startRequirementTransition] = useTransition();
-
-  useEffect(() => {
-    setRequirements(initialRequirements);
-  }, [initialRequirements]);
-
-  const openCreateRequirement = () => {
-    setEditingRequirement(null);
-    setRequirementTitle("");
-    setRequirementDescription("");
-    setRequirementError(null);
-    setShowRequirementModal(true);
-  };
-
-  const openEditRequirement = (req: OfficeRequirement) => {
-    setEditingRequirement(req);
-    setRequirementTitle(req.title);
-    setRequirementDescription(req.description);
-    setRequirementError(null);
-    setShowRequirementModal(true);
-  };
-
-  const handleSaveRequirement = () => {
-    setRequirementError(null);
-    if (!requirementTitle.trim()) {
-      setRequirementError("Title is required.");
-      return;
-    }
-    startRequirementTransition(async () => {
-      try {
-        if (editingRequirement) {
-          const updated = await onUpdateRequirement(
-            editingRequirement.id,
-            requirementTitle.trim(),
-            requirementDescription.trim()
-          );
-          setRequirements((prev) =>
-            prev.map((r) => (r.id === updated.id ? updated : r))
-          );
-        } else {
-          const created = await onCreateRequirement(
-            requirementTitle.trim(),
-            requirementDescription.trim()
-          );
-          setRequirements((prev) => [created, ...prev]);
-        }
-        setShowRequirementModal(false);
-        setEditingRequirement(null);
-      } catch (err) {
-        setRequirementError(
-          err instanceof Error ? err.message : "Failed to save requirement."
-        );
-      }
-    });
-  };
-
-  const handleDeleteRequirement = (req: OfficeRequirement) => {
-    if (
-      !confirm(`Delete requirement "${req.title}"? Students will no longer see it.`)
-    ) {
-      return;
-    }
-    startRequirementTransition(async () => {
-      try {
-        await onDeleteRequirement(req.id);
-        setRequirements((prev) => prev.filter((r) => r.id !== req.id));
-      } catch (err) {
-        setRequirementError(
-          err instanceof Error ? err.message : "Failed to delete requirement."
-        );
-      }
-    });
-  };
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -449,75 +351,6 @@ export function OfficeDashboardView({
           </CardContent>
         </Card>
       )}
-
-      {/* Requirements broadcast to all students */}
-      <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
-        <div className="p-6 border-b border-[#ffdea7] flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <ClipboardList className="h-5 w-5 text-[#4b1d8f]" />
-            <h3 className="font-bold text-[#271900] text-lg">Requirements</h3>
-            <span className="text-sm text-[#4a4452]">
-              sent to all students of {officeName}
-            </span>
-          </div>
-          <Button
-            onClick={openCreateRequirement}
-            disabled={isSavingRequirement}
-            className="px-4 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm"
-          >
-            <Plus className="h-4 w-4" />
-            New Requirement
-          </Button>
-        </div>
-        {requirementError && !showRequirementModal && (
-          <p className="px-6 pt-4 text-sm text-error">{requirementError}</p>
-        )}
-        {requirements.length === 0 ? (
-          <p className="px-6 py-8 text-center text-sm text-[#4a4452]">
-            No requirements yet. Create one to notify all students of {officeName}.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[#ffdea7]">
-            {requirements.map((req) => (
-              <li
-                key={req.id}
-                className="px-6 py-4 flex items-start justify-between gap-4 hover:bg-[#fff2e1] transition-colors"
-              >
-                <div className="min-w-0">
-                  <p className="font-bold text-[#271900]">{req.title}</p>
-                  {req.description && (
-                    <p className="text-sm text-[#4a4452] mt-1 whitespace-pre-wrap">
-                      {req.description}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => openEditRequirement(req)}
-                    disabled={isSavingRequirement}
-                    className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full"
-                    title="Edit requirement"
-                  >
-                    <Edit className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleDeleteRequirement(req)}
-                    disabled={isSavingRequirement}
-                    className="p-2 text-red-600 hover:bg-red-50 rounded-full"
-                    title="Delete requirement"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
 
       {/* Student Evaluations Table Section */}
       {noEnrollment ? (
@@ -827,144 +660,74 @@ export function OfficeDashboardView({
         </Card>
       )}
 
-        {/* Settings Modal */}
-        {showSettingsModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setShowSettingsModal(false)}>
-            <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-[#7b7483]" onClick={(e) => e.stopPropagation()}>
-              {/* Modal Header */}
-              <div className="px-6 py-4 bg-[#4b1d8f] text-white flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Settings className="h-5 w-5" />
-                  <h3 className="font-bold">System Settings</h3>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowSettingsModal(false)}
-                  className="p-1 hover:bg-white/20 rounded-full transition-colors text-white"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-
-              {/* Modal Body */}
-              <div className="p-6 space-y-6">
-                <p className="text-sm text-[#4a4452]">Configure the active academic period for your dashboard view.</p>
-                <div className="space-y-4">
-                  {/* School Year */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Academic Year</label>
-                    <Select
-                      value={modalSchoolYear}
-                      onChange={(e) => handleSchoolYearChange(e.target.value)}
-                      className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
-                    >
-                      {schoolYears.map((sy) => (
-                        <option key={sy} value={sy}>{sy}</option>
-                      ))}
-                    </Select>
-                  </div>
-
-                  {/* Semester */}
-                  <div className="space-y-2">
-                    <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Active Semester</label>
-                    <Select
-                      value={modalSemester}
-                      onChange={(e) => handleSemesterChange(e.target.value)}
-                      className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
-                    >
-                      {semesters.map((sem) => (
-                        <option key={sem} value={sem}>{sem}</option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Modal Footer */}
-              <div className="px-6 py-4 bg-[#fff2e1] border-t border-[#ffdea7] flex justify-end gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => setShowSettingsModal(false)}
-                  className="px-4 py-2 text-sm font-bold text-[#4a4452] hover:bg-[#ffdea7] rounded-lg"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleApplySettings}
-                  className="px-6 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm shadow-[#330070]/20"
-                >
-                  Apply Changes
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-
-      {showRequirementModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setShowRequirementModal(false)}>
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden border border-[#7b7483]" onClick={(e) => e.stopPropagation()}>
+      {/* Settings Modal */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setShowSettingsModal(false)}>
+          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-[#7b7483]" onClick={(e) => e.stopPropagation()}>
+            {/* Modal Header */}
             <div className="px-6 py-4 bg-[#4b1d8f] text-white flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <ClipboardList className="h-5 w-5" />
-                <h3 className="font-bold">
-                  {editingRequirement ? "Edit Requirement" : "New Requirement"}
-                </h3>
+                <Settings className="h-5 w-5" />
+                <h3 className="font-bold">System Settings</h3>
               </div>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setShowRequirementModal(false)}
+                onClick={() => setShowSettingsModal(false)}
                 className="p-1 hover:bg-white/20 rounded-full transition-colors text-white"
               >
                 <X className="h-5 w-5" />
               </Button>
             </div>
-            <div className="p-6 space-y-4">
-              {requirementError && (
-                <p className="text-sm text-error text-center">{requirementError}</p>
-              )}
-              <div>
-                <label className="block text-sm mb-2 font-medium text-[#271900]">
-                  Title *
-                </label>
-                <Input
-                  value={requirementTitle}
-                  onChange={(e) => setRequirementTitle(e.target.value)}
-                  placeholder="e.g. Return all borrowed books"
-                  maxLength={200}
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-2 font-medium text-[#271900]">
-                  Description
-                </label>
-                <textarea
-                  className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20 resize-none"
-                  rows={4}
-                  value={requirementDescription}
-                  onChange={(e) => setRequirementDescription(e.target.value)}
-                  placeholder="Details students need to know to clear this office..."
-                  maxLength={4000}
-                />
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-6">
+              <p className="text-sm text-[#4a4452]">Configure the active academic period for your dashboard view.</p>
+              <div className="space-y-4">
+                {/* School Year */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Academic Year</label>
+                  <Select
+                    value={modalSchoolYear}
+                    onChange={(e) => handleSchoolYearChange(e.target.value)}
+                    className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
+                  >
+                    {schoolYears.map((sy) => (
+                      <option key={sy} value={sy}>{sy}</option>
+                    ))}
+                  </Select>
+                </div>
+
+                {/* Semester */}
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Active Semester</label>
+                  <Select
+                    value={modalSemester}
+                    onChange={(e) => handleSemesterChange(e.target.value)}
+                    className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
+                  >
+                    {semesters.map((sem) => (
+                      <option key={sem} value={sem}>{sem}</option>
+                    ))}
+                  </Select>
+                </div>
               </div>
             </div>
+
+            {/* Modal Footer */}
             <div className="px-6 py-4 bg-[#fff2e1] border-t border-[#ffdea7] flex justify-end gap-3">
               <Button
                 variant="outline"
-                onClick={() => setShowRequirementModal(false)}
-                disabled={isSavingRequirement}
+                onClick={() => setShowSettingsModal(false)}
                 className="px-4 py-2 text-sm font-bold text-[#4a4452] hover:bg-[#ffdea7] rounded-lg"
               >
                 Cancel
               </Button>
               <Button
-                onClick={handleSaveRequirement}
-                disabled={isSavingRequirement}
-                className="px-6 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm"
+                onClick={handleApplySettings}
+                className="px-6 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm shadow-[#330070]/20"
               >
-                <Save className="w-4 h-4" />
-                {isSavingRequirement ? "Saving..." : "Save"}
+                Apply Changes
               </Button>
             </div>
           </div>

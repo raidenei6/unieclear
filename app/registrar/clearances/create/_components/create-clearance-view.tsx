@@ -14,7 +14,7 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
 import { Badge } from "@/components/shared/eclearance/Badge";
-import type { ClearanceRoleLine, ClearanceType, RosterPeriod } from "@/types/eclearance";
+import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 
 const SEMESTERS = ["1", "2", "3"];
 const TYPE_LABELS: Record<ClearanceType, string> = {
@@ -28,12 +28,20 @@ interface CreateClearanceViewProps {
   rosterPeriods: RosterPeriod[];
   officesWithHeads: { officeKey: string; title: string; headName: string }[];
   clearanceTypes: { type_id: number; type_name: string; description: string | null }[];
+  existingClearance: ClearanceCycle | null;
   onCreateClearance: (data: {
     schoolYear: string;
     semester: string;
     clearanceType: string;
     roles: ClearanceRoleLine[];
   }) => Promise<{ clearance: any; warning?: string }>;
+  onUpdateClearance: (data: {
+    id: number;
+    schoolYear: string;
+    semester: string;
+    clearanceType: string;
+    roles: ClearanceRoleLine[];
+  }) => Promise<any>;
   onPreviewRoster: (schoolYear: string, semester: string, clearanceType: string) => Promise<{
     schoolId: string;
     name: string;
@@ -50,18 +58,30 @@ export function CreateClearanceView({
   rosterPeriods,
   officesWithHeads,
   clearanceTypes,
+  existingClearance,
   onCreateClearance,
+  onUpdateClearance,
   onPreviewRoster,
   onLoadTemplate,
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [clearanceType, setClearanceType] = useState(clearanceTypes[0]?.type_name || "internal");
-  const [roles, setRoles] = useState<ClearanceRoleLine[]>([]);
+  const isUpdateMode = existingClearance !== null;
+
+  console.log("CreateClearanceView - isUpdateMode:", isUpdateMode);
+  console.log("CreateClearanceView - existingClearance:", existingClearance);
+
+  // Initialize state with existing data if in update mode
+  const [clearanceType, setClearanceType] = useState(
+    isUpdateMode ? existingClearance?.clearanceType || (clearanceTypes[0]?.type_name || "internal") : (clearanceTypes[0]?.type_name || "internal")
+  );
+  const [roles, setRoles] = useState<ClearanceRoleLine[]>(
+    isUpdateMode && existingClearance?.roles ? existingClearance.roles : []
+  );
   const [selectedRosterPeriodId, setSelectedRosterPeriodId] = useState<number | null>(null);
-  const [schoolYear, setSchoolYear] = useState("");
-  const [semester, setSemester] = useState("");
+  const [schoolYear, setSchoolYear] = useState(isUpdateMode ? existingClearance?.schoolYear || "" : "");
+  const [semester, setSemester] = useState(isUpdateMode ? existingClearance?.semester || "" : "");
   const [preview, setPreview] = useState<{ schoolId: string; name: string; course: string; year: string }[]>([]);
   const [previewPage, setPreviewPage] = useState(1);
   const PREVIEW_PAGE_SIZE = 10;
@@ -69,6 +89,8 @@ export function CreateClearanceView({
   const [formError, setFormError] = useState<string | null>(null);
   const [formWarning, setFormWarning] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+
+  console.log("CreateClearanceView - initialized roles:", roles);
 
   const loadTemplate = async (type: string) => {
     try {
@@ -166,7 +188,7 @@ export function CreateClearanceView({
     }
     startTransition(async () => {
       try {
-        const students = await onPreviewRoster(schoolYear, semester, clearanceType);
+        const students = await onPreviewRoster(schoolYear, semester || "1", clearanceType || "internal");
         setPreview(students);
       } catch (error) {
         setPreviewError(
@@ -195,28 +217,40 @@ export function CreateClearanceView({
     setFormWarning(null);
     setFormError(null);
     try {
-      const result = await onCreateClearance({
-        schoolYear,
-        semester,
-        clearanceType,
-        roles,
-      });
-      if (result.warning) {
-        setFormWarning(result.warning);
+      if (isUpdateMode && existingClearance) {
+        await onUpdateClearance({
+          id: existingClearance.id,
+          schoolYear,
+          semester: semester || "1",
+          clearanceType: clearanceType || "internal",
+          roles,
+        });
+      } else {
+        const result = await onCreateClearance({
+          schoolYear,
+          semester: semester || "1",
+          clearanceType: clearanceType || "internal",
+          roles,
+        });
+        if (result.warning) {
+          setFormWarning(result.warning);
+        }
       }
       router.push("/registrar/dashboard");
     } catch (error) {
       setFormError(
-        error instanceof Error ? error.message : "Failed to create clearance."
+        error instanceof Error ? error.message : `Failed to ${isUpdateMode ? "update" : "create"} clearance.`
       );
     } finally {
       setIsCreating(false);
     }
   };
 
-  // Load initial template on mount
+  // Load initial template on mount (only for create mode)
   useEffect(() => {
-    loadTemplate(clearanceType);
+    if (!isUpdateMode) {
+      loadTemplate(clearanceType || "internal");
+    }
   }, []);
 
   return (
@@ -231,7 +265,7 @@ export function CreateClearanceView({
           Back
         </Button>
         <h1 className="font-heading text-2xl font-semibold mb-2">
-          Create New Clearance
+          {isUpdateMode ? "Update Clearance" : "Create New Clearance"}
         </h1>
         <p className="text-muted-foreground">
           Pick the clearance type, adjust its roles if needed, then enter the period and load the imported roster. The clearance enrolls exactly those students against the roles below. One clearance per type can be active at a time.
@@ -470,7 +504,7 @@ export function CreateClearanceView({
           {isCreating ? (
             <Loader2 className="w-4 h-4 mr-2 animate-spin" />
           ) : null}
-          Create Clearance
+          {isUpdateMode ? "Update Clearance" : "Create Clearance"}
         </Button>
         <Button
           variant="outline"
