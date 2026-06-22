@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { Pagination } from "@/components/shared/eclearance/Pagination";
+import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 import type { StudentClearanceData } from "@/types/eclearance";
 import { CheckCircle, Clock, Download, FileQuestion, XCircle } from "lucide-react";
 
@@ -89,6 +90,12 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
+      <Breadcrumb
+        items={[
+          { label: "Student", href: "/student/dashboard" },
+          { label: "Dashboard" },
+        ]}
+      />
       {/* Page-level subheading + actions (global header handles title/profile) */}
       <div className="mb-6 lg:mb-8 flex items-center justify-between gap-3">
         <p className="text-sm text-[#4a4452] min-w-0 truncate">

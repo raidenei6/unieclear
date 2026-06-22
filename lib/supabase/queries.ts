@@ -137,6 +137,16 @@ export async function listAdminUsersDirect(
   const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
   const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
 
+  // Fetch user roles for mapping
+  const { data: userRoles } = await supabase.from("user_roles").select("user_id, role");
+  const userRolesMap = new Map<string, string[]>();
+  (userRoles ?? []).forEach((ur: any) => {
+    if (!userRolesMap.has(ur.user_id)) {
+      userRolesMap.set(ur.user_id, []);
+    }
+    userRolesMap.get(ur.user_id)!.push(ur.role);
+  });
+
   // Fetch system access data with system titles
   const { data: systemAccessData } = await supabase
     .from("system_access")
@@ -163,10 +173,12 @@ export async function listAdminUsersDirect(
       const postgraduateTitle = student.postgraduate_education_id
         ? postgraduateTitleMap.get(student.postgraduate_education_id)
         : undefined;
+      const roles = userRolesMap.get(student.auth_user_id) || ["Student"];
       users.push({
         id: Number(student.school_id),
         name: `${student.first_name} ${student.last_name}`,
         role: "Student",
+        roles: roles,
         campus: campusMap.get(student.campus_id) ?? "Unknown",
         status: student.status === "active" ? "Active" : "Inactive",
         studentId: String(student.school_id),
@@ -189,10 +201,12 @@ export async function listAdminUsersDirect(
       const postgraduateTitle = staff.postgraduate_education_id
         ? postgraduateTitleMap.get(staff.postgraduate_education_id)
         : undefined;
+      const roles = userRolesMap.get(staff.auth_user_id) || [staff.role];
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
         role: roleLabel,
+        roles: roles.map((r) => ROLE_LABELS[r as Role] ?? r),
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
@@ -463,10 +477,10 @@ export async function listRolesDirect() {
   }
 
   const { data: roles, error } = await supabase
-    .from("user_roles")
-    .select("*")
+    .from("roles")
+    .select("role_id, role_key, display_name, description, is_active")
     .eq("is_active", true)
-    .order("display_name", { ascending: true });
+    .order("sort_order", { ascending: true });
 
   if (error) {
     throw new Error(`Failed to fetch roles: ${error.message}`);
@@ -1807,6 +1821,39 @@ export async function listDepartmentsDirect(campusName: string): Promise<
     title: d.title,
     isActive: d.is_active,
     sortOrder: d.sort_order ?? 0,
+  }));
+}
+
+/** Campus-scoped ranks list (dynamic rank management). */
+export async function listRanksDirect(campusName: string): Promise<
+  { id: number; rankKey: string; title: string; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("ranks")
+    .select("rank_id, rank_key, title, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch ranks: ${error.message}`);
+  }
+
+  return (data ?? []).map((r: any) => ({
+    id: Number(r.rank_id),
+    rankKey: r.rank_key,
+    title: r.title,
+    isActive: r.is_active,
+    sortOrder: r.sort_order ?? 0,
   }));
 }
 

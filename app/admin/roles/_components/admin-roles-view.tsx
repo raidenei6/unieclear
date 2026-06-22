@@ -10,10 +10,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/shared/eclearance/Card";
+import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 
 interface Role {
   role_id: number;
-  role_name: string;
+  role_key: string;
   display_name: string;
   description: string | null;
   is_active: boolean;
@@ -29,17 +30,17 @@ export function AdminRolesView({
   const [roles, setRoles] = useState<Role[]>(initialRoles);
   const [isPending, startTransition] = useTransition();
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleKey, setNewRoleKey] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [editRoleName, setEditRoleName] = useState("");
+  const [editRoleKey, setEditRoleKey] = useState("");
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const handleCreate = async () => {
-    if (!newRoleName.trim()) {
-      setError("Role name is required");
+    if (!newRoleKey.trim()) {
+      setError("Role key is required");
       return;
     }
     if (!newDisplayName.trim()) {
@@ -54,7 +55,7 @@ export function AdminRolesView({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            role_name: newRoleName,
+            role_key: newRoleKey,
             display_name: newDisplayName,
             description: newDescription,
           }),
@@ -67,7 +68,7 @@ export function AdminRolesView({
 
         const data = await response.json();
         setRoles([...roles, data.role]);
-        setNewRoleName("");
+        setNewRoleKey("");
         setNewDisplayName("");
         setNewDescription("");
       } catch (err) {
@@ -77,8 +78,8 @@ export function AdminRolesView({
   };
 
   const handleUpdate = async (id: number) => {
-    if (!editRoleName.trim()) {
-      setError("Role name is required");
+    if (!editRoleKey.trim()) {
+      setError("Role key is required");
       return;
     }
     if (!editDisplayName.trim()) {
@@ -93,7 +94,7 @@ export function AdminRolesView({
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            role_name: editRoleName,
+            role_key: editRoleKey,
             display_name: editDisplayName,
             description: editDescription,
           }),
@@ -141,20 +142,26 @@ export function AdminRolesView({
 
   const startEdit = (role: Role) => {
     setEditingId(role.role_id);
-    setEditRoleName(role.role_name);
+    setEditRoleKey(role.role_key);
     setEditDisplayName(role.display_name);
     setEditDescription(role.description || "");
   };
 
   const cancelEdit = () => {
     setEditingId(null);
-    setEditRoleName("");
+    setEditRoleKey("");
     setEditDisplayName("");
     setEditDescription("");
   };
 
   return (
     <div className="p-8">
+      <Breadcrumb
+        items={[
+          { label: "Admin", href: "/admin/dashboard" },
+          { label: "User Roles" },
+        ]}
+      />
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[#271900]">User Roles</h1>
         <p className="text-[#4a4452] mt-2">
@@ -170,12 +177,12 @@ export function AdminRolesView({
           <div className="flex gap-4 items-end">
             <div className="flex-1">
               <label className="block text-sm font-medium text-[#4a4452] mb-2">
-                Role Name
+                Role Key
               </label>
               <Input
                 placeholder="e.g., office, registrar, sds_admin"
-                value={newRoleName}
-                onChange={(e) => setNewRoleName(e.target.value)}
+                value={newRoleKey}
+                onChange={(e) => setNewRoleKey(e.target.value)}
               />
             </div>
             <div className="flex-1">
@@ -232,9 +239,9 @@ export function AdminRolesView({
                     <>
                       <div className="flex-1">
                         <Input
-                          value={editRoleName}
-                          onChange={(e) => setEditRoleName(e.target.value)}
-                          placeholder="Role name"
+                          value={editRoleKey}
+                          onChange={(e) => setEditRoleKey(e.target.value)}
+                          placeholder="Role key"
                         />
                       </div>
                       <div className="flex-1">
@@ -269,7 +276,7 @@ export function AdminRolesView({
                           {role.display_name}
                         </p>
                         <p className="text-sm text-[#4a4452]">
-                          {role.role_name}
+                          {role.role_key}
                         </p>
                         {role.description && (
                           <p className="text-sm text-[#4a4452]">

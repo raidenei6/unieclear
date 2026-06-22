@@ -12,19 +12,19 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { role_name, display_name, description } = body;
+    const { role_key, display_name, description } = body;
 
-    if (!role_name || !display_name) {
+    if (!role_key || !display_name) {
       return NextResponse.json(
-        { message: "Role name and display name are required" },
+        { message: "Role key and display name are required" },
         { status: 400 }
       );
     }
 
     const { data: role, error } = await supabase
-      .from("user_roles")
+      .from("roles")
       .insert({
-        role_name: role_name.toLowerCase().replace(/\s+/g, "_"),
+        role_key: role_key.toLowerCase().replace(/\s+/g, "_"),
         display_name: display_name,
         description: description || null,
       })

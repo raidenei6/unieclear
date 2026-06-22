@@ -124,6 +124,7 @@ async function fetchAdminUsersFromSupabase(
         id: Number(student.school_id),
         name: `${student.first_name} ${student.last_name}`,
         role: "Student",
+        roles: ["Student"],
         campus: campusMap.get(student.campus_id) ?? "Unknown",
         status: student.status === "active" ? "Active" : "Inactive",
         studentId: String(student.school_id),
@@ -137,10 +138,12 @@ async function fetchAdminUsersFromSupabase(
   // Convert staff users to AdminUser
   if (staffUsers) {
     staffUsers.forEach((staff) => {
+      const roleLabel = roleDisplayLabel(staff.role as Role, staff.office, officeTitleMap);
       users.push({
         id: Number(staff.ismis_id),
         name: `${staff.first_name} ${staff.last_name}`,
-        role: roleDisplayLabel(staff.role as Role, staff.office, officeTitleMap),
+        role: roleLabel,
+        roles: [roleLabel],
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.status === "active" ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
@@ -504,6 +507,12 @@ export async function createAdminUser(
     if (input.email?.trim()) {
       profileData.email = input.email.trim();
     }
+    if (input.departmentId) {
+      profileData.department_id = input.departmentId;
+    }
+    if (input.rank?.trim()) {
+      profileData.rank = input.rank.trim();
+    }
 
     const { error: profileError } = await supabase
       .from("profiles")
@@ -579,6 +588,7 @@ export async function createAdminUser(
     id: userId,
     name: displayName,
     role: roleDisplayLabel(role, input.office),
+    roles: [roleDisplayLabel(role, input.office)],
     campus,
     status: "Active",
     office: role === ROLES.OFFICE ? input.office : undefined,

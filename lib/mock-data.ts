@@ -49,11 +49,11 @@ export const mockAdminStats: AdminDashboardStats = [
 ];
 
 export const mockAdminUsers: AdminUser[] = [
-  { id: 1, name: "Juan Dela Cruz", email: "juan@bisu.edu.ph", role: "Student", campus: "BISU Main", status: "Active" },
-  { id: 2, name: "Maria Santos", email: "maria@bisu.edu.ph", role: "Office Staff", campus: "BISU Clarin", status: "Active" },
-  { id: 3, name: "Pedro Garcia", email: "pedro@bisu.edu.ph", role: "Registrar", campus: "BISU Main", status: "Active" },
-  { id: 4, name: "Ana Lopez", email: "ana@bisu.edu.ph", role: "Student", campus: "BISU Balilihan", status: "Inactive" },
-  { id: 5, name: "Carlos Reyes", email: "carlos@bisu.edu.ph", role: "Office Staff", campus: "BISU Main", status: "Active" },
+  { id: 1, name: "Juan Dela Cruz", email: "juan@bisu.edu.ph", role: "Student", roles: ["Student"], campus: "BISU Main", status: "Active" },
+  { id: 2, name: "Maria Santos", email: "maria@bisu.edu.ph", role: "Office Staff", roles: ["Office Staff"], campus: "BISU Clarin", status: "Active" },
+  { id: 3, name: "Pedro Garcia", email: "pedro@bisu.edu.ph", role: "Registrar", roles: ["Registrar"], campus: "BISU Main", status: "Active" },
+  { id: 4, name: "Ana Lopez", email: "ana@bisu.edu.ph", role: "Student", roles: ["Student"], campus: "BISU Balilihan", status: "Inactive" },
+  { id: 5, name: "Carlos Reyes", email: "carlos@bisu.edu.ph", role: "Office Staff", roles: ["Office Staff"], campus: "BISU Main", status: "Active" },
 ];
 
 export const mockClearanceCycles: ClearanceCycle[] = [

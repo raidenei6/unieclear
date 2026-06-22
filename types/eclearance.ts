@@ -60,6 +60,7 @@ export type AdminUser = {
   id: number;
   name: string;
   role: string;
+  roles: string[];
   campus: string;
   status: string;
   office?: string;
@@ -72,6 +73,8 @@ export type AdminUser = {
   email?: string;
   postgraduateTitle?: string;
   systemAccess?: string[];
+  department?: string;
+  rank?: string;
 };
 
 export type AdminDashboardStats = {
@@ -197,6 +200,7 @@ export type CreateUserInput = {
   /** Email for students (used in self-registration). */
   email?: string;
   role: string;
+  roles: string[];
   campus: string;
   studentId?: string;
   ismisId?: string;
@@ -205,6 +209,8 @@ export type CreateUserInput = {
   year?: string;
   office?: string;
   postgraduateEducationId?: number;
+  departmentId?: number;
+  rank?: string;
 };
 
 export type CreateUserResult = {

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { listOfficesDirect, listSystemsDirect, listRolesDirect, listPostgraduateEducationTitlesDirect } from "@/lib/supabase/queries";
+import { listDepartmentsDirect, listOfficesDirect, listRanksDirect, listSystemsDirect, listPostgraduateEducationTitlesDirect, listRolesDirect } from "@/lib/supabase/queries";
 import { CreateUserPageView } from "./_components/create-user-page-view";
 
 export default async function CreateUserPage() {
@@ -22,16 +22,28 @@ export default async function CreateUserPage() {
     .map((s) => ({ value: s.systemKey, label: s.title }));
 
   const roles = await listRolesDirect();
-  const roleOptions = roles.map((r) => ({
-    value: r.role_name,
-    label: r.display_name,
-  }));
+  const roleOptions = roles
+    .filter((r) => r.role_key !== "super_admin")
+    .map((r) => ({
+      value: r.role_key,
+      label: r.display_name,
+    }));
 
   const postgraduateEducationTitles = await listPostgraduateEducationTitlesDirect();
   const postgraduateEducationOptions = postgraduateEducationTitles.map((pet) => ({
     value: String(pet.id),
     label: pet.title,
   }));
+
+  const departments = await listDepartmentsDirect(assignedCampus);
+  const departmentOptions = departments
+    .filter((d) => d.isActive)
+    .map((d) => ({ value: d.id, label: d.title }));
+
+  const ranks = await listRanksDirect(assignedCampus);
+  const rankOptions = ranks
+    .filter((r) => r.isActive)
+    .map((r) => ({ value: r.rankKey, label: r.title }));
 
   return (
     <CreateUserPageView
@@ -40,6 +52,8 @@ export default async function CreateUserPage() {
       systemOptions={systemOptions}
       roleOptions={roleOptions}
       postgraduateEducationOptions={postgraduateEducationOptions}
+      departmentOptions={departmentOptions}
+      rankOptions={rankOptions}
     />
   );
 }

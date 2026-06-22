@@ -19,6 +19,7 @@ import {
   Tag,
   Shield,
   Award,
+  Star,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
 import { useEffect } from "react";
@@ -48,6 +49,8 @@ export const MENU: Partial<
     { href: "/admin/students", label: "Students", icon: GraduationCap },
     { href: "/admin/office-management", label: "Office Management", icon: Building2 },
     { href: "/admin/department-management", label: "Department Management", icon: Building2 },
+    { href: "/admin/rank-management/create", label: "Create Rank", icon: Star },
+    { href: "/admin/rank-management", label: "Rank Management", icon: Award },
     { href: "/admin/system-management", label: "System Management", icon: Server },
     { href: "/admin/offices", label: "Office Staff", icon: Users },
     { href: "/admin/roles", label: "Roles", icon: Shield },

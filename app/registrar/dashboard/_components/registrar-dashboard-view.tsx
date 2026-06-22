@@ -32,6 +32,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 import { SEMESTERS } from "@/lib/constants";
 import type {
   ClearanceCycle,
@@ -220,6 +221,12 @@ export function RegistrarDashboardView({
 
   return (
     <div className="p-8">
+      <Breadcrumb
+        items={[
+          { label: "Registrar", href: "/registrar/dashboard" },
+          { label: "Dashboard" },
+        ]}
+      />
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {stats.map((stat) => (
           <Card key={stat.label}>

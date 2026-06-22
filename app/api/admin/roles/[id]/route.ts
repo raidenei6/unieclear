@@ -16,19 +16,19 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await request.json();
-    const { role_name, display_name, description } = body;
+    const { role_key, display_name, description } = body;
 
-    if (!role_name || !display_name) {
+    if (!role_key || !display_name) {
       return NextResponse.json(
-        { message: "Role name and display name are required" },
+        { message: "Role key and display name are required" },
         { status: 400 }
       );
     }
 
     const { data: role, error } = await supabase
-      .from("user_roles")
+      .from("roles")
       .update({
-        role_name: role_name.toLowerCase().replace(/\s+/g, "_"),
+        role_key: role_key.toLowerCase().replace(/\s+/g, "_"),
         display_name: display_name,
         description: description || null,
         updated_at: new Date().toISOString(),
@@ -69,10 +69,10 @@ export async function DELETE(
 
     const { id } = await params;
 
-    // Get the role_name first
+    // Get the role_key first
     const { data: roleData, error: roleError } = await supabase
-      .from("user_roles")
-      .select("role_name")
+      .from("roles")
+      .select("role_key")
       .eq("role_id", id)
       .maybeSingle();
 
@@ -83,11 +83,11 @@ export async function DELETE(
       );
     }
 
-    // Check if role is in use by staff_users using the role_name
-    const { data: staffUsers, error: checkError } = await supabase
-      .from("staff_users")
-      .select("ismis_id")
-      .eq("role", roleData.role_name)
+    // Check if role is in use by user_roles
+    const { data: userRoles, error: checkError } = await supabase
+      .from("user_roles")
+      .select("user_id")
+      .eq("role", roleData.role_key)
       .limit(1);
 
     if (checkError) {
@@ -97,15 +97,15 @@ export async function DELETE(
       );
     }
 
-    if (staffUsers && staffUsers.length > 0) {
+    if (userRoles && userRoles.length > 0) {
       return NextResponse.json(
-        { message: "Cannot delete role that is in use by staff users" },
+        { message: "Cannot delete role that is in use by users" },
         { status: 400 }
       );
     }
 
     const { error } = await supabase
-      .from("user_roles")
+      .from("roles")
       .delete()
       .eq("role_id", id);
 

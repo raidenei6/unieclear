@@ -21,6 +21,8 @@ export const CreateUserSchema = z
       (val) => (val === "" || val === null || val === undefined ? undefined : val),
       z.string().min(1).optional()
     ),
+    departmentId: z.number().optional(),
+    rank: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.role === "office" && !data.office) {

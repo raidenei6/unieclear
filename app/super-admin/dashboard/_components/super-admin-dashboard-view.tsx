@@ -3,6 +3,7 @@
 import { Users, Building2, School, Shield } from "lucide-react";
 import { Card } from "@/components/shared/eclearance/Card";
 import { SuperAdminAdminsPanel } from "@/components/shared/eclearance/super-admin-admins-panel";
+import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 import type {
   CampusAdmin,
   CreateCampusAdminInput,
@@ -24,6 +25,12 @@ export function SuperAdminDashboardView({
 }: SuperAdminDashboardViewProps) {
   return (
     <div className="p-8">
+      <Breadcrumb
+        items={[
+          { label: "Super Admin", href: "/super-admin/dashboard" },
+          { label: "Dashboard" },
+        ]}
+      />
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Super Admin Dashboard

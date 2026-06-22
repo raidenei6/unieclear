@@ -3,6 +3,7 @@
 import { Users, GraduationCap, Building2, School } from "lucide-react";
 import { Card } from "@/components/shared/eclearance/Card";
 import { AdminUsersPanel } from "@/components/shared/eclearance/admin-users-panel";
+import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 import type {
   AdminDashboardStats,
   AdminUser,
@@ -29,6 +30,12 @@ export function AdminDashboardView({
 }: AdminDashboardViewProps) {
   return (
     <div className="p-8">
+      <Breadcrumb
+        items={[
+          { label: "Admin", href: "/admin/dashboard" },
+          { label: "Dashboard" },
+        ]}
+      />
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Admin Dashboard

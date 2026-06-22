@@ -44,6 +44,12 @@ interface AdminUsersPanelProps {
   /** Campus offices for the Office Staff dropdown (DB-driven). Falls back to the
    *  legacy OFFICE_DEPARTMENTS constant when not provided. */
   officeOptions?: { value: string; label: string }[];
+  /** Campus departments for the Department dropdown (DB-driven). */
+  departmentOptions?: { value: number; label: string }[];
+  /** Campus ranks for the Rank dropdown (DB-driven). */
+  rankOptions?: { value: string; label: string }[];
+  /** Role options for the Role dropdown (DB-driven). */
+  roleOptions?: { value: string; label: string }[];
 }
 
 const emptyForm: CreateUserInput = {
@@ -53,6 +59,7 @@ const emptyForm: CreateUserInput = {
   password: "",
   email: "",
   role: "office",
+  roles: ["office"],
   campus: CAMPUSES[0].value,
   studentId: "",
   ismisId: "",
@@ -60,6 +67,8 @@ const emptyForm: CreateUserInput = {
   course: "",
   year: "",
   office: "",
+  departmentId: undefined,
+  rank: "",
 };
 
 export function AdminUsersPanel({
@@ -70,12 +79,18 @@ export function AdminUsersPanel({
   showTitle = true,
   fixedCampus,
   officeOptions,
+  departmentOptions,
+  rankOptions,
+  roleOptions,
 }: AdminUsersPanelProps) {
   const router = useRouter();
   const officeChoices =
     officeOptions && officeOptions.length > 0
       ? officeOptions
       : OFFICE_DEPARTMENTS.map((o) => ({ value: o.value, label: o.label }));
+  const departmentChoices = departmentOptions ?? [];
+  const rankChoices = rankOptions ?? [];
+  const roleChoices = roleOptions ?? [];
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const [users, setUsers] = useState(initialUsers);
@@ -372,34 +387,48 @@ export function AdminUsersPanel({
                     </Button>
                   </div>
                 )}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <label className="block text-sm mb-2">Role *</label>
-                    <Select
-                      value={formData.role}
-                      onChange={(e) => {
-                        const role = e.target.value;
-                        setFormData({
-                          ...formData,
-                          role,
-                          office: role === "office" ? formData.office : "",
-                        });
-                      }}
-                    >
-                      <option value="office">Office Staff</option>
-                      <option value="registrar">Registrar</option>
-                      <option value="sds_admin">SDS Admin</option>
-                      <option value="sao_admin">SAO Admin</option>
-                      <option value="guard">Guard</option>
-                      <option value="accreditation_admin">Accreditation Admin</option>
-                      <option value="mis_director">MIS Director</option>
-                      <option value="alumni_director">Alumni Director</option>
-                      <option value="pio">PIO</option>
-                      <option value="paragon">Paragon</option>
-                      <option value="research_director">Research Director</option>
-                      <option value="extension">Extension</option>
-                      <option value="innovation">Innovation</option>
-                    </Select>
+                    <label className="block text-sm mb-2">Roles *</label>
+                    <p className="text-sm text-muted-foreground mb-3">
+                      Select which roles this user should have. A user can have multiple roles.
+                    </p>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                      {roleChoices
+                        .filter((role) => role.value !== "super_admin")
+                        .map((role) => (
+                        <label
+                          key={role.value}
+                          className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={formData.roles?.includes(role.value)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setFormData({
+                                  ...formData,
+                                  roles: [...(formData.roles || []), role.value],
+                                  role: role.value, // Set primary role for backward compatibility
+                                  office: role.value === "office" ? formData.office : "",
+                                });
+                              } else {
+                                const newRoles = (formData.roles || []).filter((r) => r !== role.value);
+                                setFormData({
+                                  ...formData,
+                                  roles: newRoles,
+                                  role: newRoles[0] || "", // Update primary role
+                                  office: newRoles.includes("office") ? formData.office : "",
+                                });
+                              }
+                            }}
+                            className="w-4 h-4"
+                            disabled={!!createSuccess}
+                          />
+                          <span className="text-sm">{role.label}</span>
+                        </label>
+                      ))}
+                    </div>
                   </div>
                   <div>
                     <label className="block text-sm mb-2">
@@ -497,7 +526,7 @@ export function AdminUsersPanel({
                       </Select>
                     </div>
                   )}
-                  {formData.role === "office" && (
+                  {formData.roles?.includes("office") && (
                     <div>
                       <label className="block text-sm mb-2">Office *</label>
                       <Select
@@ -515,6 +544,53 @@ export function AdminUsersPanel({
                         ))}
                       </Select>
                     </div>
+                  )}
+                  {formData.roles?.includes("mis_sub_admin") && (
+                    <>
+                      <div>
+                        <label className="block text-sm mb-2">Department</label>
+                        <Select
+                          value={formData.departmentId?.toString() ?? ""}
+                          onChange={(e) =>
+                            setFormData({
+                              ...formData,
+                              departmentId: e.target.value ? parseInt(e.target.value) : undefined,
+                            })
+                          }
+                        >
+                          <option value="">Select Department (optional)</option>
+                          {departmentChoices.length > 0 ? (
+                            departmentChoices.map((d) => (
+                              <option key={d.value} value={d.value.toString()}>
+                                {d.label}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="" disabled>No departments available</option>
+                          )}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="block text-sm mb-2">Rank</label>
+                        <Select
+                          value={formData.rank ?? ""}
+                          onChange={(e) =>
+                            setFormData({ ...formData, rank: e.target.value })
+                          }
+                        >
+                          <option value="">Select Rank (optional)</option>
+                          {rankChoices.length > 0 ? (
+                            rankChoices.map((r) => (
+                              <option key={r.value} value={r.value}>
+                                {r.label}
+                              </option>
+                            ))
+                          ) : (
+                            <option value="" disabled>No ranks available</option>
+                          )}
+                        </Select>
+                      </div>
+                    </>
                   )}
                 </div>
                 <div className="flex gap-3 pt-4 border-t border-border">

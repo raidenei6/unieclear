@@ -23,10 +23,13 @@ export async function POST(request: NextRequest) {
       password,
       email,
       role,
+      roles,
       campus,
       office,
       systems,
       postgraduateEducationId,
+      departmentId,
+      rank,
     } = body;
 
     // Validate required fields
@@ -37,7 +40,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (role === "office" && !office) {
+    if (!roles || roles.length === 0) {
+      return NextResponse.json(
+        { message: "At least one role must be selected" },
+        { status: 400 }
+      );
+    }
+
+    if (roles.includes("office") && !office) {
       return NextResponse.json(
         { message: "Office is required for office staff" },
         { status: 400 }
@@ -152,16 +162,17 @@ export async function POST(request: NextRequest) {
 
     // Create Supabase auth user
     const emailToUse = email.trim();
-    
+    const primaryRole = role || roles[0]; // Use primary role for backward compatibility
+
     const metadata: Record<string, any> = {
       login_id: String(userId),
-      role: role,
+      role: primaryRole,
       campus_id: String(campusId),
       full_name: `${firstName} ${lastName}`,
       ismis_id: String(userId),
     };
 
-    if (role === "office" && office) {
+    if (roles.includes("office") && office) {
       metadata.office = office;
     }
     if (email?.trim()) {
@@ -204,12 +215,12 @@ export async function POST(request: NextRequest) {
     const profileData: any = {
       id: authUserId,
       login_id: String(userId),
-      role: role,
+      role: primaryRole,
       campus_id: campusId,
       full_name: `${firstName} ${lastName}`,
     };
 
-    if (role === "office" && office) {
+    if (roles.includes("office") && office) {
       profileData.office = office;
     }
     if (email?.trim()) {
@@ -217,6 +228,12 @@ export async function POST(request: NextRequest) {
     }
     if (postgraduateEducationId) {
       profileData.postgraduate_education_id = postgraduateEducationId;
+    }
+    if (departmentId) {
+      profileData.department_id = departmentId;
+    }
+    if (rank) {
+      profileData.rank = rank;
     }
 
     const { error: profileError } = await supabase
@@ -236,14 +253,14 @@ export async function POST(request: NextRequest) {
       ismis_id: userId,
       c_admin_id: cAdminId,
       campus_id: campusId,
-      role: role,
+      role: primaryRole,
       first_name: firstName,
       last_name: lastName,
       status: "active",
       auth_user_id: authUserId,
     };
 
-    if (role === "office" && office) {
+    if (roles.includes("office") && office) {
       staffUserData.office = office;
     }
     if (email?.trim()) {
@@ -275,7 +292,7 @@ export async function POST(request: NextRequest) {
       middle_name: null,
       last_name: lastName,
       contact_number: null,
-      role: role,
+      role: primaryRole,
       is_active: true,
     };
 
@@ -335,6 +352,23 @@ export async function POST(request: NextRequest) {
       if (systemAccessError) {
         console.error("Failed to insert system access:", systemAccessError);
         // Don't fail the whole operation if system access fails, just log it
+      }
+    }
+
+    // Insert roles into user_roles table
+    const userRoleRecords = roles.map((r: string) => ({
+      user_id: authUserId,
+      role: r,
+    }));
+
+    if (userRoleRecords.length > 0) {
+      const { error: userRolesError } = await supabase
+        .from("user_roles")
+        .insert(userRoleRecords);
+
+      if (userRolesError) {
+        console.error("Failed to insert user roles:", userRolesError);
+        // Don't fail the whole operation if user roles insertion fails, just log it
       }
     }
 

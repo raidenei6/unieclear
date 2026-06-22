@@ -128,6 +128,16 @@ export const COURSES = [
 
 export const YEAR_LEVELS = ["1st Year", "2nd Year", "3rd Year", "4th Year"] as const;
 
+/** Ranks assignable to staff users (Admin → Create User) */
+export const RANKS = [
+  { value: "lead", label: "Lead" },
+  { value: "senior", label: "Senior" },
+  { value: "junior", label: "Junior" },
+  { value: "staff", label: "Staff" },
+] as const;
+
+export type Rank = (typeof RANKS)[number]["value"];
+
 /** Offices assignable to Office Staff users (Admin → Create User) */
 export const OFFICE_DEPARTMENTS = [
   { value: "library", label: "Library" },
