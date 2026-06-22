@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Loader2, Save } from "lucide-react";
 import {
   Card,
@@ -11,7 +12,6 @@ import {
 } from "@/components/shared/eclearance/Card";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
-import { Select } from "@/components/shared/eclearance/Select";
 import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
 import type { CreateUserResult } from "@/types/eclearance";
 
@@ -23,6 +23,7 @@ interface EditUserPageViewProps {
     ismisId: string;
     email: string;
     role: string;
+    roles: string[];
     campus: string;
     office: string;
     systems: string[];
@@ -30,6 +31,7 @@ interface EditUserPageViewProps {
   assignedCampus: string;
   officeOptions: { value: string; label: string }[];
   systemOptions: { value: string; label: string }[];
+  roleOptions: { value: string; label: string }[];
 }
 
 export function EditUserPageView({
@@ -38,6 +40,7 @@ export function EditUserPageView({
   assignedCampus,
   officeOptions,
   systemOptions,
+  roleOptions,
 }: EditUserPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -46,14 +49,14 @@ export function EditUserPageView({
     firstName: string;
     lastName: string;
     email: string;
-    role: string;
+    roles: string[];
     office: string;
     systems: string[];
   }>({
     firstName: initialData.firstName,
     lastName: initialData.lastName,
     email: initialData.email,
-    role: initialData.role,
+    roles: initialData.roles.length > 0 ? initialData.roles : initialData.role ? [initialData.role] : [],
     office: initialData.office,
     systems: initialData.systems,
   });
@@ -73,7 +76,11 @@ export function EditUserPageView({
       setFormError("Last name is required.");
       return;
     }
-    if (formData.role === "office" && !formData.office) {
+    if (formData.roles.length === 0) {
+      setFormError("Select at least one role.");
+      return;
+    }
+    if (formData.roles.includes("office") && !formData.office) {
       setFormError("Office is required for office staff.");
       return;
     }
@@ -92,7 +99,8 @@ export function EditUserPageView({
             firstName: formData.firstName,
             lastName: formData.lastName,
             email: formData.email,
-            role: formData.role,
+            role: formData.roles[0] ?? "",
+            roles: formData.roles,
             office: formData.office,
             systems: formData.systems,
           }),
@@ -113,6 +121,20 @@ export function EditUserPageView({
     });
   };
 
+  const handleRoleToggle = (roleId: string) => {
+    setFormData((prev) => {
+      const nextRoles = prev.roles.includes(roleId)
+        ? prev.roles.filter((r) => r !== roleId)
+        : [...prev.roles, roleId];
+      return {
+        ...prev,
+        roles: nextRoles,
+        // Clear the office selection if "office" is no longer among the roles.
+        office: nextRoles.includes("office") ? prev.office : "",
+      };
+    });
+  };
+
   const handleSystemToggle = (systemId: string) => {
     setFormData((prev) => ({
       ...prev,
@@ -124,6 +146,23 @@ export function EditUserPageView({
 
   return (
     <div className="p-8">
+      <nav aria-label="Breadcrumb" className="mb-4 text-sm text-muted-foreground">
+        <ol className="flex items-center gap-2">
+          <li>
+            <Link href="/admin/dashboard" className="hover:text-foreground hover:underline">
+              Admin
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <Link href="/admin/users" className="hover:text-foreground hover:underline">
+              User Management
+            </Link>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li className="font-medium text-foreground">Edit User</li>
+        </ol>
+      </nav>
       <div className="mb-6">
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Edit User
@@ -145,39 +184,33 @@ export function EditUserPageView({
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm mb-2">Role</label>
-                <CustomSelect
-                  value={formData.role}
-                  onChange={(value) => {
-                    setFormData({
-                      ...formData,
-                      role: value,
-                      office: value === "office" ? formData.office : "",
-                    });
-                  }}
-                  options={[
-                    { value: "office", label: "Office Staff" },
-                    { value: "registrar", label: "Registrar" },
-                    { value: "sds_admin", label: "SDS Admin" },
-                    { value: "sao_admin", label: "SAO Admin" },
-                    { value: "guard", label: "Guard" },
-                    { value: "accreditation_admin", label: "Accreditation Admin" },
-                    { value: "mis_director", label: "MIS Director" },
-                    { value: "alumni_director", label: "Alumni Director" },
-                    { value: "pio", label: "PIO" },
-                    { value: "paragon", label: "Paragon" },
-                    { value: "research_director", label: "Research Director" },
-                    { value: "extension", label: "Extension" },
-                    { value: "innovation", label: "Innovation" },
-                  ]}
-                  placeholder="Select Role"
-                  disabled={isUpdating}
-                  maxVisibleOptions={8}
-                />
+            <div>
+              <label className="block text-sm mb-2">Roles *</label>
+              <p className="text-sm text-muted-foreground mb-3">
+                Select which roles this user should have. A user can have multiple roles.
+              </p>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                {roleOptions
+                  .filter((role) => role.value !== "super_admin")
+                  .map((role) => (
+                    <label
+                      key={role.value}
+                      className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={formData.roles.includes(role.value)}
+                        onChange={() => handleRoleToggle(role.value)}
+                        className="w-4 h-4"
+                        disabled={isUpdating}
+                      />
+                      <span className="text-sm">{role.label}</span>
+                    </label>
+                  ))}
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm mb-2">First Name *</label>
                 <Input
@@ -231,7 +264,7 @@ export function EditUserPageView({
                 <Input value={assignedCampus} disabled />
               </div>
 
-              {formData.role === "office" && (
+              {formData.roles.includes("office") && (
                 <div>
                   <label className="block text-sm mb-2">Office *</label>
                   <CustomSelect

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
-import { listOfficesDirect, listSystemsDirect } from "@/lib/supabase/queries";
+import { listOfficesDirect, listSystemsDirect, listRolesDirect } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EditUserPageView } from "./_components/edit-user-page-view";
 
@@ -27,6 +27,11 @@ export default async function EditUserPage({
     .filter((s) => s.isActive)
     .map((s) => ({ value: s.systemKey, label: s.title }));
 
+  const roles = await listRolesDirect();
+  const roleOptions = roles
+    .filter((r) => r.role_key !== "super_admin")
+    .map((r) => ({ value: r.role_key, label: r.display_name }));
+
   const supabase = createAdminClient();
   if (!supabase) {
     redirect("/admin/users");
@@ -52,6 +57,20 @@ export default async function EditUserPage({
 
   const userSystems = (systemAccess ?? []).map((s: any) => s.systems?.system_key);
 
+  // Fetch the user's roles from the user_roles junction table (multi-role).
+  // user_roles.user_id references profiles(id) which equals staff_users.auth_user_id.
+  const { data: userRoleRows } = await supabase
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", staffUser.auth_user_id);
+
+  const userRoles =
+    userRoleRows && userRoleRows.length > 0
+      ? userRoleRows.map((r: any) => r.role)
+      : staffUser.role
+        ? [staffUser.role]
+        : [];
+
   return (
     <EditUserPageView
       userId={id}
@@ -61,6 +80,7 @@ export default async function EditUserPage({
         ismisId: staffUser.ismis_id.toString(),
         email: staffUser.email || "",
         role: staffUser.role,
+        roles: userRoles,
         campus: assignedCampus,
         office: staffUser.office || "",
         systems: userSystems,
@@ -68,6 +88,7 @@ export default async function EditUserPage({
       assignedCampus={assignedCampus}
       officeOptions={officeOptions}
       systemOptions={systemOptions}
+      roleOptions={roleOptions}
     />
   );
 }

@@ -23,10 +23,21 @@ export async function POST(
       firstName,
       lastName,
       email,
-      role,
       office,
       systems,
     } = body;
+
+    // Support multi-role: accept a `roles` array, falling back to the single
+    // `role` field for backward compatibility. The primary role (used by the
+    // staff_users/profiles/users tables) is the first role in the list.
+    const roles: string[] =
+      Array.isArray(body.roles) && body.roles.length > 0
+        ? body.roles
+        : body.role
+          ? [body.role]
+          : [];
+    const role = roles[0] ?? "";
+    const hasOfficeRole = roles.includes("office");
 
     // Validate required fields
     if (!firstName || !lastName) {
@@ -36,7 +47,14 @@ export async function POST(
       );
     }
 
-    if (role === "office" && !office) {
+    if (roles.length === 0) {
+      return NextResponse.json(
+        { message: "At least one role must be selected" },
+        { status: 400 }
+      );
+    }
+
+    if (hasOfficeRole && !office) {
       return NextResponse.json(
         { message: "Office is required for office staff" },
         { status: 400 }
@@ -81,9 +99,9 @@ export async function POST(
       updateData.email = email.trim();
     }
 
-    if (role === "office" && office) {
+    if (hasOfficeRole && office) {
       updateData.office = office;
-    } else if (role !== "office") {
+    } else if (!hasOfficeRole) {
       updateData.office = null;
     }
 
@@ -110,7 +128,7 @@ export async function POST(
       profileData.email = email.trim();
     }
 
-    if (role === "office" && office) {
+    if (hasOfficeRole && office) {
       profileData.office = office;
     } else {
       profileData.office = null;
@@ -125,41 +143,61 @@ export async function POST(
       console.error("Failed to update profile:", profileError);
     }
 
-    // Fetch current staff user to get old name for username lookup
-    const { data: currentStaffUser, error: currentStaffError } = await supabase
+    // The staff record holds the stable auth identity. We anchor everything
+    // (users row + system_access) on auth_user_id so edits stay connected even
+    // when the name or email changes.
+    const { data: staffUser, error: staffFetchError } = await supabase
       .from("staff_users")
-      .select("first_name, last_name, email")
+      .select("auth_user_id, first_name, last_name, email")
       .eq("ismis_id", userId)
       .maybeSingle();
 
-    if (currentStaffError) {
-      console.error("Failed to fetch current staff user:", currentStaffError);
+    if (staffFetchError) {
+      console.error("Failed to fetch staff user:", staffFetchError);
     }
 
-    // Construct old username from current staff user data
-    const oldUsername = currentStaffUser
-      ? `${currentStaffUser.first_name.toLowerCase()}.${currentStaffUser.last_name.toLowerCase()}`
-      : `${firstName.toLowerCase()}.${lastName.toLowerCase()}`;
+    const authUserId = staffUser?.auth_user_id;
 
-    // Fetch current user record from users table using old username
-    const { data: currentUser, error: currentUserError } = await supabase
-      .from("users")
-      .select("username, user_id")
-      .eq("username", oldUsername)
-      .maybeSingle();
+    // Locate the matching users-table row. Prefer the stable auth_user_id link;
+    // fall back to the legacy username/email lookup for rows created before the
+    // link existed, then self-heal them by writing auth_user_id back.
+    let userRecord:
+      | { user_id: string; auth_user_id: string | null }
+      | null = null;
 
-    // If not found by old username, try to find by email
-    let userRecord = currentUser;
-    if (!userRecord && email?.trim()) {
-      const { data: userByEmail } = await supabase
+    if (authUserId) {
+      const { data } = await supabase
         .from("users")
-        .select("username, user_id")
-        .eq("email", email.trim())
+        .select("user_id, auth_user_id")
+        .eq("auth_user_id", authUserId)
         .maybeSingle();
-      userRecord = userByEmail;
+      userRecord = data;
     }
 
-    // Update users table
+    if (!userRecord) {
+      const oldUsername = staffUser
+        ? `${staffUser.first_name.toLowerCase()}.${staffUser.last_name.toLowerCase()}`
+        : `${firstName.toLowerCase()}.${lastName.toLowerCase()}`;
+
+      const { data: byUsername } = await supabase
+        .from("users")
+        .select("user_id, auth_user_id")
+        .eq("username", oldUsername)
+        .maybeSingle();
+      userRecord = byUsername;
+
+      const legacyEmail = staffUser?.email || email;
+      if (!userRecord && legacyEmail?.trim()) {
+        const { data: byEmail } = await supabase
+          .from("users")
+          .select("user_id, auth_user_id")
+          .eq("email", legacyEmail.trim())
+          .maybeSingle();
+        userRecord = byEmail;
+      }
+    }
+
+    // Update the users table row (and self-heal the auth link if it was missing).
     if (userRecord) {
       const usersData: any = {
         first_name: firstName,
@@ -170,36 +208,21 @@ export async function POST(
       if (email?.trim()) {
         usersData.email = email.trim();
       }
+      if (authUserId && !userRecord.auth_user_id) {
+        usersData.auth_user_id = authUserId;
+      }
 
       const { error: usersError } = await supabase
         .from("users")
         .update(usersData)
-        .eq("username", userRecord.username);
+        .eq("user_id", userRecord.user_id);
 
       if (usersError) {
         console.error("Failed to update users table:", usersError);
       }
     }
 
-    // Fetch auth_user_id and user_uuid for system access
-    const { data: staffUser, error: staffFetchError } = await supabase
-      .from("staff_users")
-      .select("auth_user_id")
-      .eq("ismis_id", userId)
-      .maybeSingle();
-
-    // Use the user_id from the fetched user record or fetch it
-    let userUuid = userRecord?.user_id;
-    if (!userUuid && email?.trim()) {
-      const { data: userByLatestEmail } = await supabase
-        .from("users")
-        .select("user_id")
-        .eq("email", email.trim())
-        .maybeSingle();
-      userUuid = userByLatestEmail?.user_id;
-    }
-
-    const authUserId = staffUser?.auth_user_id;
+    const userUuid = userRecord?.user_id;
 
     // Update system access - delete existing and insert new
     const { error: deleteError } = await supabase
@@ -248,6 +271,33 @@ export async function POST(
 
       if (systemAccessError) {
         console.error("Failed to update system access:", systemAccessError);
+      }
+    }
+
+    // Update user roles - delete existing and insert new (multi-role).
+    // user_roles.user_id references profiles(id), which equals auth_user_id.
+    if (authUserId) {
+      const { error: deleteRolesError } = await supabase
+        .from("user_roles")
+        .delete()
+        .eq("user_id", authUserId);
+
+      if (deleteRolesError) {
+        console.error("Failed to delete existing user roles:", deleteRolesError);
+      }
+
+      const userRoleRecords = roles.map((r: string) => ({
+        user_id: authUserId,
+        user_uuid: userUuid,
+        role: r,
+      }));
+
+      const { error: insertRolesError } = await supabase
+        .from("user_roles")
+        .insert(userRoleRecords);
+
+      if (insertRolesError) {
+        console.error("Failed to insert user roles:", insertRolesError);
       }
     }
 

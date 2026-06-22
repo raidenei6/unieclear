@@ -294,7 +294,11 @@ export function AdminUsersPanel({
                       <TableCell className="font-mono">
                         {getAccountLoginId(user)}
                       </TableCell>
-                      <TableCell>{user.role}</TableCell>
+                      <TableCell>
+                        {user.roles && user.roles.length > 0
+                          ? user.roles.join(", ")
+                          : user.role}
+                      </TableCell>
                       <TableCell>
                         {user.officeTitle || "-"}
                       </TableCell>

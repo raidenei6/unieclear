@@ -294,6 +294,7 @@ export async function POST(request: NextRequest) {
       contact_number: null,
       role: primaryRole,
       is_active: true,
+      auth_user_id: authUserId,
     };
 
     const { error: usersError } = await supabase
@@ -358,6 +359,7 @@ export async function POST(request: NextRequest) {
     // Insert roles into user_roles table
     const userRoleRecords = roles.map((r: string) => ({
       user_id: authUserId,
+      user_uuid: userUuid,
       role: r,
     }));
 

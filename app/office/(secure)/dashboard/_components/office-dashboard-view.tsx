@@ -21,7 +21,6 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
-import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 import {
   DEFAULT_SCHOOL_YEAR,
   DEFAULT_SEMESTER,
@@ -294,12 +293,6 @@ export function OfficeDashboardView({
 
   return (
     <div className="p-8">
-      <Breadcrumb
-        items={[
-          { label: "Office", href: "/office/(secure)/dashboard" },
-          { label: "Dashboard" },
-        ]}
-      />
       {/* Page subheading + actions (global header handles title/profile) */}
       <div className="mb-8 flex items-center justify-between">
         <div>

@@ -5,10 +5,106 @@ import {
   ROLES,
   type Role,
 } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { SessionUser } from "@/types/eclearance";
 
 const VALID_ROLES = new Set<string>(Object.values(ROLES));
+
+// Roles that actually have a dashboard route built today. A multi-role user is
+// routed to the highest-priority one they hold so they never land on a
+// not-yet-built dashboard (which 404s). Office wins for the clearance system.
+const ROUTABLE_ROLE_PRIORITY: readonly Role[] = [
+  ROLES.OFFICE,
+  ROLES.REGISTRAR,
+  ROLES.ADMIN,
+];
+
+/**
+ * Role/campus/office/name resolved from the user-management tables
+ * (`users`, `user_roles`, `staff_users`). These are the source of truth that
+ * the admin "Create User" flow populates; `profiles` and auth metadata are only
+ * fallbacks. Read with the service-role client so RLS can never hide the row.
+ */
+type NewTableIdentity = {
+  roles: string[];
+  primaryRole: string | null;
+  campus: string;
+  office?: string;
+  name?: string;
+  loginId?: string;
+};
+
+async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null> {
+  const admin = createAdminClient();
+  if (!admin) return null;
+
+  // `users.auth_user_id`, `staff_users.auth_user_id`, and `user_roles.user_id`
+  // all point at the auth identity (profiles.id === auth user id).
+  const [usersRes, rolesRes, staffRes] = await Promise.all([
+    admin
+      .from("users")
+      .select("user_id, username, email, role, first_name, last_name")
+      .eq("auth_user_id", user.id)
+      .maybeSingle(),
+    admin.from("user_roles").select("role").eq("user_id", user.id),
+    admin
+      .from("staff_users")
+      .select("ismis_id, campus_id, role, office, first_name, last_name")
+      .eq("auth_user_id", user.id)
+      .maybeSingle(),
+  ]);
+
+  const userRow = usersRes.data;
+  const staffRow = staffRes.data;
+  const roleRows = rolesRes.data ?? [];
+
+  // No row in any of the new tables — let the caller fall back to profiles.
+  if (!userRow && !staffRow && roleRows.length === 0) {
+    return null;
+  }
+
+  // Union of every role the user holds across the new tables.
+  const roleSet = new Set<string>();
+  for (const r of roleRows) {
+    if (VALID_ROLES.has(r.role as string)) roleSet.add(r.role as string);
+  }
+  if (userRow?.role && VALID_ROLES.has(userRow.role)) roleSet.add(userRow.role);
+  if (staffRow?.role && VALID_ROLES.has(staffRow.role)) roleSet.add(staffRow.role);
+  const roles = [...roleSet];
+
+  // Primary role drives which dashboard the user lands on. Pick the highest
+  // routable role they hold (office > registrar > admin) so a multi-role user
+  // never gets redirected to a dashboard that hasn't been built yet. Fall back
+  // to the stored primary only if none of their roles are routable.
+  const primaryRole =
+    ROUTABLE_ROLE_PRIORITY.find((r) => roleSet.has(r)) ??
+    (userRow?.role && VALID_ROLES.has(userRow.role) ? userRow.role : null) ??
+    roles[0] ??
+    null;
+
+  const campus =
+    staffRow?.campus_id != null
+      ? CAMPUS_NAME_BY_ID[staffRow.campus_id] ?? ""
+      : "";
+
+  const fullName =
+    userRow?.first_name || userRow?.last_name
+      ? `${userRow.first_name ?? ""} ${userRow.last_name ?? ""}`.trim()
+      : staffRow?.first_name || staffRow?.last_name
+        ? `${staffRow.first_name ?? ""} ${staffRow.last_name ?? ""}`.trim()
+        : undefined;
+
+  return {
+    roles: roles.length > 0 ? roles : primaryRole ? [primaryRole] : [],
+    primaryRole,
+    campus,
+    office: (staffRow?.office as string | undefined) ?? undefined,
+    name: fullName || undefined,
+    // Staff system-access checks key off the numeric ISMIS id, so prefer it.
+    loginId: staffRow?.ismis_id != null ? String(staffRow.ismis_id) : userRow?.username ?? undefined,
+  };
+}
 
 function roleFromMetadata(user: User): Role | null {
   const role = user.user_metadata?.role as string | undefined;
@@ -46,6 +142,18 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
   let office = (user.user_metadata?.office as string) ?? undefined;
   let loginId = (user.user_metadata?.login_id as string) ?? undefined;
 
+  // Primary source of truth: the user-management tables that the admin
+  // "Create User" flow writes (users / user_roles / staff_users). `profiles`
+  // and auth metadata below are only fallbacks for accounts that predate them.
+  const identity = await resolveFromNewTables(user);
+  if (identity) {
+    if (identity.primaryRole) role = identity.primaryRole as Role;
+    if (identity.campus) campus = identity.campus;
+    if (identity.office) office = identity.office;
+    if (identity.name) name = identity.name;
+    if (identity.loginId) loginId = identity.loginId;
+  }
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("role, campus_id, full_name, office, login_id")
@@ -53,16 +161,16 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     .maybeSingle();
 
   if (profile) {
-    if (profile.role && VALID_ROLES.has(profile.role)) {
+    // Only fill gaps the new tables didn't already resolve — they win.
+    if (!role && profile.role && VALID_ROLES.has(profile.role)) {
       role = profile.role as Role;
     }
-    // Prefer profile.campus_id for authoritative campus assignment
-    if (profile.campus_id != null) {
+    if (!campus && profile.campus_id != null) {
       campus = CAMPUS_NAME_BY_ID[profile.campus_id] ?? "";
     }
-    if (profile.full_name) name = profile.full_name;
-    if (profile.office) office = profile.office;
-    if (profile.login_id) loginId = profile.login_id;
+    if (!name && profile.full_name) name = profile.full_name;
+    if (!office && profile.office) office = profile.office;
+    if (!loginId && profile.login_id) loginId = profile.login_id;
   }
 
   if (!role) {

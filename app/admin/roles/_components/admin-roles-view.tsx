@@ -10,7 +10,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/shared/eclearance/Card";
-import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
 
 interface Role {
   role_id: number;
@@ -156,12 +155,6 @@ export function AdminRolesView({
 
   return (
     <div className="p-8">
-      <Breadcrumb
-        items={[
-          { label: "Admin", href: "/admin/dashboard" },
-          { label: "User Roles" },
-        ]}
-      />
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-[#271900]">User Roles</h1>
         <p className="text-[#4a4452] mt-2">
