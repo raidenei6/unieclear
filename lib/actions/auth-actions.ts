@@ -16,6 +16,31 @@ import { checkUserSystemAccess } from "@/lib/supabase/queries";
 import { resolveUserProfile } from "@/lib/user-profile";
 import { LoginSchema } from "@/lib/validators/auth";
 import type { DevAccount } from "@/lib/dev-user-registry";
+import type { SessionUser } from "@/types/eclearance";
+
+// Shown when an authenticated account has no E-Clearance (UECS) system access —
+// i.e. the user exists and may use other BISU systems, but is "not for clearance".
+const NOT_FOR_CLEARANCE_MESSAGE =
+  "This account is not part of the E-Clearance System (UECS). You may have access to other BISU systems, but not clearance. Please contact your administrator to request E-Clearance access.";
+
+/**
+ * Whether the resolved user is allowed into the E-Clearance System. Super admins
+ * oversee every campus and are always allowed; everyone else must hold a UECS
+ * `system_access` grant for their campus. Unlike the old inline check, this never
+ * silently lets a user through when the campus/id can't be resolved.
+ */
+async function hasClearanceAccess(profile: SessionUser): Promise<boolean> {
+  if (profile.role === ROLES.SUPER_ADMIN) return true;
+
+  const campusId = CAMPUS_ID_BY_NAME[profile.campus];
+  if (!campusId) return false;
+
+  const userId = Number.parseInt(profile.userId, 10);
+  if (Number.isNaN(userId)) return false;
+
+  const userType = profile.role === ROLES.STUDENT ? "student" : "staff";
+  return checkUserSystemAccess(userId, userType, "uecs", campusId);
+}
 
 async function signInWithDevAccount(devUser: DevAccount) {
   await setDevSession({
@@ -107,13 +132,13 @@ export async function signIn(formData: FormData) {
         if (!Number.isNaN(ismisId)) {
           const adminSupabase = createAdminClient();
           if (adminSupabase) {
-            const { data: staffUser } = await adminSupabase
-              .from("staff_users")
+            const { data: user } = await adminSupabase
+              .from("users")
               .select("email")
               .eq("ismis_id", ismisId)
               .maybeSingle();
-            if (staffUser?.email) {
-              loginEmail = staffUser.email;
+            if (user?.email) {
+              loginEmail = user.email;
             }
           }
         }
@@ -161,29 +186,16 @@ export async function signIn(formData: FormData) {
         };
       }
 
-      // Check system access - user must have access to "uecs" (clearance system)
-      const campusId = CAMPUS_ID_BY_NAME[profile.campus];
-      if (campusId) {
-        const userId = Number.parseInt(profile.userId, 10);
-        const userType = profile.role === ROLES.STUDENT ? "student" : "staff";
-        
-        if (!Number.isNaN(userId)) {
-          const hasSystemAccess = await checkUserSystemAccess(userId, userType, "uecs", campusId);
-          if (!hasSystemAccess) {
-            await supabase.auth.signOut();
-            return {
-              error: {
-                _form: [
-                  "You do not have access to the E-Clearance System. Please contact your administrator to grant system access.",
-                ],
-              },
-            };
-          }
-        }
+      // The user must be part of the E-Clearance System (UECS). If not, sign
+      // them back out and tell them they're not for clearance.
+      if (!(await hasClearanceAccess(profile))) {
+        await supabase.auth.signOut();
+        return { error: { _form: [NOT_FOR_CLEARANCE_MESSAGE] } };
       }
 
-      // Validate role if expectedRole is provided
-      if (expectedRole && profile.role !== expectedRole) {
+      // Validate role if expectedRole is provided. A multi-role user passes as
+      // long as ANY of their roles matches the page's expected role.
+      if (expectedRole && !(profile.roles as string[]).includes(expectedRole)) {
         await supabase.auth.signOut();
         const errorMessage = expectedRole === "admin"
           ? "This login page is for campus admins only. Please use the faculty/office login page if you are office or registrar staff."
@@ -193,6 +205,12 @@ export async function signIn(formData: FormData) {
             _form: [errorMessage],
           },
         };
+      }
+
+      // When a role-specific login matched, land the user on that role's
+      // dashboard rather than their default primary role.
+      if (expectedRole && (profile.roles as string[]).includes(expectedRole)) {
+        redirect(ROLE_HOME[expectedRole as keyof typeof ROLE_HOME]);
       }
 
       // For students, check if they need to register
@@ -289,16 +307,16 @@ export async function signInFaculty(formData: FormData) {
         return { error: { _form: ["Invalid ISMIS ID format."] } };
       }
 
-      const { data: staffUser, error: staffError } = await adminSupabase
-        .from("staff_users")
+      const { data: user, error: userError } = await adminSupabase
+        .from("users")
         .select("*")
         .eq("ismis_id", ismisId)
-        .eq("status", "active")
+        .eq("is_active", true)
         .maybeSingle();
 
-      if (staffUser) {
-        // If staff user has auth_user_id, try Supabase auth
-        if (staffUser.auth_user_id) {
+      if (user) {
+        // If user has auth_user_id, try Supabase auth
+        if (user.auth_user_id) {
           const { data, error } = await supabase.auth.signInWithPassword({
             email: userId.includes("@") ? userId : `${userId}@bisu.local`,
             password,
@@ -317,29 +335,18 @@ export async function signInFaculty(formData: FormData) {
               };
             }
 
-            // Check system access - user must have access to "uecs" (clearance system)
-            const campusId = CAMPUS_ID_BY_NAME[profile.campus];
-            if (campusId) {
-              const userId = Number.parseInt(profile.userId, 10);
-              const userType = profile.role === ROLES.STUDENT ? "student" : "staff";
-              
-              if (!Number.isNaN(userId)) {
-                const hasSystemAccess = await checkUserSystemAccess(userId, userType, "uecs", campusId);
-                if (!hasSystemAccess) {
-                  await supabase.auth.signOut();
-                  return {
-                    error: {
-                      _form: [
-                        "You do not have access to the E-Clearance System. Please contact your administrator to grant system access.",
-                      ],
-                    },
-                  };
-                }
-              }
+            // The user must be part of the E-Clearance System (UECS).
+            if (!(await hasClearanceAccess(profile))) {
+              await supabase.auth.signOut();
+              return { error: { _form: [NOT_FOR_CLEARANCE_MESSAGE] } };
             }
 
-            // Only allow office and registrar roles
-            if (profile.role !== ROLES.OFFICE && profile.role !== ROLES.REGISTRAR) {
+            // Only allow office and registrar roles. A multi-role user qualifies
+            // if EITHER role is present, not just their primary.
+            const hasStaffRole =
+              (profile.roles as string[]).includes(ROLES.OFFICE) ||
+              (profile.roles as string[]).includes(ROLES.REGISTRAR);
+            if (!hasStaffRole) {
               await supabase.auth.signOut();
               return {
                 error: {
@@ -353,7 +360,7 @@ export async function signInFaculty(formData: FormData) {
             redirect(ROLE_HOME[profile.role]);
           }
         } else {
-          // Staff user exists but no auth_user_id - this is a dev account fallback
+          // User exists but no auth_user_id - this is a dev account fallback
           // Since we don't have the password stored, we can't authenticate
           return {
             error: {

@@ -9,6 +9,7 @@ interface RoleShellProps {
   role: Role;
   userName?: string;
   campus?: string;
+  designation?: string;
   onSignOut: () => Promise<void>;
   children: React.ReactNode;
 }
@@ -17,6 +18,7 @@ export function RoleShell({
   role,
   userName,
   campus,
+  designation,
   onSignOut,
   children,
 }: RoleShellProps) {
@@ -28,6 +30,7 @@ export function RoleShell({
         role={role}
         userName={userName}
         campus={campus}
+        designation={designation}
         onSignOut={onSignOut}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
@@ -36,6 +39,7 @@ export function RoleShell({
         role={role}
         userName={userName}
         campus={campus}
+        designation={designation}
         onMenuClick={() => setMobileOpen(true)}
       />
       <main className="lg:ml-64 pt-16 min-h-screen">{children}</main>

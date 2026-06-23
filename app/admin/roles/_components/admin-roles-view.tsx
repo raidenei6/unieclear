@@ -11,35 +11,35 @@ import {
   CardTitle,
 } from "@/components/shared/eclearance/Card";
 
-interface Role {
-  role_id: number;
-  role_key: string;
+interface Designation {
+  designation_id: number;
+  designation_key: string;
   display_name: string;
   description: string | null;
   is_active: boolean;
 }
 
 interface AdminRolesViewProps {
-  initialRoles: Role[];
+  initialDesignations: Designation[];
 }
 
 export function AdminRolesView({
-  initialRoles,
+  initialDesignations,
 }: AdminRolesViewProps) {
-  const [roles, setRoles] = useState<Role[]>(initialRoles);
+  const [designations, setDesignations] = useState<Designation[]>(initialDesignations);
   const [isPending, startTransition] = useTransition();
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [newRoleKey, setNewRoleKey] = useState("");
+  const [newDesignationKey, setNewDesignationKey] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
   const [newDescription, setNewDescription] = useState("");
-  const [editRoleKey, setEditRoleKey] = useState("");
+  const [editDesignationKey, setEditDesignationKey] = useState("");
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const handleCreate = async () => {
-    if (!newRoleKey.trim()) {
-      setError("Role key is required");
+    if (!newDesignationKey.trim()) {
+      setError("Designation key is required");
       return;
     }
     if (!newDisplayName.trim()) {
@@ -50,11 +50,11 @@ export function AdminRolesView({
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch("/api/admin/roles", {
+        const response = await fetch("/api/admin/designations", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            role_key: newRoleKey,
+            designation_key: newDesignationKey,
             display_name: newDisplayName,
             description: newDescription,
           }),
@@ -62,23 +62,23 @@ export function AdminRolesView({
 
         if (!response.ok) {
           const data = await response.json();
-          throw new Error(data.message || "Failed to create role");
+          throw new Error(data.message || "Failed to create designation");
         }
 
         const data = await response.json();
-        setRoles([...roles, data.role]);
-        setNewRoleKey("");
+        setDesignations([...designations, data.designation]);
+        setNewDesignationKey("");
         setNewDisplayName("");
         setNewDescription("");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to create role");
+        setError(err instanceof Error ? err.message : "Failed to create designation");
       }
     });
   };
 
   const handleUpdate = async (id: number) => {
-    if (!editRoleKey.trim()) {
-      setError("Role key is required");
+    if (!editDesignationKey.trim()) {
+      setError("Designation key is required");
       return;
     }
     if (!editDisplayName.trim()) {
@@ -89,11 +89,11 @@ export function AdminRolesView({
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/admin/roles/${id}`, {
+        const response = await fetch(`/api/admin/designations/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            role_key: editRoleKey,
+            designation_key: editDesignationKey,
             display_name: editDisplayName,
             description: editDescription,
           }),
@@ -101,54 +101,54 @@ export function AdminRolesView({
 
         if (!response.ok) {
           const data = await response.json();
-          throw new Error(data.message || "Failed to update role");
+          throw new Error(data.message || "Failed to update designation");
         }
 
         const data = await response.json();
-        setRoles(
-          roles.map((r) => (r.role_id === id ? data.role : r))
+        setDesignations(
+          designations.map((d) => (d.designation_id === id ? data.designation : d))
         );
         setEditingId(null);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to update role");
+        setError(err instanceof Error ? err.message : "Failed to update designation");
       }
     });
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this role?")) {
+    if (!confirm("Are you sure you want to delete this designation?")) {
       return;
     }
 
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/admin/roles/${id}`, {
+        const response = await fetch(`/api/admin/designations/${id}`, {
           method: "DELETE",
         });
 
         if (!response.ok) {
           const data = await response.json();
-          throw new Error(data.message || "Failed to delete role");
+          throw new Error(data.message || "Failed to delete designation");
         }
 
-        setRoles(roles.filter((r) => r.role_id !== id));
+        setDesignations(designations.filter((d) => d.designation_id !== id));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to delete role");
+        setError(err instanceof Error ? err.message : "Failed to delete designation");
       }
     });
   };
 
-  const startEdit = (role: Role) => {
-    setEditingId(role.role_id);
-    setEditRoleKey(role.role_key);
-    setEditDisplayName(role.display_name);
-    setEditDescription(role.description || "");
+  const startEdit = (designation: Designation) => {
+    setEditingId(designation.designation_id);
+    setEditDesignationKey(designation.designation_key);
+    setEditDisplayName(designation.display_name);
+    setEditDescription(designation.description || "");
   };
 
   const cancelEdit = () => {
     setEditingId(null);
-    setEditRoleKey("");
+    setEditDesignationKey("");
     setEditDisplayName("");
     setEditDescription("");
   };
@@ -156,26 +156,26 @@ export function AdminRolesView({
   return (
     <div className="p-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-[#271900]">User Roles</h1>
+        <h1 className="text-2xl font-bold text-[#271900]">Designations</h1>
         <p className="text-[#4a4452] mt-2">
-          Manage user roles that can be assigned when creating users
+          Manage job designations that can be assigned when creating users
         </p>
       </div>
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Add New Role</CardTitle>
+          <CardTitle>Add New Designation</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="flex gap-4 items-end">
             <div className="flex-1">
               <label className="block text-sm font-medium text-[#4a4452] mb-2">
-                Role Key
+                Designation Key
               </label>
               <Input
-                placeholder="e.g., office, registrar, sds_admin"
-                value={newRoleKey}
-                onChange={(e) => setNewRoleKey(e.target.value)}
+                placeholder="e.g., head, director, staff"
+                value={newDesignationKey}
+                onChange={(e) => setNewDesignationKey(e.target.value)}
               />
             </div>
             <div className="flex-1">
@@ -183,7 +183,7 @@ export function AdminRolesView({
                 Display Name
               </label>
               <Input
-                placeholder="e.g., Office Staff, Registrar, SDS Admin"
+                placeholder="e.g., Head, Director, Staff"
                 value={newDisplayName}
                 onChange={(e) => setNewDisplayName(e.target.value)}
               />
@@ -193,14 +193,14 @@ export function AdminRolesView({
                 Description (optional)
               </label>
               <Input
-                placeholder="Description of this role"
+                placeholder="Description of this designation"
                 value={newDescription}
                 onChange={(e) => setNewDescription(e.target.value)}
               />
             </div>
             <Button onClick={handleCreate} disabled={isPending}>
               <Plus className="w-4 h-4 mr-2" />
-              Add Role
+              Add Designation
             </Button>
           </div>
         </CardContent>
@@ -214,27 +214,27 @@ export function AdminRolesView({
 
       <Card>
         <CardHeader>
-          <CardTitle>Existing Roles</CardTitle>
+          <CardTitle>Existing Designations</CardTitle>
         </CardHeader>
         <CardContent>
-          {roles.length === 0 ? (
+          {designations.length === 0 ? (
             <p className="text-center text-[#4a4452] py-8">
-              No roles yet. Add one above to get started.
+              No designations yet. Add one above to get started.
             </p>
           ) : (
             <div className="space-y-3">
-              {roles.map((role) => (
+              {designations.map((designation) => (
                 <div
-                  key={role.role_id}
+                  key={designation.designation_id}
                   className="flex items-center gap-4 p-4 border border-[#e5e1ee] rounded-lg"
                 >
-                  {editingId === role.role_id ? (
+                  {editingId === designation.designation_id ? (
                     <>
                       <div className="flex-1">
                         <Input
-                          value={editRoleKey}
-                          onChange={(e) => setEditRoleKey(e.target.value)}
-                          placeholder="Role key"
+                          value={editDesignationKey}
+                          onChange={(e) => setEditDesignationKey(e.target.value)}
+                          placeholder="Designation key"
                         />
                       </div>
                       <div className="flex-1">
@@ -253,7 +253,7 @@ export function AdminRolesView({
                       </div>
                       <Button
                         size="sm"
-                        onClick={() => handleUpdate(role.role_id)}
+                        onClick={() => handleUpdate(designation.designation_id)}
                         disabled={isPending}
                       >
                         <Save className="w-4 h-4" />
@@ -266,14 +266,14 @@ export function AdminRolesView({
                     <>
                       <div className="flex-1">
                         <p className="font-semibold text-[#271900]">
-                          {role.display_name}
+                          {designation.display_name}
                         </p>
                         <p className="text-sm text-[#4a4452]">
-                          {role.role_key}
+                          {designation.designation_key}
                         </p>
-                        {role.description && (
+                        {designation.description && (
                           <p className="text-sm text-[#4a4452]">
-                            {role.description}
+                            {designation.description}
                           </p>
                         )}
                       </div>
@@ -281,7 +281,7 @@ export function AdminRolesView({
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => startEdit(role)}
+                          onClick={() => startEdit(designation)}
                           disabled={isPending}
                         >
                           <Edit2 className="w-4 h-4" />
@@ -289,7 +289,7 @@ export function AdminRolesView({
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => handleDelete(role.role_id)}
+                          onClick={() => handleDelete(designation.designation_id)}
                           disabled={isPending}
                         >
                           <Trash2 className="w-4 h-4 text-error" />

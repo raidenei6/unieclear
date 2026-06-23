@@ -9,6 +9,7 @@ type DevSessionPayload = {
   uid: string;
   userId: string;
   role: Role;
+  roles?: Role[];
   campus: string;
   name?: string;
   office?: string;
@@ -21,7 +22,12 @@ async function getDevSession(): Promise<SessionUser | null> {
   if (!raw) return null;
 
   try {
-    return JSON.parse(raw) as SessionUser;
+    const parsed = JSON.parse(raw) as SessionUser;
+    // Backfill `roles` for sessions written before the one-to-many change.
+    if (!Array.isArray(parsed.roles) || parsed.roles.length === 0) {
+      parsed.roles = [parsed.role];
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -53,6 +59,19 @@ export async function getSession(): Promise<SessionUser | null> {
   return getDevSession();
 }
 
+/**
+ * One-to-many aware role check. Returns true if the user holds `role` among
+ * any of their roles — not just their primary/landing role. Falls back to the
+ * single `role` for sessions written before the roles array existed.
+ */
+export function hasRole(
+  session: SessionUser | null | undefined,
+  role: Role
+): boolean {
+  if (!session) return false;
+  return session.roles?.includes(role) ?? session.role === role;
+}
+
 export async function requireSession(): Promise<SessionUser> {
   const session = await getSession();
   if (!session) {
@@ -66,7 +85,13 @@ export async function requireSession(): Promise<SessionUser> {
 
 export async function setDevSession(payload: DevSessionPayload) {
   const cookieStore = await cookies();
-  cookieStore.set(DEV_SESSION_COOKIE, JSON.stringify(payload), {
+  // Always persist a `roles` array so the session is one-to-many aware, even
+  // for callers that only pass the single primary `role`.
+  const toStore = {
+    ...payload,
+    roles: payload.roles && payload.roles.length > 0 ? payload.roles : [payload.role],
+  };
+  cookieStore.set(DEV_SESSION_COOKIE, JSON.stringify(toStore), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

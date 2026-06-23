@@ -1,6 +1,6 @@
-import { createUser, deleteUser } from "@/lib/actions/admin-user-actions";
+import { createUser, deleteUser, deleteAllUsers } from "@/lib/actions/admin-user-actions";
 import { getSession } from "@/lib/auth";
-import { listAdminUsersDirect, listDepartmentsDirect, listOfficesDirect, listRanksDirect, listRolesDirect } from "@/lib/supabase/queries";
+import { listAdminUsersDirect, listDepartmentsDirect, listOfficesDirect, listRanksDirect, listRolesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminUsersPageView } from "./_components/admin-users-page-view";
 
@@ -13,7 +13,7 @@ export default async function AdminUsersPage({
   const assignedCampus = session!.campus;
   const params = await searchParams;
 
-  const [users, offices, departments, ranks, roles] = await Promise.all([
+  const [users, offices, departments, ranks, roles, designations] = await Promise.all([
     listAdminUsersDirect(
       {
         q: params.q ?? undefined,
@@ -27,6 +27,7 @@ export default async function AdminUsersPage({
     listDepartmentsDirect(assignedCampus),
     listRanksDirect(assignedCampus),
     listRolesDirect(),
+    listDesignationsDirect(),
   ]);
 
   const officeOptions = offices
@@ -45,16 +46,22 @@ export default async function AdminUsersPage({
     .filter((r) => r.role_key !== "super_admin")
     .map((r) => ({ value: r.role_key, label: r.display_name }));
 
+  const designationOptions = designations
+    .filter((d) => d.is_active)
+    .map((d) => ({ value: d.designation_id, label: d.display_name }));
+
   return (
     <AdminUsersPageView
       initialUsers={users}
       onCreateUser={createUser}
       onDeleteUser={deleteUser}
+      onDeleteAllUsers={deleteAllUsers}
       assignedCampus={assignedCampus}
       officeOptions={officeOptions}
       departmentOptions={departmentOptions}
       rankOptions={rankOptions}
       roleOptions={roleOptions}
+      designationOptions={designationOptions}
     />
   );
 }

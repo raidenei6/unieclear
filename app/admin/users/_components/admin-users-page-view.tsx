@@ -7,22 +7,26 @@ interface AdminUsersPageViewProps {
   initialUsers: AdminUser[];
   onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
   onDeleteUser: (userId: number, role: string) => Promise<{ message: string }>;
+  onDeleteAllUsers?: () => Promise<{ message: string; deletedCount: number }>;
   assignedCampus: string;
   officeOptions: { value: string; label: string }[];
   departmentOptions: { value: number; label: string }[];
   rankOptions: { value: string; label: string }[];
   roleOptions: { value: string; label: string }[];
+  designationOptions: { value: number; label: string }[];
 }
 
 export function AdminUsersPageView({
   initialUsers,
   onCreateUser,
   onDeleteUser,
+  onDeleteAllUsers,
   assignedCampus,
   officeOptions,
   departmentOptions,
   rankOptions,
   roleOptions,
+  designationOptions,
 }: AdminUsersPageViewProps) {
   return (
     <div className="p-8">
@@ -39,6 +43,7 @@ export function AdminUsersPageView({
         initialUsers={initialUsers}
         onCreateUser={onCreateUser}
         onDeleteUser={onDeleteUser}
+        onDeleteAllUsers={onDeleteAllUsers}
         basePath="/admin/users"
         showTitle={false}
         fixedCampus={assignedCampus}
@@ -46,6 +51,7 @@ export function AdminUsersPageView({
         departmentOptions={departmentOptions}
         rankOptions={rankOptions}
         roleOptions={roleOptions}
+        designationOptions={designationOptions}
       />
     </div>
   );

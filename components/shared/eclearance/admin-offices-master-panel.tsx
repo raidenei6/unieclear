@@ -26,6 +26,7 @@ interface AdminOfficesMasterPanelProps {
   onCreate: (data: { office_key: string; title: string; sort_order?: number }) => Promise<void>;
   onUpdate: (data: { office_id: number; title?: string; is_active?: boolean; sort_order?: number }) => Promise<void>;
   onDelete: (data: { office_id: number }) => Promise<void>;
+  onDeleteAll: () => Promise<void>;
 }
 
 export function AdminOfficesMasterPanel({
@@ -33,11 +34,13 @@ export function AdminOfficesMasterPanel({
   onCreate,
   onUpdate,
   onDelete,
+  onDeleteAll,
 }: AdminOfficesMasterPanelProps) {
   const [offices, setOffices] = useState(initialOffices);
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [createForm, setCreateForm] = useState({ office_key: "", title: "" });
@@ -94,6 +97,19 @@ export function AdminOfficesMasterPanel({
     }
   };
 
+  const handleDeleteAll = async () => {
+    setIsSubmitting(true);
+    try {
+      await onDeleteAll();
+      setOffices([]);
+      setShowDeleteAllConfirm(false);
+    } catch (error) {
+      console.error("Failed to delete all offices:", error);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!showDeleteConfirm) return;
     setIsSubmitting(true);
@@ -113,34 +129,30 @@ export function AdminOfficesMasterPanel({
       <CardHeader>
         <div className="flex items-center justify-between">
           <CardTitle>Master Offices</CardTitle>
-          <Button size="sm" onClick={() => setShowCreate(true)} className="flex items-center gap-2">
-            <Plus className="w-4 h-4" /> Add Office
-          </Button>
+          <div className="flex gap-2">
+            {offices.length > 0 && (
+              <Button size="sm" variant="destructive" onClick={() => setShowDeleteAllConfirm(true)} className="flex items-center gap-2">
+                <Trash2 className="w-4 h-4" /> Delete All
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setShowCreate(true)} className="flex items-center gap-2">
+              <Plus className="w-4 h-4" /> Add Office
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent>
         {showCreate && (
           <form onSubmit={handleCreate} className="mb-6 p-4 border rounded-lg space-y-4">
             <h3 className="font-semibold">Create New Office</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm mb-2">Office Key</label>
-                <Input
-                  value={createForm.office_key}
-                  onChange={(e) => setCreateForm({ ...createForm, office_key: e.target.value })}
-                  placeholder="e.g. library"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm mb-2">Title</label>
-                <Input
-                  value={createForm.title}
-                  onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
-                  placeholder="e.g. Library"
-                  required
-                />
-              </div>
+            <div>
+              <label className="block text-sm mb-2">Office Name</label>
+              <Input
+                value={createForm.title}
+                onChange={(e) => setCreateForm({ ...createForm, title: e.target.value, office_key: e.target.value.toLowerCase().replace(/\s+/g, "_") })}
+                placeholder="e.g. Library"
+                required
+              />
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={isSubmitting}>
@@ -156,8 +168,7 @@ export function AdminOfficesMasterPanel({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Key</TableHead>
-              <TableHead>Title</TableHead>
+              <TableHead>Office Name</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
@@ -165,7 +176,6 @@ export function AdminOfficesMasterPanel({
           <TableBody>
             {offices.map((office) => (
               <TableRow key={office.id}>
-                <TableCell className="font-mono">{office.officeKey}</TableCell>
                 <TableCell>
                   {editingId === office.id ? (
                     <Input
@@ -222,6 +232,34 @@ export function AdminOfficesMasterPanel({
             ))}
           </TableBody>
         </Table>
+
+        {showDeleteAllConfirm && (
+          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+            <div className="bg-background rounded-lg p-6 max-w-md w-full mx-4 shadow-lg">
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-12 h-12 bg-destructive/10 rounded-full flex items-center justify-center">
+                  <AlertTriangle className="w-6 h-6 text-destructive" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-lg">Delete All Offices?</h3>
+                  <p className="text-sm text-muted-foreground">This action cannot be undone</p>
+                </div>
+              </div>
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to delete all {offices.length} offices? This will affect clearance templates that
+                reference them.
+              </p>
+              <div className="flex gap-3 justify-end">
+                <Button variant="outline" onClick={() => setShowDeleteAllConfirm(false)}>
+                  Cancel
+                </Button>
+                <Button variant="destructive" onClick={handleDeleteAll} disabled={isSubmitting}>
+                  {isSubmitting ? "Deleting..." : "Delete All"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {showDeleteConfirm && (
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">

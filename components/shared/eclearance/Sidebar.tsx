@@ -28,6 +28,7 @@ interface SidebarProps {
   role: Role;
   userName?: string;
   campus?: string;
+  designation?: string;
   onSignOut: () => Promise<void>;
   /** Whether the off-canvas drawer is open on mobile. */
   mobileOpen?: boolean;
@@ -53,7 +54,7 @@ export const MENU: Partial<
     { href: "/admin/rank-management", label: "Rank Management", icon: Award },
     { href: "/admin/system-management", label: "System Management", icon: Server },
     { href: "/admin/offices", label: "Office Staff", icon: Users },
-    { href: "/admin/roles", label: "Roles", icon: Shield },
+    { href: "/admin/roles", label: "Designation", icon: Shield },
     { href: "/admin/clearance-types", label: "Clearance Types", icon: Tag },
     { href: "/admin/postgraduate-education", label: "Postgraduate Education", icon: Award },
     { href: "/admin/magic-links", label: "Magic Links", icon: Link2 },
@@ -77,7 +78,7 @@ export const MENU: Partial<
   ],
 };
 
-export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false, onClose }: SidebarProps) {
+export function Sidebar({ role, userName, campus, designation, onSignOut, mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
   const menuItems = MENU[role] ?? [];
 
@@ -172,7 +173,7 @@ export function Sidebar({ role, userName, campus, onSignOut, mobileOpen = false,
           </div>
           <div className="overflow-hidden flex-1 min-w-0">
             <p className="text-sm font-bold text-white truncate">{userName || "User"}</p>
-            <p className="text-xs text-white/70">{ROLE_LABELS[role]}</p>
+            <p className="text-xs text-white/70">{designation || ROLE_LABELS[role]}</p>
             {campus && (
               <p className="text-[10px] text-white/50">{campus}</p>
             )}

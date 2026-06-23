@@ -1,7 +1,7 @@
 import { createRoleLayout } from "@/lib/role-layout";
 import { ROLES } from "@/lib/constants";
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 
 export default async function AdminLayout({
   children,
@@ -13,7 +13,7 @@ export default async function AdminLayout({
   // The /admin index renders the unified StaffLoginForm (public); authenticated
   // admin pages get the role shell. Don't guard the login page itself.
 
-  if (session && session.role === ROLES.ADMIN) {
+  if (session && hasRole(session, ROLES.ADMIN)) {
     const RoleLayout = createRoleLayout(ROLES.ADMIN);
     return <RoleLayout>{children}</RoleLayout>;
   }

@@ -68,7 +68,7 @@ export function SuperAdminLoginForm() {
         </Card>
 
         <p className="text-center text-xs text-muted-foreground mt-6">
-          Bohol Island State University © 2024
+          Bohol Island State University © 2026
         </p>
       </div>
     </div>

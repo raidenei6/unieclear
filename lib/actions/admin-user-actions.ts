@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
-import { createAdminUser, deleteAdminUser } from "@/lib/data/admin-users";
+import { createAdminUser, deleteAdminUser, deleteAllAdminUsers } from "@/lib/data/admin-users";
 import { requireAdmin } from "@/lib/middleware/auth";
 import { logServerError } from "@/lib/logging";
 import { ROLES } from "@/lib/constants";
@@ -64,6 +64,26 @@ export async function deleteUser(userId: number, role: string): Promise<{ messag
     return { message: "User deleted successfully." };
   } catch (error) {
     logServerError("admin.users.delete", error);
+    throw error;
+  }
+}
+
+export async function deleteAllUsers(): Promise<{ message: string; deletedCount: number }> {
+  await requireAdmin();
+  const session = await getSession();
+  const campusScope = session?.campus;
+
+  try {
+    const { deletedCount } = await deleteAllAdminUsers(campusScope);
+
+    revalidatePath("/admin/dashboard");
+    revalidatePath("/admin/users");
+    revalidatePath("/admin/students");
+    revalidatePath("/admin/offices");
+
+    return { message: `Successfully deleted ${deletedCount} users.`, deletedCount };
+  } catch (error) {
+    logServerError("admin.users.deleteAll", error);
     throw error;
   }
 }

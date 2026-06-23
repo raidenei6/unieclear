@@ -9,6 +9,7 @@ interface RoleHeaderProps {
   role: Role;
   userName?: string;
   campus?: string;
+  designation?: string;
   /** Opens the mobile sidebar drawer. */
   onMenuClick?: () => void;
 }
@@ -22,7 +23,7 @@ function usePageTitle(role: Role): string {
   return match?.label ?? ROLE_LABELS[role];
 }
 
-export function RoleHeader({ role, userName, campus, onMenuClick }: RoleHeaderProps) {
+export function RoleHeader({ role, userName, campus, designation, onMenuClick }: RoleHeaderProps) {
   const title = usePageTitle(role);
 
   return (
@@ -47,7 +48,7 @@ export function RoleHeader({ role, userName, campus, onMenuClick }: RoleHeaderPr
             {userName || "User"}
           </p>
           <p className="text-xs text-[#4a4452]">
-            {ROLE_LABELS[role]}
+            {designation || ROLE_LABELS[role]}
             {campus ? ` · ${campus}` : ""}
           </p>
         </div>

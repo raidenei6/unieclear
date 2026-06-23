@@ -3,11 +3,22 @@ import type { Role } from "@/lib/constants";
 export type SessionUser = {
   uid: string;
   userId: string;
+  /**
+   * Primary role — drives the default dashboard the user lands on. For a
+   * multi-role user this is the highest-priority routable role they hold.
+   */
   role: Role;
+  /**
+   * Every role the user holds (one-to-many). Always includes `role`. Use this
+   * for access checks ("does this user have role X?") rather than `role`, which
+   * is only the default landing role.
+   */
+  roles: Role[];
   campus: string;
   name?: string;
   office?: string;
   email?: string;
+  designation?: string;
 };
 
 export type OfficeClearanceStatus = {
@@ -75,6 +86,7 @@ export type AdminUser = {
   systemAccess?: string[];
   department?: string;
   rank?: string;
+  designation?: string;
 };
 
 export type AdminDashboardStats = {
@@ -211,6 +223,7 @@ export type CreateUserInput = {
   postgraduateEducationId?: number;
   departmentId?: number;
   rank?: string;
+  designationId?: number;
 };
 
 export type CreateUserResult = {

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
-import { listDepartmentsDirect, listOfficesDirect, listRanksDirect, listSystemsDirect, listPostgraduateEducationTitlesDirect, listRolesDirect } from "@/lib/supabase/queries";
+import { getSession, hasRole } from "@/lib/auth";
+import { listDepartmentsDirect, listOfficesDirect, listRanksDirect, listSystemsDirect, listPostgraduateEducationTitlesDirect, listRolesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import { CreateUserPageView } from "./_components/create-user-page-view";
 
 export default async function CreateUserPage() {
   const session = await getSession();
-  
-  if (!session || session.role !== "admin") {
+
+  if (!session || !hasRole(session, "admin")) {
     redirect("/admin/dashboard");
   }
 
@@ -45,6 +45,11 @@ export default async function CreateUserPage() {
     .filter((r) => r.isActive)
     .map((r) => ({ value: r.rankKey, label: r.title }));
 
+  const designations = await listDesignationsDirect();
+  const designationOptions = designations
+    .filter((d) => d.is_active)
+    .map((d) => ({ value: d.designation_id, label: d.display_name }));
+
   return (
     <CreateUserPageView
       assignedCampus={assignedCampus}
@@ -54,6 +59,7 @@ export default async function CreateUserPage() {
       postgraduateEducationOptions={postgraduateEducationOptions}
       departmentOptions={departmentOptions}
       rankOptions={rankOptions}
+      designationOptions={designationOptions}
     />
   );
 }

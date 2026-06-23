@@ -15,6 +15,180 @@ const UpdateEvaluationSchema = z.object({
   remarks: z.string().optional(),
 });
 
+// The "Director, Student Development Services" office is the final approver for
+// INTERNAL clearances: it may only clear a student once every other office on
+// that student's internal clearance has already cleared them. The office is
+// created dynamically (not in the seed), so we recognize it by its title.
+const SDS_OFFICE_TITLE_MATCH = "student development services";
+
+type SdsGate =
+  | { applies: false }
+  | { applies: true; blocked: boolean; pendingOffices: string[] };
+
+/**
+ * Evaluate the internal-clearance gate for a single student clearance status.
+ * Returns `applies: false` when the gate is irrelevant (office is not SDS, or
+ * the clearance is not internal). Otherwise reports whether clearing is blocked
+ * and which offices are still pending.
+ */
+async function evaluateSdsInternalGate(
+  supabase: ReturnType<typeof createAdminClient>,
+  officeId: number,
+  studentClearanceId: number | null | undefined
+): Promise<SdsGate> {
+  if (!supabase || studentClearanceId == null) return { applies: false };
+
+  // Is the acting office the Student Development Services office?
+  const { data: office } = await supabase
+    .from("offices")
+    .select("title")
+    .eq("office_id", officeId)
+    .maybeSingle();
+
+  const isSds = (office?.title ?? "")
+    .toLowerCase()
+    .includes(SDS_OFFICE_TITLE_MATCH);
+  if (!isSds) return { applies: false };
+
+  // Is this an internal clearance?
+  const { data: studentClearance } = await supabase
+    .from("student_clearances")
+    .select("clearance_id")
+    .eq("student_clearance_id", studentClearanceId)
+    .maybeSingle();
+
+  if (!studentClearance) return { applies: false };
+
+  const { data: clearance } = await supabase
+    .from("clearances")
+    .select("clearance_type")
+    .eq("clearance_id", studentClearance.clearance_id)
+    .maybeSingle();
+
+  if (clearance?.clearance_type !== "internal") return { applies: false };
+
+  // Are all OTHER offices on this student's internal clearance cleared?
+  const { data: otherStatuses } = await supabase
+    .from("student_clearance_statuses")
+    .select("office_id, status")
+    .eq("student_clearance_id", studentClearanceId)
+    .neq("office_id", officeId);
+
+  const pending = (otherStatuses ?? []).filter((s) => s.status !== "cleared");
+  if (pending.length === 0) {
+    return { applies: true, blocked: false, pendingOffices: [] };
+  }
+
+  // Resolve the pending offices' titles for a helpful message.
+  const pendingOfficeIds = Array.from(
+    new Set(pending.map((s) => s.office_id).filter((v) => v != null))
+  );
+  const { data: pendingOfficeRows } = pendingOfficeIds.length
+    ? await supabase
+        .from("offices")
+        .select("office_id, title")
+        .in("office_id", pendingOfficeIds)
+    : { data: [] };
+
+  const titleById = new Map(
+    (pendingOfficeRows ?? []).map((o) => [o.office_id, o.title])
+  );
+  const pendingOffices = pendingOfficeIds.map(
+    (id) => titleById.get(id) ?? `Office #${id}`
+  );
+
+  return { applies: true, blocked: true, pendingOffices };
+}
+
+/**
+ * Bulk variant of the gate for clearAllStudents. Given the SDS office's status
+ * rows, returns the set of status IDs that must NOT be cleared because the
+ * student is not yet cleared by every other office on their internal clearance.
+ * Returns an empty set when the gate does not apply (office isn't SDS, or none
+ * of the statuses belong to internal clearances).
+ */
+async function sdsBulkIneligibleStatusIds(
+  supabase: ReturnType<typeof createAdminClient>,
+  officeId: number,
+  statusRecords: { id: number; student_clearance_id: number | null }[]
+): Promise<Set<number>> {
+  const ineligible = new Set<number>();
+  if (!supabase || statusRecords.length === 0) return ineligible;
+
+  // Is the acting office the Student Development Services office?
+  const { data: office } = await supabase
+    .from("offices")
+    .select("title")
+    .eq("office_id", officeId)
+    .maybeSingle();
+
+  const isSds = (office?.title ?? "")
+    .toLowerCase()
+    .includes(SDS_OFFICE_TITLE_MATCH);
+  if (!isSds) return ineligible;
+
+  const studentClearanceIds = Array.from(
+    new Set(
+      statusRecords
+        .map((s) => s.student_clearance_id)
+        .filter((v): v is number => v != null)
+    )
+  );
+  if (studentClearanceIds.length === 0) return ineligible;
+
+  // Limit the gate to internal clearances.
+  const { data: studentClearances } = await supabase
+    .from("student_clearances")
+    .select("student_clearance_id, clearance_id")
+    .in("student_clearance_id", studentClearanceIds);
+
+  const clearanceIds = Array.from(
+    new Set((studentClearances ?? []).map((sc) => sc.clearance_id))
+  );
+  const { data: clearances } = clearanceIds.length
+    ? await supabase
+        .from("clearances")
+        .select("clearance_id, clearance_type")
+        .in("clearance_id", clearanceIds)
+    : { data: [] };
+
+  const internalClearanceIds = new Set(
+    (clearances ?? [])
+      .filter((c) => c.clearance_type === "internal")
+      .map((c) => c.clearance_id)
+  );
+  const internalStudentClearanceIds = new Set(
+    (studentClearances ?? [])
+      .filter((sc) => internalClearanceIds.has(sc.clearance_id))
+      .map((sc) => sc.student_clearance_id)
+  );
+  if (internalStudentClearanceIds.size === 0) return ineligible;
+
+  // Fetch the other offices' statuses for all relevant internal clearances and
+  // mark any student that still has a non-cleared office as ineligible.
+  const { data: otherStatuses } = await supabase
+    .from("student_clearance_statuses")
+    .select("student_clearance_id, office_id, status")
+    .in("student_clearance_id", Array.from(internalStudentClearanceIds))
+    .neq("office_id", officeId);
+
+  const blockedStudentClearanceIds = new Set<number>();
+  for (const s of otherStatuses ?? []) {
+    if (s.status !== "cleared") blockedStudentClearanceIds.add(s.student_clearance_id);
+  }
+
+  for (const rec of statusRecords) {
+    if (
+      rec.student_clearance_id != null &&
+      blockedStudentClearanceIds.has(rec.student_clearance_id)
+    ) {
+      ineligible.add(rec.id);
+    }
+  }
+
+  return ineligible;
+}
+
 export async function saveOfficeEvaluation(
   evaluationId: number,
   status: string,
@@ -44,12 +218,27 @@ export async function saveOfficeEvaluation(
     // Get the student clearance status record
     const { data: statusRecord, error: statusError } = await supabase
       .from("student_clearance_statuses")
-      .select("id, office_id")
+      .select("id, office_id, student_clearance_id")
       .eq("id", validated.evaluationId)
       .single();
 
     if (statusError || !statusRecord) {
       throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
+    }
+
+    // Internal-clearance gate: the Student Development Services office may only
+    // clear a student after every other office has cleared them.
+    if (validated.status === "cleared") {
+      const gate = await evaluateSdsInternalGate(
+        supabase,
+        statusRecord.office_id,
+        statusRecord.student_clearance_id
+      );
+      if (gate.applies && gate.blocked) {
+        throw new Error(
+          `This student cannot be cleared yet. Student Development Services clears last for internal clearance — the following office(s) must clear the student first: ${gate.pendingOffices.join(", ")}.`
+        );
+      }
     }
 
     // Get the school_id from student_clearances
@@ -190,7 +379,7 @@ export async function clearAllStudents(
     // Get all student clearance status IDs for this office that are not held
     const { data: statusRecords, error: statusError } = await supabase
       .from("student_clearance_statuses")
-      .select("id")
+      .select("id, student_clearance_id")
       .eq("office_id", clearanceOffice.office_id);
 
     if (statusError) {
@@ -211,19 +400,33 @@ export async function clearAllStudents(
 
     const heldStatusIds = new Set((heldRecords ?? []).map((h) => h.student_clearance_status_id));
 
-    // Update all student clearance statuses for this office to "cleared", except held ones
+    // Internal-clearance gate: if this is the Student Development Services office
+    // on an internal clearance, only clear students who are already cleared by
+    // every other office. Others are skipped (left as-is) rather than cleared.
+    const ineligibleStatusIds = await sdsBulkIneligibleStatusIds(
+      supabase,
+      clearanceOffice.office_id,
+      statusRecords ?? []
+    );
+
+    const skipStatusIds = new Set<number>([
+      ...heldStatusIds,
+      ...ineligibleStatusIds,
+    ]);
+
+    // Update all student clearance statuses for this office to "cleared", except skipped ones
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({ status: "cleared" })
       .eq("office_id", clearanceOffice.office_id)
-      .not("id", "in", `(${Array.from(heldStatusIds).join(',')})`);
+      .not("id", "in", `(${Array.from(skipStatusIds).join(',') || "0"})`);
 
     if (updateError) {
       throw new Error(`Failed to clear students: ${updateError.message}`);
     }
 
     // Get the status IDs that were actually cleared
-    const clearedStatusIds = statusIds.filter(id => !heldStatusIds.has(id));
+    const clearedStatusIds = statusIds.filter(id => !skipStatusIds.has(id));
 
     // Insert cleared records into cleared_students table
     if (clearedStatusIds.length > 0) {

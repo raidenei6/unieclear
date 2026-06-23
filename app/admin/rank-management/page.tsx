@@ -1,4 +1,4 @@
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { listRanksDirect } from "@/lib/supabase/queries";
 import { AdminRankManagementView } from "./_components/admin-rank-management-view";
 import {
@@ -10,7 +10,7 @@ import {
 export default async function RankManagementPage() {
   const session = await getSession();
   
-  if (!session || session.role !== "admin") {
+  if (!session || !hasRole(session, "admin")) {
     return null;
   }
 

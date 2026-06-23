@@ -22,7 +22,7 @@ const ROUTABLE_ROLE_PRIORITY: readonly Role[] = [
 
 /**
  * Role/campus/office/name resolved from the user-management tables
- * (`users`, `user_roles`, `staff_users`). These are the source of truth that
+ * (`users`, `user_roles`). These are the source of truth that
  * the admin "Create User" flow populates; `profiles` and auth metadata are only
  * fallbacks. Read with the service-role client so RLS can never hide the row.
  */
@@ -33,35 +33,64 @@ type NewTableIdentity = {
   office?: string;
   name?: string;
   loginId?: string;
+  designation?: string;
 };
 
 async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null> {
   const admin = createAdminClient();
   if (!admin) return null;
 
-  // `users.auth_user_id`, `staff_users.auth_user_id`, and `user_roles.user_id`
+  // `users.auth_user_id` and `user_roles.user_id`
   // all point at the auth identity (profiles.id === auth user id).
-  const [usersRes, rolesRes, staffRes] = await Promise.all([
+  const [usersRes, rolesRes, designationsRes, officesRes] = await Promise.all([
     admin
       .from("users")
-      .select("user_id, username, email, role, first_name, last_name")
+      .select("user_id, username, email, role, first_name, middle_name, last_name, campus_id, office, ismis_id, designation_id")
       .eq("auth_user_id", user.id)
       .maybeSingle(),
     admin.from("user_roles").select("role").eq("user_id", user.id),
-    admin
-      .from("staff_users")
-      .select("ismis_id, campus_id, role, office, first_name, last_name")
-      .eq("auth_user_id", user.id)
-      .maybeSingle(),
+    admin.from("designations").select("designation_id, display_name"),
+    admin.from("offices").select("office_key, title"),
   ]);
 
   const userRow = usersRes.data;
-  const staffRow = staffRes.data;
   const roleRows = rolesRes.data ?? [];
+  const designations = designationsRes.data ?? [];
+  const offices = officesRes.data ?? [];
 
   // No row in any of the new tables — let the caller fall back to profiles.
-  if (!userRow && !staffRow && roleRows.length === 0) {
+  if (!userRow && roleRows.length === 0) {
     return null;
+  }
+
+  // Build designation map
+  const designationMap = new Map(
+    designations.map((d) => [d.designation_id, d.display_name])
+  );
+  const designationName = userRow?.designation_id
+    ? designationMap.get(userRow.designation_id)
+    : undefined;
+
+  // Build office map to get title from office key
+  const officeMap = new Map(
+    offices.map((o) => [o.office_key, o.title])
+  );
+  const officeTitle = userRow?.office
+    ? officeMap.get(userRow.office)
+    : undefined;
+
+  // Map designation to role - designation takes priority for routing
+  let roleFromDesignation: string | null = null;
+  if (designationName) {
+    const normalizedDesignation = designationName.toLowerCase();
+    if (normalizedDesignation.includes("registrar")) {
+      roleFromDesignation = "registrar";
+    } else if (normalizedDesignation.includes("admin")) {
+      roleFromDesignation = "admin";
+    } else {
+      // Other designations (Head, Director, Staff, etc.) map to office
+      roleFromDesignation = "office";
+    }
   }
 
   // Union of every role the user holds across the new tables.
@@ -70,39 +99,41 @@ async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null
     if (VALID_ROLES.has(r.role as string)) roleSet.add(r.role as string);
   }
   if (userRow?.role && VALID_ROLES.has(userRow.role)) roleSet.add(userRow.role);
-  if (staffRow?.role && VALID_ROLES.has(staffRow.role)) roleSet.add(staffRow.role);
+  // Add role from designation if valid
+  if (roleFromDesignation && VALID_ROLES.has(roleFromDesignation)) {
+    roleSet.add(roleFromDesignation);
+  }
   const roles = [...roleSet];
 
-  // Primary role drives which dashboard the user lands on. Pick the highest
-  // routable role they hold (office > registrar > admin) so a multi-role user
-  // never gets redirected to a dashboard that hasn't been built yet. Fall back
-  // to the stored primary only if none of their roles are routable.
+  // Primary role drives which dashboard the user lands on. Designation-based role
+  // takes priority, then pick the highest routable role they hold (office > registrar > admin)
+  // so a multi-role user never gets redirected to a dashboard that hasn't been built yet.
   const primaryRole =
+    (roleFromDesignation && VALID_ROLES.has(roleFromDesignation) ? roleFromDesignation : null) ??
     ROUTABLE_ROLE_PRIORITY.find((r) => roleSet.has(r)) ??
     (userRow?.role && VALID_ROLES.has(userRow.role) ? userRow.role : null) ??
     roles[0] ??
     null;
 
   const campus =
-    staffRow?.campus_id != null
-      ? CAMPUS_NAME_BY_ID[staffRow.campus_id] ?? ""
+    userRow?.campus_id != null
+      ? CAMPUS_NAME_BY_ID[userRow.campus_id] ?? ""
       : "";
 
   const fullName =
     userRow?.first_name || userRow?.last_name
-      ? `${userRow.first_name ?? ""} ${userRow.last_name ?? ""}`.trim()
-      : staffRow?.first_name || staffRow?.last_name
-        ? `${staffRow.first_name ?? ""} ${staffRow.last_name ?? ""}`.trim()
-        : undefined;
+      ? `${userRow.first_name ?? ""} ${userRow.middle_name ? userRow.middle_name + " " : ""}${userRow.last_name ?? ""}`.trim()
+      : undefined;
 
   return {
     roles: roles.length > 0 ? roles : primaryRole ? [primaryRole] : [],
     primaryRole,
     campus,
-    office: (staffRow?.office as string | undefined) ?? undefined,
+    office: officeTitle ?? (userRow?.office as string | undefined) ?? undefined,
     name: fullName || undefined,
-    // Staff system-access checks key off the numeric ISMIS id, so prefer it.
-    loginId: staffRow?.ismis_id != null ? String(staffRow.ismis_id) : userRow?.username ?? undefined,
+    designation: designationName,
+    // System-access checks key off the numeric ISMIS id, so prefer it.
+    loginId: userRow?.ismis_id != null ? String(userRow.ismis_id) : userRow?.username ?? undefined,
   };
 }
 
@@ -142,16 +173,26 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
   let office = (user.user_metadata?.office as string) ?? undefined;
   let loginId = (user.user_metadata?.login_id as string) ?? undefined;
 
+  // Every role the user holds (one-to-many). Seeded from metadata, then filled
+  // by the user-management tables / profiles below.
+  const roleSet = new Set<Role>();
+  if (role) roleSet.add(role);
+
   // Primary source of truth: the user-management tables that the admin
-  // "Create User" flow writes (users / user_roles / staff_users). `profiles`
+  // "Create User" flow writes (users / user_roles). `profiles`
   // and auth metadata below are only fallbacks for accounts that predate them.
   const identity = await resolveFromNewTables(user);
+  let designation: string | undefined;
   if (identity) {
     if (identity.primaryRole) role = identity.primaryRole as Role;
     if (identity.campus) campus = identity.campus;
     if (identity.office) office = identity.office;
     if (identity.name) name = identity.name;
     if (identity.loginId) loginId = identity.loginId;
+    if (identity.designation) designation = identity.designation;
+    for (const r of identity.roles) {
+      if (VALID_ROLES.has(r)) roleSet.add(r as Role);
+    }
   }
 
   const { data: profile } = await supabase
@@ -164,6 +205,9 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     // Only fill gaps the new tables didn't already resolve — they win.
     if (!role && profile.role && VALID_ROLES.has(profile.role)) {
       role = profile.role as Role;
+    }
+    if (profile.role && VALID_ROLES.has(profile.role)) {
+      roleSet.add(profile.role as Role);
     }
     if (!campus && profile.campus_id != null) {
       campus = CAMPUS_NAME_BY_ID[profile.campus_id] ?? "";
@@ -197,13 +241,18 @@ export async function resolveUserProfile(user: User): Promise<SessionUser | null
     user.email ??
     "";
 
+  // `role` is guaranteed set here; make sure it's part of the roles set.
+  roleSet.add(role);
+
   return {
     uid: user.id,
     userId,
     role,
+    roles: [...roleSet],
     campus,
     name,
     office,
     email: user.email ?? undefined,
+    designation,
   };
 }

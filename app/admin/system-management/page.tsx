@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { listSystemsDirect } from "@/lib/supabase/queries";
 import { AdminSystemManagementView } from "./_components/admin-system-management-view";
 import { createSystem, updateSystem, deleteSystem } from "@/lib/actions/admin-system-actions";
@@ -7,7 +7,7 @@ import { createSystem, updateSystem, deleteSystem } from "@/lib/actions/admin-sy
 export default async function SystemManagementPage() {
   const session = await getSession();
 
-  if (!session || session.role !== "admin") {
+  if (!session || !hasRole(session, "admin")) {
     redirect("/");
   }
 

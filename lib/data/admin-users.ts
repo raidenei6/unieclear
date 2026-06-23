@@ -513,6 +513,9 @@ export async function createAdminUser(
     if (input.rank?.trim()) {
       profileData.rank = input.rank.trim();
     }
+    if (input.designationId) {
+      profileData.designation_id = input.designationId;
+    }
 
     const { error: profileError } = await supabase
       .from("profiles")
@@ -536,13 +539,16 @@ export async function createAdminUser(
       status: "active",
       auth_user_id: authUserId,
     };
-    
+
     // Add optional fields only if they have values
     if (role === ROLES.OFFICE && input.office) {
       staffUserData.office = input.office;
     }
     if (input.email?.trim()) {
       staffUserData.email = input.email.trim();
+    }
+    if (input.designationId) {
+      staffUserData.designation_id = input.designationId;
     }
 
     // Insert staff user into Supabase with auth_user_id
@@ -690,70 +696,34 @@ export async function deleteAdminUser(
              roleKey === "pio" || roleKey === "paragon" ||
              roleKey === "research_director" || roleKey === "extension" ||
              roleKey === "innovation") {
-    const { data: staff } = await supabase
-      .from("staff_users")
+    const { data: user } = await supabase
+      .from("users")
       .select("auth_user_id, campus_id")
       .eq("ismis_id", userId)
       .maybeSingle();
 
-    if (!staff) {
+    if (!user) {
       throw new Error("Staff user not found.");
     }
 
     // Check campus scope
     if (campusScope) {
       const campusId = CAMPUS_ID_BY_NAME[campusScope];
-      if (campusId && staff.campus_id !== campusId) {
+      if (campusId && user.campus_id !== campusId) {
         throw new Error("You can only delete users from your assigned campus.");
       }
     }
 
-    authUserId = staff.auth_user_id;
+    authUserId = user.auth_user_id;
 
-    // Get username/email for users table deletion before deleting staff_users
-    const { data: staffData } = await supabase
-      .from("staff_users")
-      .select("first_name, last_name, email")
-      .eq("ismis_id", userId)
-      .maybeSingle();
-
-    let username: string | undefined;
-    let email: string | undefined;
-
-    if (staffData) {
-      username = `${staffData.first_name.toLowerCase()}.${staffData.last_name.toLowerCase()}`.replace(/\s+/g, "");
-      email = staffData.email;
-    }
-
-    // Delete from users table using username or email
-    if (username) {
-      const { error: usersError } = await supabase
-        .from("users")
-        .delete()
-        .eq("username", username);
-
-      if (usersError) {
-        console.error("Failed to delete from users table by username:", usersError);
-      }
-    } else if (email) {
-      const { error: usersError } = await supabase
-        .from("users")
-        .delete()
-        .eq("email", email);
-
-      if (usersError) {
-        console.error("Failed to delete from users table by email:", usersError);
-      }
-    }
-
-    // Delete from staff_users table (staff users don't have roster data)
+    // Delete from users table
     const { error: deleteError } = await supabase
-      .from("staff_users")
+      .from("users")
       .delete()
       .eq("ismis_id", userId);
 
     if (deleteError) {
-      throw new Error(`Failed to delete staff user: ${deleteError.message}`);
+      throw new Error(`Failed to delete user: ${deleteError.message}`);
     }
   } else {
     throw new Error("Invalid user role for deletion.");
@@ -777,6 +747,123 @@ export async function deleteAdminUser(
       console.error("Failed to delete auth user:", authError);
     }
   }
+}
+
+export async function deleteAllAdminUsers(
+  campusScope?: string
+): Promise<{ deletedCount: number }> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  let campusId: number | undefined;
+  if (campusScope) {
+    const { data: campusData, error } = await supabase
+      .from("campuses")
+      .select("id")
+      .eq("name", campusScope)
+      .maybeSingle();
+
+    if (error || !campusData) {
+      throw new Error(`Campus "${campusScope}" not found.`);
+    }
+    campusId = campusData.id;
+  }
+
+  let deletedCount = 0;
+
+  // Delete all students with auth_user_id
+  let studentQuery = supabase
+    .from("students")
+    .select("school_id, auth_user_id, campus_id")
+    .not("auth_user_id", "is", null);
+
+  if (campusId) {
+    studentQuery = studentQuery.eq("campus_id", campusId);
+  }
+
+  const { data: students } = await studentQuery;
+
+  if (students) {
+    for (const student of students) {
+      const authUserId = student.auth_user_id;
+
+      // Clear auth_user_id from students
+      const { error: updateError } = await supabase
+        .from("students")
+        .update({ auth_user_id: null })
+        .eq("school_id", student.school_id);
+
+      if (!updateError) {
+        // Get campus name for roster clearing
+        const { data: campusData } = await supabase
+          .from("campuses")
+          .select("name")
+          .eq("id", student.campus_id)
+          .maybeSingle();
+
+        if (campusData?.name) {
+          clearRosterHasAccount(String(student.school_id), campusData.name);
+        }
+
+        // Delete from profiles
+        if (authUserId) {
+          await supabase.from("profiles").delete().eq("id", authUserId);
+          // Delete from Supabase Auth
+          await supabase.auth.admin.deleteUser(authUserId);
+        }
+
+        deletedCount++;
+      }
+    }
+  }
+
+  // Delete all staff users with auth_user_id
+  let staffQuery = supabase
+    .from("staff_users")
+    .select("ismis_id, auth_user_id, first_name, last_name, email")
+    .not("auth_user_id", "is", null);
+
+  if (campusId) {
+    staffQuery = staffQuery.eq("campus_id", campusId);
+  }
+
+  const { data: staffUsers } = await staffQuery;
+
+  if (staffUsers) {
+    for (const staff of staffUsers) {
+      const authUserId = staff.auth_user_id;
+      const username = `${staff.first_name.toLowerCase()}.${staff.last_name.toLowerCase()}`.replace(/\s+/g, "");
+      const email = staff.email;
+
+      // Delete from users table
+      if (username) {
+        await supabase.from("users").delete().eq("username", username);
+      } else if (email) {
+        await supabase.from("users").delete().eq("email", email);
+      }
+
+      // Delete from staff_users
+      const { error: deleteError } = await supabase
+        .from("staff_users")
+        .delete()
+        .eq("ismis_id", staff.ismis_id);
+
+      if (!deleteError) {
+        // Delete from profiles
+        if (authUserId) {
+          await supabase.from("profiles").delete().eq("id", authUserId);
+          // Delete from Supabase Auth
+          await supabase.auth.admin.deleteUser(authUserId);
+        }
+
+        deletedCount++;
+      }
+    }
+  }
+
+  return { deletedCount };
 }
 
 export async function getAdminDashboardStats(

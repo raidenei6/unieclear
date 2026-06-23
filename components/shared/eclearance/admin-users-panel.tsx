@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Edit, Plus, Save, Search, Trash2, X } from "lucide-react";
+import { Edit, Plus, Save, Search, Trash2, X, AlertTriangle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -37,6 +37,7 @@ interface AdminUsersPanelProps {
   initialUsers: AdminUser[];
   onCreateUser: (data: CreateUserInput) => Promise<CreateUserResult>;
   onDeleteUser?: (userId: number, role: string) => Promise<{ message: string }>;
+  onDeleteAllUsers?: () => Promise<{ message: string; deletedCount: number }>;
   basePath?: string;
   showTitle?: boolean;
   /** Campus assigned by Super Admin; locks create form and hides campus filter */
@@ -50,6 +51,8 @@ interface AdminUsersPanelProps {
   rankOptions?: { value: string; label: string }[];
   /** Role options for the Role dropdown (DB-driven). */
   roleOptions?: { value: string; label: string }[];
+  /** Designation options for the Designation dropdown (DB-driven). */
+  designationOptions?: { value: number; label: string }[];
 }
 
 const emptyForm: CreateUserInput = {
@@ -69,12 +72,14 @@ const emptyForm: CreateUserInput = {
   office: "",
   departmentId: undefined,
   rank: "",
+  designationId: undefined,
 };
 
 export function AdminUsersPanel({
   initialUsers,
   onCreateUser,
   onDeleteUser,
+  onDeleteAllUsers,
   basePath = "/admin/dashboard",
   showTitle = true,
   fixedCampus,
@@ -82,6 +87,7 @@ export function AdminUsersPanel({
   departmentOptions,
   rankOptions,
   roleOptions,
+  designationOptions,
 }: AdminUsersPanelProps) {
   const router = useRouter();
   const officeChoices =
@@ -103,6 +109,8 @@ export function AdminUsersPanel({
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
+  const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   const PAGE_SIZE = 5;
@@ -195,6 +203,33 @@ export function AdminUsersPanel({
     setDeleteError(null);
   };
 
+  const handleDeleteAllClick = () => {
+    setShowDeleteAllModal(true);
+    setDeleteAllError(null);
+  };
+
+  const handleDeleteAllConfirm = async () => {
+    if (!onDeleteAllUsers) return;
+
+    setDeleteAllError(null);
+    startTransition(async () => {
+      try {
+        await onDeleteAllUsers();
+        setShowDeleteAllModal(false);
+        router.refresh();
+      } catch (err) {
+        setDeleteAllError(
+          err instanceof Error ? err.message : "Failed to delete all users."
+        );
+      }
+    });
+  };
+
+  const closeDeleteAllModal = () => {
+    setShowDeleteAllModal(false);
+    setDeleteAllError(null);
+  };
+
   return (
     <>
       <Card className={showTitle ? "mt-8" : ""}>
@@ -202,10 +237,18 @@ export function AdminUsersPanel({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {showTitle && <CardTitle>Created Users</CardTitle>}
             {!showTitle && <CardTitle>Users</CardTitle>}
-            <Button size="sm" onClick={openCreateModal}>
-              <Plus className="w-4 h-4" />
-              Create User
-            </Button>
+            <div className="flex gap-2">
+              {onDeleteAllUsers && users.length > 0 && (
+                <Button size="sm" variant="destructive" onClick={handleDeleteAllClick}>
+                  <Trash2 className="w-4 h-4" />
+                  Delete All
+                </Button>
+              )}
+              <Button size="sm" onClick={openCreateModal}>
+                <Plus className="w-4 h-4" />
+                Create User
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -278,8 +321,9 @@ export function AdminUsersPanel({
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>ID</TableHead>
-                    <TableHead>Role</TableHead>
+                    <TableHead>Designation</TableHead>
                     <TableHead>Office</TableHead>
+                    <TableHead>Department</TableHead>
                     <TableHead>Postgraduate Education</TableHead>
                     <TableHead>System Access</TableHead>
                     {!fixedCampus && <TableHead>Campus</TableHead>}
@@ -295,12 +339,13 @@ export function AdminUsersPanel({
                         {getAccountLoginId(user)}
                       </TableCell>
                       <TableCell>
-                        {user.roles && user.roles.length > 0
-                          ? user.roles.join(", ")
-                          : user.role}
+                        {user.designation || "-"}
                       </TableCell>
                       <TableCell>
                         {user.officeTitle || "-"}
+                      </TableCell>
+                      <TableCell>
+                        {user.department || "-"}
                       </TableCell>
                       <TableCell>
                         {user.postgraduateTitle || "-"}
@@ -393,46 +438,39 @@ export function AdminUsersPanel({
                 )}
                 <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <label className="block text-sm mb-2">Roles *</label>
+                    <label className="block text-sm mb-2">Designation *</label>
                     <p className="text-sm text-muted-foreground mb-3">
-                      Select which roles this user should have. A user can have multiple roles.
+                      Select the user's job designation (e.g., Head, Director, Staff).
                     </p>
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                      {roleChoices
-                        .filter((role) => role.value !== "super_admin")
-                        .map((role) => (
-                        <label
-                          key={role.value}
-                          className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={formData.roles?.includes(role.value)}
-                            onChange={(e) => {
-                              if (e.target.checked) {
-                                setFormData({
-                                  ...formData,
-                                  roles: [...(formData.roles || []), role.value],
-                                  role: role.value, // Set primary role for backward compatibility
-                                  office: role.value === "office" ? formData.office : "",
-                                });
-                              } else {
-                                const newRoles = (formData.roles || []).filter((r) => r !== role.value);
-                                setFormData({
-                                  ...formData,
-                                  roles: newRoles,
-                                  role: newRoles[0] || "", // Update primary role
-                                  office: newRoles.includes("office") ? formData.office : "",
-                                });
-                              }
-                            }}
-                            className="w-4 h-4"
-                            disabled={!!createSuccess}
-                          />
-                          <span className="text-sm">{role.label}</span>
-                        </label>
-                      ))}
-                    </div>
+                    <Select
+                      value={formData.designationId?.toString() ?? ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          designationId: e.target.value ? parseInt(e.target.value) : undefined,
+                        })
+                      }
+                      required
+                      disabled={!!createSuccess}
+                    >
+                      <option value="">Select Designation</option>
+                      {designationOptions && designationOptions.length > 0 ? (
+                        designationOptions.map((d) => (
+                          <option key={d.value} value={d.value.toString()}>
+                            {d.label}
+                          </option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="1">Head</option>
+                          <option value="2">Director</option>
+                          <option value="3">Staff</option>
+                          <option value="4">Assistant</option>
+                          <option value="5">Coordinator</option>
+                          <option value="6">Supervisor</option>
+                        </>
+                      )}
+                    </Select>
                   </div>
                   <div>
                     <label className="block text-sm mb-2">
@@ -530,72 +568,66 @@ export function AdminUsersPanel({
                       </Select>
                     </div>
                   )}
-                  {formData.roles?.includes("office") && (
-                    <div>
-                      <label className="block text-sm mb-2">Office *</label>
-                      <Select
-                        value={formData.office}
-                        onChange={(e) =>
-                          setFormData({ ...formData, office: e.target.value })
-                        }
-                        required
-                      >
-                        <option value="">Select Office</option>
-                        {officeChoices.map((o) => (
-                          <option key={o.value} value={o.value}>
-                            {o.label}
+                  <div>
+                    <label className="block text-sm mb-2">Office *</label>
+                    <Select
+                      value={formData.office}
+                      onChange={(e) =>
+                        setFormData({ ...formData, office: e.target.value })
+                      }
+                      required
+                    >
+                      <option value="">Select Office</option>
+                      {officeChoices.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">Department</label>
+                    <Select
+                      value={formData.departmentId?.toString() ?? ""}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          departmentId: e.target.value ? parseInt(e.target.value) : undefined,
+                        })
+                      }
+                    >
+                      <option value="">Select Department (optional)</option>
+                      {departmentChoices.length > 0 ? (
+                        departmentChoices.map((d) => (
+                          <option key={d.value} value={d.value.toString()}>
+                            {d.label}
                           </option>
-                        ))}
-                      </Select>
-                    </div>
-                  )}
-                  {formData.roles?.includes("mis_sub_admin") && (
-                    <>
-                      <div>
-                        <label className="block text-sm mb-2">Department</label>
-                        <Select
-                          value={formData.departmentId?.toString() ?? ""}
-                          onChange={(e) =>
-                            setFormData({
-                              ...formData,
-                              departmentId: e.target.value ? parseInt(e.target.value) : undefined,
-                            })
-                          }
-                        >
-                          <option value="">Select Department (optional)</option>
-                          {departmentChoices.length > 0 ? (
-                            departmentChoices.map((d) => (
-                              <option key={d.value} value={d.value.toString()}>
-                                {d.label}
-                              </option>
-                            ))
-                          ) : (
-                            <option value="" disabled>No departments available</option>
-                          )}
-                        </Select>
-                      </div>
-                      <div>
-                        <label className="block text-sm mb-2">Rank</label>
-                        <Select
-                          value={formData.rank ?? ""}
-                          onChange={(e) =>
-                            setFormData({ ...formData, rank: e.target.value })
-                          }
-                        >
-                          <option value="">Select Rank (optional)</option>
-                          {rankChoices.length > 0 ? (
-                            rankChoices.map((r) => (
-                              <option key={r.value} value={r.value}>
-                                {r.label}
-                              </option>
-                            ))
-                          ) : (
-                            <option value="" disabled>No ranks available</option>
-                          )}
-                        </Select>
-                      </div>
-                    </>
-                  )}
+                        ))
+                      ) : (
+                        <option value="" disabled>No departments available</option>
+                      )}
+                    </Select>
+                  </div>
+                  <div>
+                    <label className="block text-sm mb-2">Rank</label>
+                    <Select
+                      value={formData.rank ?? ""}
+                      onChange={(e) =>
+                        setFormData({ ...formData, rank: e.target.value })
+                      }
+                    >
+                      <option value="">Select Rank (optional)</option>
+                      {rankChoices.length > 0 ? (
+                        rankChoices.map((r) => (
+                          <option key={r.value} value={r.value}>
+                            {r.label}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="" disabled>No ranks available</option>
+                      )}
+                    </Select>
+                  </div>
                 </div>
                 <div className="flex gap-3 pt-4 border-t border-border">
                   <Button
@@ -634,7 +666,15 @@ export function AdminUsersPanel({
                 </div>
               )}
               <p className="text-sm text-muted-foreground mb-6">
-                Are you sure you want to delete <strong>{userToDelete.name}</strong> ({userToDelete.role})? This action cannot be undone.
+                Are you sure you want to delete <strong>{userToDelete.name}</strong>?<br />
+                <span className="text-xs">
+                  Role: {userToDelete.role}
+                  {userToDelete.designation && ` • Designation: ${userToDelete.designation}`}
+                  {userToDelete.officeTitle && ` • Office: ${userToDelete.officeTitle}`}
+                  {userToDelete.department && ` • Department: ${userToDelete.department}`}
+                </span>
+                <br />
+                This action cannot be undone.
               </p>
               <div className="flex gap-3">
                 <Button
@@ -652,6 +692,47 @@ export function AdminUsersPanel({
                   disabled={isPending}
                 >
                   {isPending ? "Deleting..." : "Delete"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {showDeleteAllModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-destructive" />
+                Confirm Delete All Users
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {deleteAllError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-4 mb-4">
+                  <p className="text-sm text-red-800 font-medium">{deleteAllError}</p>
+                </div>
+              )}
+              <p className="text-sm text-muted-foreground mb-6">
+                Are you sure you want to delete <strong>all {users.length} users</strong>? This action cannot be undone and will permanently remove all user accounts.
+              </p>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  className="flex-1"
+                  onClick={closeDeleteAllModal}
+                  disabled={isPending}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  className="flex-1"
+                  onClick={handleDeleteAllConfirm}
+                  disabled={isPending}
+                >
+                  {isPending ? "Deleting..." : "Delete All"}
                 </Button>
               </div>
             </CardContent>

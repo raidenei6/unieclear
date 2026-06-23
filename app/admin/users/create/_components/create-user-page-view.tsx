@@ -27,6 +27,7 @@ interface CreateUserPageViewProps {
   postgraduateEducationOptions: { value: string; label: string }[];
   departmentOptions: { value: number; label: string }[];
   rankOptions: { value: string; label: string }[];
+  designationOptions: { value: number; label: string }[];
 }
 
 export function CreateUserPageView({
@@ -37,12 +38,14 @@ export function CreateUserPageView({
   postgraduateEducationOptions,
   departmentOptions,
   rankOptions,
+  designationOptions,
 }: CreateUserPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
   const [formData, setFormData] = useState<{
     firstName: string;
+    middleName: string;
     lastName: string;
     ismisId: string;
     password: string;
@@ -54,9 +57,10 @@ export function CreateUserPageView({
     systems: string[];
     postgraduateEducationId: string;
     departmentId: string;
-    rank: string;
+    designationId: string;
   }>({
     firstName: "",
+    middleName: "",
     lastName: "",
     ismisId: "",
     password: "",
@@ -68,7 +72,7 @@ export function CreateUserPageView({
     systems: ["uecs"], // Default to UECS
     postgraduateEducationId: "",
     departmentId: "",
-    rank: "",
+    designationId: "",
   });
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -111,8 +115,12 @@ export function CreateUserPageView({
       setFormError("Select at least one role.");
       return;
     }
-    if (formData.roles.includes("office") && !formData.office) {
-      setFormError("Office is required for office staff.");
+    if (!formData.designationId) {
+      setFormError("Select a designation.");
+      return;
+    }
+    if (!formData.office) {
+      setFormError("Office is required.");
       return;
     }
     if (formData.systems.length === 0) {
@@ -128,6 +136,7 @@ export function CreateUserPageView({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             firstName: formData.firstName,
+            middleName: formData.middleName,
             lastName: formData.lastName,
             ismisId: formData.ismisId,
             password: formData.password,
@@ -139,7 +148,7 @@ export function CreateUserPageView({
             systems: formData.systems,
             postgraduateEducationId: formData.postgraduateEducationId ? parseInt(formData.postgraduateEducationId) : undefined,
             departmentId: formData.departmentId ? parseInt(formData.departmentId) : undefined,
-            rank: formData.rank,
+            designationId: formData.designationId ? parseInt(formData.designationId) : undefined,
           }),
         });
 
@@ -182,45 +191,79 @@ export function CreateUserPageView({
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="md:col-span-2">
-                <label className="block text-sm mb-2">Roles *</label>
+              <div>
+                <label className="block text-sm mb-2">Designation *</label>
                 <p className="text-sm text-muted-foreground mb-3">
-                  Select which roles this user should have. A user can have multiple roles.
+                  Select the user's job designation (e.g., Head, Director, Staff).
                 </p>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                  {roleOptions.map((role) => (
-                    <label
-                      key={role.value}
-                      className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={formData.roles.includes(role.value)}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setFormData({
-                              ...formData,
-                              roles: [...formData.roles, role.value],
-                              role: role.value, // Set primary role for backward compatibility
-                              office: role.value === "office" ? formData.office : "",
-                            });
-                          } else {
-                            const newRoles = formData.roles.filter((r) => r !== role.value);
-                            setFormData({
-                              ...formData,
-                              roles: newRoles,
-                              role: newRoles[0] || "", // Update primary role
-                              office: newRoles.includes("office") ? formData.office : "",
-                            });
-                          }
-                        }}
-                        className="w-4 h-4"
-                        disabled={isCreating}
-                      />
-                      <span className="text-sm">{role.label}</span>
-                    </label>
+                <Select
+                  value={formData.designationId}
+                  onChange={(e) =>
+                    setFormData({ ...formData, designationId: e.target.value })
+                  }
+                  required
+                  disabled={isCreating}
+                >
+                  <option value="">Select Designation</option>
+                  {designationOptions.map((d) => (
+                    <option key={d.value} value={d.value.toString()}>
+                      {d.label}
+                    </option>
                   ))}
-                </div>
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Office *</label>
+                <CustomSelect
+                  value={formData.office}
+                  onChange={(value) =>
+                    setFormData({ ...formData, office: value })
+                  }
+                  options={officeOptions}
+                  placeholder="Select Office"
+                  required
+                  maxVisibleOptions={8}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Department</label>
+                <Select
+                  value={formData.departmentId}
+                  onChange={(e) =>
+                    setFormData({ ...formData, departmentId: e.target.value })
+                  }
+                >
+                  <option value="">Select Department (optional)</option>
+                  {departmentOptions.length > 0 ? (
+                    departmentOptions.map((d) => (
+                      <option key={d.value} value={d.value.toString()}>
+                        {d.label}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="" disabled>No departments available</option>
+                  )}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Postgraduate Education Title</label>
+                <CustomSelect
+                  value={formData.postgraduateEducationId}
+                  onChange={(value) =>
+                    setFormData({ ...formData, postgraduateEducationId: value })
+                  }
+                  options={postgraduateEducationOptions}
+                  placeholder="Select Postgraduate Education Title (optional)"
+                  maxVisibleOptions={8}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Campus</label>
+                <Input value={assignedCampus} disabled />
               </div>
 
               <div>
@@ -232,6 +275,18 @@ export function CreateUserPageView({
                   }
                   autoComplete="given-name"
                   required
+                  disabled={isCreating}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Middle Name</label>
+                <Input
+                  value={formData.middleName ?? ""}
+                  onChange={(e) =>
+                    setFormData({ ...formData, middleName: capitalizeFirstLetter(e.target.value) })
+                  }
+                  autoComplete="additional-name"
                   disabled={isCreating}
                 />
               </div>
@@ -303,86 +358,6 @@ export function CreateUserPageView({
                   placeholder="email@example.com"
                   required
                   disabled={isCreating}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm mb-2">Campus</label>
-                <Input value={assignedCampus} disabled />
-              </div>
-
-              {formData.roles.includes("office") && (
-                <div>
-                  <label className="block text-sm mb-2">Office *</label>
-                  <CustomSelect
-                    value={formData.office}
-                    onChange={(value) =>
-                      setFormData({ ...formData, office: value })
-                    }
-                    options={officeOptions}
-                    placeholder="Select Office"
-                    required
-                    maxVisibleOptions={8}
-                  />
-                </div>
-              )}
-
-              {formData.roles.includes("mis_sub_admin") && (
-                <>
-                  <div>
-                    <label className="block text-sm mb-2">Department</label>
-                    <Select
-                      value={formData.departmentId}
-                      onChange={(e) =>
-                        setFormData({ ...formData, departmentId: e.target.value })
-                      }
-                    >
-                      <option value="">Select Department (optional)</option>
-                      {departmentOptions.length > 0 ? (
-                        departmentOptions.map((d) => (
-                          <option key={d.value} value={d.value.toString()}>
-                            {d.label}
-                          </option>
-                        ))
-                      ) : (
-                        <option value="" disabled>No departments available</option>
-                      )}
-                    </Select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm mb-2">Rank</label>
-                    <Select
-                      value={formData.rank}
-                      onChange={(e) =>
-                        setFormData({ ...formData, rank: e.target.value })
-                      }
-                    >
-                      <option value="">Select Rank (optional)</option>
-                      {rankOptions.length > 0 ? (
-                        rankOptions.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))
-                      ) : (
-                        <option value="" disabled>No ranks available</option>
-                      )}
-                    </Select>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-sm mb-2">Postgraduate Education Title</label>
-                <CustomSelect
-                  value={formData.postgraduateEducationId}
-                  onChange={(value) =>
-                    setFormData({ ...formData, postgraduateEducationId: value })
-                  }
-                  options={postgraduateEducationOptions}
-                  placeholder="Select Postgraduate Education Title (optional)"
-                  maxVisibleOptions={8}
                 />
               </div>
             </div>

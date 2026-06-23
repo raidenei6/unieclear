@@ -143,6 +143,31 @@ export async function deleteOffice(data: z.infer<typeof DeleteOfficeSchema>): Pr
   }
 }
 
+export async function deleteAllOffices(): Promise<void> {
+  const campusId = await requireAdminCampus();
+
+  try {
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    const { error } = await supabase
+      .from("offices")
+      .delete()
+      .eq("campus_id", campusId);
+
+    if (error) {
+      throw new Error(`Failed to delete all offices: ${error.message}`);
+    }
+
+    revalidatePath("/admin/offices");
+  } catch (error) {
+    logServerError("admin.offices.deleteAll", error);
+    throw error;
+  }
+}
+
 export async function setClearanceTemplate(
   data: z.infer<typeof SetTemplateSchema>
 ): Promise<void> {

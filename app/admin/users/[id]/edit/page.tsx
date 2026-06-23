@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { listOfficesDirect, listSystemsDirect, listRolesDirect } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EditUserPageView } from "./_components/edit-user-page-view";
@@ -11,7 +11,7 @@ export default async function EditUserPage({
 }) {
   const session = await getSession();
   
-  if (!session || session.role !== "admin") {
+  if (!session || !hasRole(session, "admin")) {
     redirect("/admin/dashboard");
   }
 
@@ -37,52 +37,46 @@ export default async function EditUserPage({
     redirect("/admin/users");
   }
 
-  // Fetch user details
-  const { data: staffUser, error: staffError } = await supabase
-    .from("staff_users")
+  // Fetch user details from the new users table
+  const { data: user, error: userError } = await supabase
+    .from("users")
     .select("*")
     .eq("ismis_id", parseInt(id, 10))
     .maybeSingle();
 
-  if (staffError || !staffUser) {
+  if (userError || !user) {
     redirect("/admin/users");
   }
 
-  // Fetch user's system access
-  const { data: systemAccess, error: accessError } = await supabase
-    .from("system_access")
-    .select("system_id, systems!inner(system_key)")
-    .eq("user_type", "staff")
-    .eq("user_id", staffUser.ismis_id);
-
-  const userSystems = (systemAccess ?? []).map((s: any) => s.systems?.system_key);
+  // Get systems from the users table (stored as array)
+  const userSystems = user.systems || [];
 
   // Fetch the user's roles from the user_roles junction table (multi-role).
-  // user_roles.user_id references profiles(id) which equals staff_users.auth_user_id.
+  // user_roles.user_id references profiles(id) which equals users.auth_user_id.
   const { data: userRoleRows } = await supabase
     .from("user_roles")
     .select("role")
-    .eq("user_id", staffUser.auth_user_id);
+    .eq("user_id", user.auth_user_id);
 
   const userRoles =
     userRoleRows && userRoleRows.length > 0
       ? userRoleRows.map((r: any) => r.role)
-      : staffUser.role
-        ? [staffUser.role]
+      : user.role
+        ? [user.role]
         : [];
 
   return (
     <EditUserPageView
       userId={id}
       initialData={{
-        firstName: staffUser.first_name,
-        lastName: staffUser.last_name,
-        ismisId: staffUser.ismis_id.toString(),
-        email: staffUser.email || "",
-        role: staffUser.role,
+        firstName: user.first_name,
+        lastName: user.last_name,
+        ismisId: user.ismis_id.toString(),
+        email: user.email || "",
+        role: user.role,
         roles: userRoles,
         campus: assignedCampus,
-        office: staffUser.office || "",
+        office: user.office || "",
         systems: userSystems,
       }}
       assignedCampus={assignedCampus}

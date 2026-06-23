@@ -9,6 +9,7 @@ interface AdminOfficeManagementViewProps {
   onCreate: (data: { office_key: string; title: string; sort_order?: number }) => Promise<void>;
   onUpdate: (data: { office_id: number; title?: string; is_active?: boolean; sort_order?: number }) => Promise<void>;
   onDelete: (data: { office_id: number }) => Promise<void>;
+  onDeleteAll: () => Promise<void>;
 }
 
 export function AdminOfficeManagementView({
@@ -17,6 +18,7 @@ export function AdminOfficeManagementView({
   onCreate,
   onUpdate,
   onDelete,
+  onDeleteAll,
 }: AdminOfficeManagementViewProps) {
   return (
     <div className="p-8">
@@ -31,6 +33,7 @@ export function AdminOfficeManagementView({
         onCreate={onCreate}
         onUpdate={onUpdate}
         onDelete={onDelete}
+        onDeleteAll={onDeleteAll}
       />
     </div>
   );

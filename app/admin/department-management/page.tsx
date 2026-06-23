@@ -1,4 +1,4 @@
-import { getSession } from "@/lib/auth";
+import { getSession, hasRole } from "@/lib/auth";
 import { listDepartmentsDirect } from "@/lib/supabase/queries";
 import { AdminDepartmentManagementView } from "./_components/admin-department-management-view";
 import {
@@ -10,7 +10,7 @@ import {
 export default async function DepartmentManagementPage() {
   const session = await getSession();
   
-  if (!session || session.role !== "admin") {
+  if (!session || !hasRole(session, "admin")) {
     return null;
   }
 
