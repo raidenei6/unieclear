@@ -36,6 +36,18 @@ export default async function OfficeDashboardPage({
     session?.office ?? ""
   );
 
+  // Handle both separate params (schoolYear, semester) and combined param (year)
+  let schoolYear = params.schoolYear;
+  let semester = params.semester;
+  if (params.year) {
+    const parts = params.year.split('-');
+    if (parts.length >= 3) {
+      // Format: "2026-2027-1" -> schoolYear: "2026-2027", semester: "1"
+      schoolYear = `${parts[0]}-${parts[1]}`;
+      semester = parts[2];
+    }
+  }
+
   // If no clearanceId is provided in params, use the first available office clearance
   const clearanceId = params.clearanceId
     ? Number.parseInt(params.clearanceId, 10)
@@ -45,8 +57,8 @@ export default async function OfficeDashboardPage({
     session?.campus ?? "",
     session?.office ?? "",
     {
-      schoolYear: params.schoolYear,
-      semester: params.semester,
+      schoolYear,
+      semester,
       clearanceId: clearanceId,
     }
   );

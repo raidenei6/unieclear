@@ -16,6 +16,7 @@ import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
 import {
   CAMPUSES,
   OFFICE_DEPARTMENTS,
+  REI_SUB_DEPARTMENTS,
 } from "@/lib/constants";
 import type { CreateUserInput, CreateUserResult } from "@/types/eclearance";
 
@@ -54,6 +55,7 @@ export function CreateUserPageView({
     roles: string[];
     campus: string;
     office: string;
+    reiSubDepartment: string;
     systems: string[];
     postgraduateEducationId: string;
     departmentId: string;
@@ -69,6 +71,7 @@ export function CreateUserPageView({
     roles: ["office"],
     campus: assignedCampus,
     office: "",
+    reiSubDepartment: "",
     systems: ["uecs"], // Default to UECS
     postgraduateEducationId: "",
     departmentId: "",
@@ -145,6 +148,7 @@ export function CreateUserPageView({
             roles: formData.roles,
             campus: formData.campus,
             office: formData.office,
+            reiSubDepartment: formData.reiSubDepartment || undefined,
             systems: formData.systems,
             postgraduateEducationId: formData.postgraduateEducationId ? parseInt(formData.postgraduateEducationId) : undefined,
             departmentId: formData.departmentId ? parseInt(formData.departmentId) : undefined,
@@ -226,6 +230,25 @@ export function CreateUserPageView({
                   maxVisibleOptions={8}
                 />
               </div>
+
+              {formData.office?.toLowerCase() === "rei" && (
+                <div>
+                  <label className="block text-sm mb-2">REI Sub-Department</label>
+                  <Select
+                    value={formData.reiSubDepartment}
+                    onChange={(e) =>
+                      setFormData({ ...formData, reiSubDepartment: e.target.value })
+                    }
+                  >
+                    <option value="">Select Sub-Department</option>
+                    {REI_SUB_DEPARTMENTS.map((sub) => (
+                      <option key={sub.value} value={sub.value}>
+                        {sub.label}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
 
               <div>
                 <label className="block text-sm mb-2">Department</label>

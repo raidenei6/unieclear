@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Edit, Search, Settings, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -86,24 +86,62 @@ export function OfficeDashboardView({
   );
   const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
   const [selectedClearanceType, setSelectedClearanceType] = useState<string | null>(null);
+  // Filter clearances by selected school year and semester
+  // Handle both separate params (schoolYear, semester) and combined param (year)
+  const selectedSchoolYearParam = searchParams.get("schoolYear");
+  const selectedSemesterParam = searchParams.get("semester");
+  const selectedYearParam = searchParams.get("year");
+  
+  // Parse combined year parameter if present (e.g., "2028-2029-1" -> schoolYear: "2028-2029", semester: "1")
+  let parsedSchoolYear: string | undefined;
+  let parsedSemester: string | undefined;
+  if (selectedYearParam) {
+    const parts = selectedYearParam.split('-');
+    if (parts.length >= 3) {
+      // Format: "2028-2029-1" -> schoolYear: "2028-2029", semester: "1"
+      parsedSchoolYear = `${parts[0]}-${parts[1]}`;
+      parsedSemester = parts[2];
+    }
+  }
+  
+  const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear;
+  const finalSemester = selectedSemesterParam || parsedSemester;
+  
+  const filteredClearances = (finalSchoolYear || finalSemester) && officeClearances
+    ? officeClearances.filter(c => 
+        (!finalSchoolYear || c.schoolYear === finalSchoolYear) &&
+        (!finalSemester || c.semester === finalSemester)
+      )
+    : officeClearances;
+  
   const [selectedClearance, setSelectedClearance] = useState(
-    officeClearances && officeClearances.length > 0
-      ? officeClearances[0]
+    filteredClearances && filteredClearances.length > 0
+      ? filteredClearances[0]
       : null
   );
 
+  // Automatically select the first clearance when year/semester changes and reload data
+  useEffect(() => {
+    if (filteredClearances && filteredClearances.length > 0) {
+      setSelectedClearance(filteredClearances[0]);
+      // Reload data with the selected clearance
+      startTransition(() => {
+        router.push(`/office/dashboard?clearanceId=${filteredClearances[0].clearanceId}&schoolYear=${filteredClearances[0].schoolYear}&semester=${filteredClearances[0].semester}`, { scroll: false });
+      });
+    }
+  }, [finalSchoolYear, finalSemester]);
+
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
     setSelectedClearance(clearance);
-    router.push(`/office/dashboard?clearanceId=${clearance.clearanceId}`);
+    startTransition(() => {
+      router.push(`/office/dashboard?clearanceId=${clearance.clearanceId}&schoolYear=${clearance.schoolYear}&semester=${clearance.semester}`);
+    });
   };
 
   const [allCleared, setAllCleared] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [modalSchoolYear, setModalSchoolYear] = useState("");
-  const [modalSemester, setModalSemester] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
 
@@ -163,27 +201,9 @@ export function OfficeDashboardView({
     const uniqueSemesters = [...new Set(availableSemesters)].sort();
 
     // Use the first available semester if the current one doesn't exist for this school year
-    const newSemester = uniqueSemesters.includes(modalSemester)
-      ? modalSemester
+    const newSemester = uniqueSemesters.includes(selectedSemester)
+      ? selectedSemester
       : uniqueSemesters[0] || "";
-
-    setModalSchoolYear(schoolYear);
-    setModalSemester(newSemester);
-  };
-
-  const handleSemesterChange = (semester: string) => {
-    setModalSemester(semester);
-  };
-
-  const handleApplySettings = () => {
-    pushPeriod(modalSchoolYear, modalSemester);
-    setShowSettingsModal(false);
-  };
-
-  const handleOpenSettings = () => {
-    setModalSchoolYear(selectedSchoolYear);
-    setModalSemester(selectedSemester);
-    setShowSettingsModal(true);
   };
 
   const handleViewActive = () => {
@@ -305,21 +325,14 @@ export function OfficeDashboardView({
             </p>
           )}
         </div>
-        <button
-          className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full transition-colors flex items-center justify-center"
-          onClick={handleOpenSettings}
-          title="System Settings"
-        >
-          <Settings className="h-5 w-5" />
-        </button>
       </div>
 
       {/* Clearance Cards */}
-      {officeClearances && officeClearances.length > 0 && (
+      {filteredClearances && filteredClearances.length > 0 && (
         <div className="mb-6">
           <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
           <div className="flex gap-4 flex-wrap">
-            {officeClearances.map((c) => (
+            {filteredClearances.map((c) => (
               <button
                 key={c.clearanceId}
                 onClick={() => handleClearanceSelect(c)}
@@ -376,7 +389,16 @@ export function OfficeDashboardView({
           </CardContent>
         </Card>
       ) : (
-        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden relative">
+          {/* Loading overlay for student evaluations */}
+          {isPending && (
+            <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
+              <div className="flex flex-col items-center gap-3">
+                <div className="w-8 h-8 border-4 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-sm text-[#4a4452] font-medium">Loading students...</p>
+              </div>
+            </div>
+          )}
           {isRosterPreview && students.length > 0 && (
             <div className="px-6 py-3 bg-[#fff2e1] border-b border-[#ffdea7] text-sm text-[#4a4452]">
               <span className="font-bold text-[#271900]">Roster preview</span> —
@@ -658,80 +680,6 @@ export function OfficeDashboardView({
             </div>
           )}
         </Card>
-      )}
-
-      {/* Settings Modal */}
-      {showSettingsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onClick={() => setShowSettingsModal(false)}>
-          <div className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-[#7b7483]" onClick={(e) => e.stopPropagation()}>
-            {/* Modal Header */}
-            <div className="px-6 py-4 bg-[#4b1d8f] text-white flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Settings className="h-5 w-5" />
-                <h3 className="font-bold">System Settings</h3>
-              </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowSettingsModal(false)}
-                className="p-1 hover:bg-white/20 rounded-full transition-colors text-white"
-              >
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-6">
-              <p className="text-sm text-[#4a4452]">Configure the active academic period for your dashboard view.</p>
-              <div className="space-y-4">
-                {/* School Year */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Academic Year</label>
-                  <Select
-                    value={modalSchoolYear}
-                    onChange={(e) => handleSchoolYearChange(e.target.value)}
-                    className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
-                  >
-                    {schoolYears.map((sy) => (
-                      <option key={sy} value={sy}>{sy}</option>
-                    ))}
-                  </Select>
-                </div>
-
-                {/* Semester */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-[#330070] uppercase tracking-widest">Active Semester</label>
-                  <Select
-                    value={modalSemester}
-                    onChange={(e) => handleSemesterChange(e.target.value)}
-                    className="w-full pl-4 pr-10 py-3 bg-[#fff8f3] border border-[#7b7483] rounded-xl text-[#271900] font-medium focus:ring-2 focus:ring-[#330070] focus:border-[#330070] appearance-none"
-                  >
-                    {semesters.map((sem) => (
-                      <option key={sem} value={sem}>{sem}</option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-4 bg-[#fff2e1] border-t border-[#ffdea7] flex justify-end gap-3">
-              <Button
-                variant="outline"
-                onClick={() => setShowSettingsModal(false)}
-                className="px-4 py-2 text-sm font-bold text-[#4a4452] hover:bg-[#ffdea7] rounded-lg"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleApplySettings}
-                className="px-6 py-2 text-sm font-bold bg-[#330070] text-white hover:bg-[#4b1d8f] rounded-lg shadow-sm shadow-[#330070]/20"
-              >
-                Apply Changes
-              </Button>
-            </div>
-          </div>
-        </div>
       )}
 
       {selectedStudent && canEdit && (

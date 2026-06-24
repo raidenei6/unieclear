@@ -5,14 +5,24 @@ import type { StudentClearanceData } from "@/types/eclearance";
 import { StudentRequirementsView } from "./_components/student-requirements-view";
 import { unstable_noStore } from "next/cache";
 
-export default async function StudentRequirementsPage() {
+export default async function StudentRequirementsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   unstable_noStore();
   await requireStudent();
   const session = await getSession();
-  const data = (await getStudentClearanceDirect(
+  const params = await searchParams;
+  
+  // If year parameter is provided, filter clearances by that academic year
+  const selectedYear = params.year ? params.year.replace('-', ' - ') : undefined;
+  
+  const data = await getStudentClearanceDirect(
     session!.uid,
-    session!.campus
-  )) as StudentClearanceData;
+    session!.campus,
+    { year: selectedYear }
+  ) as StudentClearanceData;
 
   return <StudentRequirementsView requirements={data.requirements} />;
 }

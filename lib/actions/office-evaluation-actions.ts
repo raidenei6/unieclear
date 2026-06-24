@@ -259,12 +259,20 @@ export async function saveOfficeEvaluation(
     }
 
     // Update the student clearance status
+    const updateData: any = {
+      status: validated.status,
+      remarks: validated.remarks?.trim() ?? ""
+    };
+    
+    // Always update cleared_at timestamp when status is cleared
+    // This ensures the date reflects the most recent clearance action
+    if (validated.status === "cleared") {
+      updateData.cleared_at = new Date().toISOString();
+    }
+    
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
-      .update({ 
-        status: validated.status,
-        remarks: validated.remarks?.trim() ?? ""
-      })
+      .update(updateData)
       .eq("id", validated.evaluationId);
 
     if (updateError) {
@@ -417,7 +425,10 @@ export async function clearAllStudents(
     // Update all student clearance statuses for this office to "cleared", except skipped ones
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
-      .update({ status: "cleared" })
+      .update({ 
+        status: "cleared",
+        cleared_at: new Date().toISOString()
+      })
       .eq("office_id", clearanceOffice.office_id)
       .not("id", "in", `(${Array.from(skipStatusIds).join(',') || "0"})`);
 

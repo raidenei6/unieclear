@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
@@ -58,7 +58,9 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
   const { studentInfo, clearanceData, offices, allClearances } = data;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
   const currentClearanceId = searchParams.get("clearanceId");
+  const selectedYear = searchParams.get("year");
 
   // No active clearance for the current semester means the student isn't
   // enrolled in any clearance yet.
@@ -67,15 +69,47 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
     ? Math.round((clearanceData.cleared / clearanceData.totalOffices) * 100)
     : 0;
 
+  // Filter clearances to show only those for the selected academic year
+  // Convert URL format (e.g., "2026-2027-1") to display format (e.g., "2026-2027 - 1")
+  let normalizedYear: string | undefined;
+  if (selectedYear) {
+    const parts = selectedYear.split('-');
+    if (parts.length >= 3) {
+      // Format: "2026-2027-1" -> "2026-2027 - 1"
+      normalizedYear = `${parts[0]}-${parts[1]} - ${parts[2]}`;
+    } else {
+      // Already in display format
+      normalizedYear = selectedYear;
+    }
+  }
+  const filteredClearances = normalizedYear && allClearances
+    ? allClearances.filter(c => `${c.schoolYear} - ${c.semester}` === normalizedYear)
+    : allClearances;
+
   const [selectedClearance, setSelectedClearance] = useState(
-    allClearances && allClearances.length > 0
-      ? allClearances[0]
+    filteredClearances && filteredClearances.length > 0
+      ? filteredClearances[0]
       : null
   );
 
+  // Automatically select the first clearance when year/semester changes
+  useEffect(() => {
+    if (filteredClearances && filteredClearances.length > 0) {
+      setSelectedClearance(filteredClearances[0]);
+      // Update URL with the selected clearance
+      const encodedYear = selectedYear ? selectedYear.replace(' - ', '-') : '';
+      startTransition(() => {
+        router.push(`/student/dashboard?clearanceId=${filteredClearances[0].clearanceId}&year=${encodedYear}`, { scroll: false });
+      });
+    }
+  }, [normalizedYear]);
+
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
     setSelectedClearance(clearance);
-    router.push(`/student/dashboard?clearanceId=${clearance.clearanceId}`);
+    const encodedYear = selectedYear ? selectedYear.replace(' - ', '-') : '';
+    startTransition(() => {
+      router.push(`/student/dashboard?clearanceId=${clearance.clearanceId}&year=${encodedYear}`);
+    });
   };
 
   const [page, setPage] = useState(1);
@@ -100,11 +134,11 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
       </div>
 
       {/* Clearance Type Selector */}
-      {allClearances && allClearances.length > 1 && (
+      {filteredClearances && filteredClearances.length > 0 && (
         <div className="mb-6">
           <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
           <div className="flex gap-4 flex-wrap">
-            {allClearances.map((c) => (
+            {filteredClearances.map((c) => (
               <button
                 key={c.clearanceId}
                 onClick={() => handleClearanceSelect(c)}
@@ -184,7 +218,16 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden relative">
+          {/* Loading overlay for office-by-office status */}
+          {isPending && (
+            <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
+              <div className="flex flex-col items-center gap-3">
+                <div className="w-8 h-8 border-4 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-sm text-[#4a4452] font-medium">Loading status...</p>
+              </div>
+            </div>
+          )}
           <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
             <CardTitle className="text-[#271900]">Office-by-Office Status</CardTitle>
           </CardHeader>

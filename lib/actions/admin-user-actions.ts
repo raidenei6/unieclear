@@ -28,7 +28,8 @@ export async function createUser(
       throw new Error("Students must register their own accounts at /student/register");
     }
 
-    await createAdminUser(validated, campusScope);
+    // Convert single role to roles array for createAdminUser
+    await createAdminUser({ ...validated, roles: [validated.role] }, campusScope);
 
     revalidatePath("/admin/dashboard");
     revalidatePath("/admin/users");
@@ -125,9 +126,9 @@ export async function updateUserCampus(
       throw new Error(`Failed to update profile: ${profileError.message}`);
     }
 
-    // Also update staff_users if this is a staff member
+    // Also update users if this is a staff member
     await supabase
-      .from("staff_users")
+      .from("users")
       .update({ campus_id: campusId })
       .eq("auth_user_id", userId)
       .then(() => {});

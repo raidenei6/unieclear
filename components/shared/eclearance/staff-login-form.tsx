@@ -68,7 +68,7 @@ export function StaffLoginForm() {
                   placeholder="Enter your password"
                   autoComplete="current-password"
                   required
-                  className="pr-10"
+                  className="pr-10 [&::-ms-reveal]:hidden [&::-webkit-credentials-auto-fill-button]:hidden"
                 />
                 <button
                   type="button"

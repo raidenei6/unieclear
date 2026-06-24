@@ -13,41 +13,35 @@ BEGIN
     -- ("College Dean" for graduating, "Dean" for non-graduating).
     -- Designations (Head, Director, etc.) are now managed separately.
     INSERT INTO offices (campus_id, office_key, title, sort_order) VALUES
-      (c_id, 'scholarship_admission', 'Scholarship and Admission', 1),
+      (c_id, 'scholarship_and_admission', 'Scholarship and Admission', 1),
       (c_id, 'student_discipline',    'Student Discipline',            2),
-      (c_id, 'guidance',              'Guidance and Counseling Services', 3),
-      (c_id, 'health_services',       'Health and Wellness Services', 4),
+      (c_id, 'guidance_and_counseling_services', 'Guidance and Counseling Services', 3),
+      (c_id, 'health_and_wellness_services', 'Health and Wellness Services', 4),
       (c_id, 'sports_development',    'Sports Development',         5),
-      (c_id, 'culture_arts',          'Culture and Arts Affair',   6),
-      (c_id, 'housing',               'Housing and Residential Services', 7),
-      (c_id, 'alumni',                'Alumni Relations',          8),
+      (c_id, 'culture_and_arts_affair', 'Culture and Arts Affair',   6),
+      (c_id, 'housing_and_resident_services', 'Housing and Resident Services', 7),
+      (c_id, 'alumni_relations',      'Alumni Relations',          8),
       (c_id, 'student_government',    'Student Government',            9),
       (c_id, 'student_organization',  'Student Organization',         10),
-      (c_id, 'publication',           'Student Publication',          11),
+      (c_id, 'student_publication',   'Student Publication',          11),
       (c_id, 'fstlp',                 'FSTLP',                        12),
-      (c_id, 'cashier',               'Cashier',                            13),
-      (c_id, 'librarian',             'Librarian',                          14),
-      (c_id, 'registrar',             'Registrar',                          15),
-      (c_id, 'director_sas',          'SAS',                      16),
-      (c_id, 'gso_adviser',           'GSO Adviser',                        17),
-      (c_id, 'dean',                  'Dean',                               18),
-      (c_id, 'research_coordinator',  'College Research Coordinator',       19),
-      (c_id, 'toga_incharge',         'Toga In-charge',                     20)
+      (c_id, 'students_with_special_needs_services', 'Students with Special Needs Services', 13),
+      (c_id, 'student_development_services', 'Student Development Services', 14)
     ON CONFLICT (campus_id, office_key) DO NOTHING;
 
     -- Internal template (12)
     INSERT INTO clearance_type_offices (campus_id, clearance_type, office_key, title_override, sort_order) VALUES
-      (c_id, 'internal', 'scholarship_admission', NULL, 1),
+      (c_id, 'internal', 'scholarship_and_admission', NULL, 1),
       (c_id, 'internal', 'student_discipline',    NULL, 2),
-      (c_id, 'internal', 'guidance',              NULL, 3),
-      (c_id, 'internal', 'health_services',       NULL, 4),
+      (c_id, 'internal', 'guidance_and_counseling_services', NULL, 3),
+      (c_id, 'internal', 'health_and_wellness_services', NULL, 4),
       (c_id, 'internal', 'sports_development',    NULL, 5),
-      (c_id, 'internal', 'culture_arts',          NULL, 6),
-      (c_id, 'internal', 'housing',               NULL, 7),
-      (c_id, 'internal', 'alumni',                NULL, 8),
+      (c_id, 'internal', 'culture_and_arts_affair', NULL, 6),
+      (c_id, 'internal', 'housing_and_resident_services', NULL, 7),
+      (c_id, 'internal', 'alumni_relations',      NULL, 8),
       (c_id, 'internal', 'student_government',    NULL, 9),
       (c_id, 'internal', 'student_organization',  NULL, 10),
-      (c_id, 'internal', 'publication',           NULL, 11),
+      (c_id, 'internal', 'student_publication',   NULL, 11),
       (c_id, 'internal', 'fstlp',                 NULL, 12)
     ON CONFLICT (campus_id, clearance_type, office_key) DO NOTHING;
 

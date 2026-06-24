@@ -26,6 +26,7 @@ import {
   CAMPUSES,
   COURSES,
   OFFICE_DEPARTMENTS,
+  REI_SUB_DEPARTMENTS,
   USER_STATUSES,
   YEAR_LEVELS,
 } from "@/lib/constants";
@@ -73,6 +74,7 @@ const emptyForm: CreateUserInput = {
   departmentId: undefined,
   rank: "",
   designationId: undefined,
+  reiSubDepartment: "",
 };
 
 export function AdminUsersPanel({
@@ -323,6 +325,7 @@ export function AdminUsersPanel({
                     <TableHead>ID</TableHead>
                     <TableHead>Designation</TableHead>
                     <TableHead>Office</TableHead>
+                    <TableHead>REI Sub-Department</TableHead>
                     <TableHead>Department</TableHead>
                     <TableHead>Postgraduate Education</TableHead>
                     <TableHead>System Access</TableHead>
@@ -343,6 +346,9 @@ export function AdminUsersPanel({
                       </TableCell>
                       <TableCell>
                         {user.officeTitle || "-"}
+                      </TableCell>
+                      <TableCell>
+                        {user.reiSubDepartment || "-"}
                       </TableCell>
                       <TableCell>
                         {user.department || "-"}
@@ -585,6 +591,24 @@ export function AdminUsersPanel({
                       ))}
                     </Select>
                   </div>
+                  {formData.office?.toLowerCase() === "rei" && (
+                    <div>
+                      <label className="block text-sm mb-2">REI Sub-Department</label>
+                      <Select
+                        value={formData.reiSubDepartment ?? ""}
+                        onChange={(e) =>
+                          setFormData({ ...formData, reiSubDepartment: e.target.value })
+                        }
+                      >
+                        <option value="">Select Sub-Department</option>
+                        {REI_SUB_DEPARTMENTS.map((sub) => (
+                          <option key={sub.value} value={sub.value}>
+                            {sub.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
                   <div>
                     <label className="block text-sm mb-2">Department</label>
                     <Select

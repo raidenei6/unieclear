@@ -129,7 +129,7 @@ async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null
     roles: roles.length > 0 ? roles : primaryRole ? [primaryRole] : [],
     primaryRole,
     campus,
-    office: officeTitle ?? (userRow?.office as string | undefined) ?? undefined,
+    office: userRow?.office as string | undefined ?? undefined,
     name: fullName || undefined,
     designation: designationName,
     // System-access checks key off the numeric ISMIS id, so prefer it.

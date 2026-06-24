@@ -1,8 +1,9 @@
 -- Add additional columns to users table to store all form fields
-ALTER TABLE public.users 
+ALTER TABLE public.users
 ADD COLUMN IF NOT EXISTS ismis_id BIGINT,
 ADD COLUMN IF NOT EXISTS designation_id BIGINT,
 ADD COLUMN IF NOT EXISTS office TEXT,
+ADD COLUMN IF NOT EXISTS rei_sub_department TEXT,
 ADD COLUMN IF NOT EXISTS department_id BIGINT,
 ADD COLUMN IF NOT EXISTS postgraduate_education_id BIGINT,
 ADD COLUMN IF NOT EXISTS campus_id SMALLINT,

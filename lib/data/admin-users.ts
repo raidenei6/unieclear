@@ -90,9 +90,9 @@ async function fetchAdminUsersFromSupabase(
 
   // Fetch staff users (office, registrar, and new admin roles) with auth_user_id (created accounts only)
   let staffQuery = supabase
-    .from("staff_users")
-    .select("ismis_id, first_name, last_name, role, office, status, campus_id, auth_user_id")
-    .eq("status", "active")
+    .from("users")
+    .select("ismis_id, first_name, last_name, role, office, is_active, campus_id, auth_user_id")
+    .eq("is_active", true)
     .not("auth_user_id", "is", null);
 
   if (campusId) {
@@ -145,7 +145,7 @@ async function fetchAdminUsersFromSupabase(
         role: roleLabel,
         roles: [roleLabel],
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
-        status: staff.status === "active" ? "Active" : "Inactive",
+        status: staff.is_active ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
         office: staff.role === "office" ? staff.office : undefined,
       });
@@ -419,7 +419,7 @@ export async function createAdminUser(
 
     // Check if staff user exists
     const { data: existingStaff, error: checkError } = await supabase
-      .from("staff_users")
+      .from("users")
       .select("ismis_id")
       .eq("ismis_id", userId)
       .maybeSingle();
@@ -551,19 +551,9 @@ export async function createAdminUser(
       staffUserData.designation_id = input.designationId;
     }
 
-    // Insert staff user into Supabase with auth_user_id
-    const { error: insertError } = await supabase.from("staff_users").insert(staffUserData);
-
-    if (insertError) {
-      // Rollback: delete the auth user if staff user insertion fails
-      await supabase.auth.admin.deleteUser(authUserId);
-      console.error("Failed to insert staff user:", insertError);
-      throw new Error(`Failed to create staff user: ${insertError.message}`);
-    }
-
-    // Also insert into users table
+    // Insert into users table
     const usersTableData = {
-      username: `${firstName.toLowerCase()}.${lastName.toLowerCase()}`.replace(/\s+/g, ""),
+      username: `${firstName.toLowerCase().replace(/\s+/g, "")}.${lastName.toLowerCase().replace(/\s+/g, "")}.${userId}`,
       email: email,
       password: input.password, // Password is already stored securely in Supabase Auth
       first_name: firstName,
@@ -773,6 +763,32 @@ export async function deleteAllAdminUsers(
 
   let deletedCount = 0;
 
+  // Delete all users from the users table first
+  let usersTableQuery = supabase
+    .from("users")
+    .select("user_id, ismis_id, campus_id");
+
+  if (campusId) {
+    usersTableQuery = usersTableQuery.eq("campus_id", campusId);
+  }
+
+  const { data: usersTableData } = await usersTableQuery;
+
+  if (usersTableData) {
+    for (const user of usersTableData) {
+      const { error: usersDeleteError } = await supabase
+        .from("users")
+        .delete()
+        .eq("user_id", user.user_id);
+
+      if (!usersDeleteError) {
+        deletedCount++;
+      } else {
+        console.error(`Failed to delete user ${user.user_id} from users table:`, usersDeleteError);
+      }
+    }
+  }
+
   // Delete all students with auth_user_id
   let studentQuery = supabase
     .from("students")
@@ -819,9 +835,9 @@ export async function deleteAllAdminUsers(
     }
   }
 
-  // Delete all staff users with auth_user_id
+  // Delete all users with auth_user_id
   let staffQuery = supabase
-    .from("staff_users")
+    .from("users")
     .select("ismis_id, auth_user_id, first_name, last_name, email")
     .not("auth_user_id", "is", null);
 
@@ -834,28 +850,27 @@ export async function deleteAllAdminUsers(
   if (staffUsers) {
     for (const staff of staffUsers) {
       const authUserId = staff.auth_user_id;
-      const username = `${staff.first_name.toLowerCase()}.${staff.last_name.toLowerCase()}`.replace(/\s+/g, "");
-      const email = staff.email;
 
-      // Delete from users table
-      if (username) {
-        await supabase.from("users").delete().eq("username", username);
-      } else if (email) {
-        await supabase.from("users").delete().eq("email", email);
-      }
-
-      // Delete from staff_users
-      const { error: deleteError } = await supabase
-        .from("staff_users")
+      // Delete from users table using ismis_id
+      const { error: usersDeleteError } = await supabase
+        .from("users")
         .delete()
         .eq("ismis_id", staff.ismis_id);
 
-      if (!deleteError) {
+      if (usersDeleteError) {
+        console.error(`Failed to delete from users table for ISMIS ID ${staff.ismis_id}:`, usersDeleteError);
+      } else {
         // Delete from profiles
         if (authUserId) {
-          await supabase.from("profiles").delete().eq("id", authUserId);
+          const { error: profileError } = await supabase.from("profiles").delete().eq("id", authUserId);
+          if (profileError) {
+            console.error(`Failed to delete profile for auth user ${authUserId}:`, profileError);
+          }
           // Delete from Supabase Auth
-          await supabase.auth.admin.deleteUser(authUserId);
+          const { error: authError } = await supabase.auth.admin.deleteUser(authUserId);
+          if (authError) {
+            console.error(`Failed to delete auth user ${authUserId}:`, authError);
+          }
         }
 
         deletedCount++;

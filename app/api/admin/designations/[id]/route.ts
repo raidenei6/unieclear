@@ -83,9 +83,9 @@ export async function DELETE(
       );
     }
 
-    // Check if designation is in use by staff_users
+    // Check if designation is in use by users
     const { data: staffUsers, error: staffCheckError } = await supabase
-      .from("staff_users")
+      .from("users")
       .select("ismis_id")
       .eq("designation_id", id)
       .limit(1);

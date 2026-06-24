@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession, hasRole } from "@/lib/auth";
-import { listOfficesDirect, listSystemsDirect, listRolesDirect } from "@/lib/supabase/queries";
+import { listOfficesDirect, listSystemsDirect, listRolesDirect, listDepartmentsDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { EditUserPageView } from "./_components/edit-user-page-view";
 
@@ -32,10 +32,27 @@ export default async function EditUserPage({
     .filter((r) => r.role_key !== "super_admin")
     .map((r) => ({ value: r.role_key, label: r.display_name }));
 
+  const departments = await listDepartmentsDirect(assignedCampus);
+  const departmentOptions = departments
+    .filter((d) => d.isActive)
+    .map((d) => ({ value: d.id, label: d.title }));
+
+  const designations = await listDesignationsDirect();
+  const designationOptions = designations
+    .filter((d) => d.is_active)
+    .map((d) => ({ value: d.designation_id, label: d.display_name }));
+
   const supabase = createAdminClient();
   if (!supabase) {
     redirect("/admin/users");
   }
+
+  // Fetch postgraduate education titles
+  const { data: postgraduateTitles } = await supabase
+    .from("postgraduate_education_titles")
+    .select("id, title");
+  const postgraduateEducationOptions = (postgraduateTitles ?? [])
+    .map((t) => ({ value: t.id.toString(), label: t.title }));
 
   // Fetch user details from the new users table
   const { data: user, error: userError } = await supabase
@@ -70,6 +87,7 @@ export default async function EditUserPage({
       userId={id}
       initialData={{
         firstName: user.first_name,
+        middleName: user.middle_name || "",
         lastName: user.last_name,
         ismisId: user.ismis_id.toString(),
         email: user.email || "",
@@ -77,12 +95,19 @@ export default async function EditUserPage({
         roles: userRoles,
         campus: assignedCampus,
         office: user.office || "",
+        reiSubDepartment: user.rei_sub_department || "",
         systems: userSystems,
+        designationId: user.designation_id?.toString() || "",
+        departmentId: user.department_id?.toString() || "",
+        postgraduateEducationId: user.postgraduate_education_id?.toString() || "",
       }}
       assignedCampus={assignedCampus}
       officeOptions={officeOptions}
       systemOptions={systemOptions}
       roleOptions={roleOptions}
+      designationOptions={designationOptions}
+      departmentOptions={departmentOptions}
+      postgraduateEducationOptions={postgraduateEducationOptions}
     />
   );
 }

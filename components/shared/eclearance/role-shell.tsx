@@ -12,6 +12,9 @@ interface RoleShellProps {
   designation?: string;
   onSignOut: () => Promise<void>;
   children: React.ReactNode;
+  /** Clearance history for student role */
+  clearances?: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }>;
+  currentClearanceId?: number;
 }
 
 export function RoleShell({
@@ -21,6 +24,8 @@ export function RoleShell({
   designation,
   onSignOut,
   children,
+  clearances,
+  currentClearanceId,
 }: RoleShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -41,6 +46,8 @@ export function RoleShell({
         campus={campus}
         designation={designation}
         onMenuClick={() => setMobileOpen(true)}
+        clearances={clearances}
+        currentClearanceId={currentClearanceId}
       />
       <main className="lg:ml-64 pt-16 min-h-screen">{children}</main>
     </div>

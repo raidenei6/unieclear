@@ -76,6 +76,7 @@ export type AdminUser = {
   status: string;
   office?: string;
   officeTitle?: string;
+  reiSubDepartment?: string;
   studentId?: string;
   ismisId?: string;
   college?: string;
@@ -224,6 +225,7 @@ export type CreateUserInput = {
   departmentId?: number;
   rank?: string;
   designationId?: number;
+  reiSubDepartment?: string;
 };
 
 export type CreateUserResult = {

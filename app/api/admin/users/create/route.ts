@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
       roles,
       campus,
       office,
+      reiSubDepartment,
       systems,
       postgraduateEducationId,
       departmentId,
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if username already exists in users table
-    const username = `${firstName.toLowerCase()}.${lastName.toLowerCase()}`;
+    const username = `${firstName.toLowerCase().replace(/\s+/g, "")}.${lastName.toLowerCase().replace(/\s+/g, "")}.${ismisId}`;
     const { data: existingUsername, error: usernameCheckError } = await supabase
       .from("users")
       .select("username")
@@ -191,6 +192,7 @@ export async function POST(request: NextRequest) {
       ismis_id: parseInt(ismisId, 10),
       designation_id: designationId || null,
       office: office || null,
+      rei_sub_department: reiSubDepartment || null,
       department_id: departmentId || null,
       postgraduate_education_id: postgraduateEducationId || null,
       campus_id: campusId,

@@ -140,6 +140,8 @@ export type Rank = (typeof RANKS)[number]["value"];
 
 /** Offices assignable to Office Staff users (Admin → Create User) */
 export const OFFICE_DEPARTMENTS = [
+  { value: "scholarship_and_admission", label: "Scholarship and Admission" },
+  { value: "student_discipline", label: "Student Discipline" },
   { value: "library", label: "Library" },
   { value: "faculty", label: "Faculty" },
   { value: "ssg", label: "SSG" },
@@ -150,6 +152,14 @@ export const OFFICE_DEPARTMENTS = [
   { value: "property", label: "Property Custodian" },
   { value: "student_affairs", label: "Student Affairs" },
   { value: "cashier", label: "Cashier" },
+  { value: "rei", label: "REI" },
+] as const;
+
+/** Sub-departments for REI office */
+export const REI_SUB_DEPARTMENTS = [
+  { value: "research", label: "Research" },
+  { value: "innovation", label: "Innovation" },
+  { value: "extension", label: "Extension" },
 ] as const;
 
 export function getOfficeLabel(value: string | undefined): string {

@@ -3,6 +3,7 @@ import { RoleShell } from "@/components/shared/eclearance/role-shell";
 import { getSession, hasRole } from "@/lib/auth";
 import { signOut } from "@/lib/actions/auth-actions";
 import { ROLES, type Role } from "@/lib/constants";
+import { getStudentClearanceDirect, listOfficeClearancesDirect } from "@/lib/supabase/queries";
 
 export function createRoleLayout(role: Role) {
   return async function RoleLayout({
@@ -17,6 +18,32 @@ export function createRoleLayout(role: Role) {
     // primary/landing role.
     if (!hasRole(session, role)) redirect("/unauthorized");
 
+    // Fetch clearance history for students and offices
+    let clearances: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }> | undefined;
+    let currentClearanceId: number | undefined;
+    
+    if (role === ROLES.STUDENT && session?.uid && session?.campus) {
+      try {
+        const data = await getStudentClearanceDirect(session.uid, session.campus);
+        clearances = data.allClearances;
+        // Get current clearance ID from the first clearance in the list
+        currentClearanceId = clearances && clearances.length > 0 ? clearances[0].clearanceId : undefined;
+      } catch (error) {
+        // If fetching fails, just continue without clearance data
+       console.warn("Failed to fetch student clearance data:", error);
+      }
+    } else if (role === ROLES.OFFICE && session?.campus && session?.office) {
+      try {
+        const officeClearances = await listOfficeClearancesDirect(session.campus, session.office);
+        clearances = officeClearances;
+        // Get current clearance ID from the first clearance in the list
+        currentClearanceId = clearances && clearances.length > 0 ? clearances[0].clearanceId : undefined;
+      } catch (error) {
+        // If fetching fails, just continue without clearance data
+       console.warn("Failed to fetch office clearance data:", error);
+      }
+    }
+
     return (
       <RoleShell
         role={role}
@@ -24,6 +51,8 @@ export function createRoleLayout(role: Role) {
         campus={session.campus}
         designation={session.designation}
         onSignOut={signOut}
+        clearances={clearances}
+        currentClearanceId={currentClearanceId}
       >
         {children}
       </RoleShell>

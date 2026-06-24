@@ -21,6 +21,8 @@ export const CreateClearanceSchema = z
     campus: z.string().min(1, "Campus is required"),
     clearanceType: z.string().min(1, "Clearance type is required"),
     roles: z.array(clearanceRoleField).min(1, "Add at least one role"),
+    rosterSchoolYear: z.string().optional(), // Optional: use this roster period's school year for loading students
+    rosterSemester: z.string().optional(), // Optional: use this roster period's semester for loading students
   })
   .superRefine((data, ctx) => {
     // The clearance_offices unique(clearance_id, office_key) constraint rejects

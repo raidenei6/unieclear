@@ -16,7 +16,7 @@ import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 
-const SEMESTERS = ["1", "2", "3"];
+const SEMESTERS = ["1", "2"];
 const TYPE_LABELS: Record<ClearanceType, string> = {
   internal: "Internal",
   graduating: "Graduating",
@@ -34,6 +34,8 @@ interface CreateClearanceViewProps {
     semester: string;
     clearanceType: string;
     roles: ClearanceRoleLine[];
+    rosterSchoolYear?: string;
+    rosterSemester?: string;
   }) => Promise<{ clearance: any; warning?: string }>;
   onUpdateClearance: (data: {
     id: number;
@@ -172,8 +174,13 @@ export function CreateClearanceView({
     setSelectedRosterPeriodId(id);
     const period = rosterPeriods.find((rp) => rp.id === id);
     if (period) {
-      setSchoolYear(period.schoolYear);
-      setSemester(period.semester);
+      // Only auto-fill if fields are empty, allowing manual override
+      if (!schoolYear.trim()) {
+        setSchoolYear(period.schoolYear);
+      }
+      if (!semester.trim()) {
+        setSemester(period.semester);
+      }
       setPreview([]);
       setPreviewPage(1);
       setPreviewError(null);
@@ -182,13 +189,27 @@ export function CreateClearanceView({
 
   const handleLoadPreview = async () => {
     setPreviewError(null);
-    if (!schoolYear.trim()) {
+    
+    // Use selected roster period's values if available, otherwise use manual values
+    let previewSchoolYear = schoolYear;
+    let previewSemester = semester || "1";
+    
+    if (selectedRosterPeriodId) {
+      const period = rosterPeriods.find((rp) => rp.id === selectedRosterPeriodId);
+      if (period) {
+        previewSchoolYear = period.schoolYear;
+        previewSemester = period.semester;
+      }
+    }
+    
+    if (!previewSchoolYear.trim()) {
       setPreviewError("Select a roster period first.");
       return;
     }
+    
     startTransition(async () => {
       try {
-        const students = await onPreviewRoster(schoolYear, semester || "1", clearanceType || "internal");
+        const students = await onPreviewRoster(previewSchoolYear, previewSemester, clearanceType || "internal");
         setPreview(students);
       } catch (error) {
         setPreviewError(
@@ -226,11 +247,25 @@ export function CreateClearanceView({
           roles,
         });
       } else {
+        // Get roster school year/semester from selected period if available
+        let rosterSchoolYear: string | undefined;
+        let rosterSemester: string | undefined;
+        
+        if (selectedRosterPeriodId) {
+          const period = rosterPeriods.find((rp) => rp.id === selectedRosterPeriodId);
+          if (period) {
+            rosterSchoolYear = period.schoolYear;
+            rosterSemester = period.semester;
+          }
+        }
+        
         const result = await onCreateClearance({
           schoolYear,
           semester: semester || "1",
           clearanceType: clearanceType || "internal",
           roles,
+          rosterSchoolYear,
+          rosterSemester,
         });
         if (result.warning) {
           setFormWarning(result.warning);
@@ -312,12 +347,27 @@ export function CreateClearanceView({
 
             <div>
               <label className="block text-sm mb-2">School Year</label>
-              <Input value={schoolYear} disabled placeholder="Auto-filled from roster period" />
+              <Input 
+                value={schoolYear} 
+                onChange={(e) => setSchoolYear(e.target.value)}
+                placeholder="e.g., 2026-2027" 
+              />
             </div>
 
             <div>
               <label className="block text-sm mb-2">Semester</label>
-              <Input value={semester} disabled placeholder="Auto-filled from roster period" />
+              <Select
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                className="w-full"
+              >
+                <option value="">Select semester...</option>
+                {SEMESTERS.map((sem) => (
+                  <option key={sem} value={sem}>
+                    Semester {sem}
+                  </option>
+                ))}
+              </Select>
             </div>
 
             <div>
@@ -448,7 +498,7 @@ export function CreateClearanceView({
                       onChange={(value) => handleRoleChange(index, "officeKey", value)}
                       options={officesWithHeads.map((o) => ({
                         value: o.officeKey,
-                        label: `${o.title} ${o.headName ? `(${o.headName})` : ""}`,
+                        label: o.title,
                       }))}
                       placeholder="Select office..."
                       maxVisibleOptions={8}

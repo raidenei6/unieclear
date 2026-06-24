@@ -343,11 +343,16 @@ export async function createClearanceCycle(
 
     // Resolve the imported roster for this period BEFORE any writes, so a missing
     // roster fails fast without leaving a half-created clearance behind.
+    // If rosterSchoolYear/rosterSemester are provided, use those for loading students
+    // Otherwise use the manual school year/semester values
+    const rosterYear = validated.rosterSchoolYear || validated.schoolYear;
+    const rosterSem = validated.rosterSemester || validated.semester;
+    
     const students = await getRosterStudentsForPeriod(
       campus,
       campusId,
-      validated.schoolYear,
-      validated.semester
+      rosterYear,
+      rosterSem
     );
 
     // Filter students by year level based on clearance type
@@ -385,14 +390,14 @@ export async function createClearanceCycle(
     // Opportunistically link each role to an active office account by office_key.
     // Roles without an account are still created — they stay pending until linked.
     const { data: activeStaff, error: staffError } = await supabase
-      .from("staff_users")
+      .from("users")
       .select("ismis_id, office")
       .eq("campus_id", campusId)
       .eq("role", "office")
-      .eq("status", "active");
+      .eq("is_active", true);
 
     if (staffError) {
-      throw new Error(`Failed to fetch staff users: ${staffError.message}`);
+      throw new Error(`Failed to fetch users: ${staffError.message}`);
     }
 
     const staffByOfficeKey = new Map(

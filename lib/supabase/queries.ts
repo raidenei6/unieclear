@@ -63,10 +63,10 @@ export async function getAdminDashboardStatsDirect(
 
   // Get staff users (show all, not just those with auth_user_id)
   const { data: staffUsers, error: staffError } = await supabase
-    .from("staff_users")
+    .from("users")
     .select("ismis_id, role")
     .eq("campus_id", campusId)
-    .eq("status", "active");
+    .eq("is_active", true);
 
   if (staffError) {
     throw new Error(`Failed to fetch staff: ${staffError.message}`);
@@ -103,7 +103,7 @@ export async function listAdminUsersDirect(
   // Fetch users from the users table
   let usersQuery = supabase
     .from("users")
-    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, department_id, postgraduate_education_id, campus_id, systems, created_at");
+    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, rei_sub_department, department_id, postgraduate_education_id, campus_id, systems, created_at");
 
   if (campusId) {
     usersQuery = usersQuery.eq("campus_id", campusId);
@@ -131,6 +131,10 @@ export async function listAdminUsersDirect(
   const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
   const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
 
+  // Import REI_SUB_DEPARTMENTS for mapping
+  const { REI_SUB_DEPARTMENTS } = await import("@/lib/constants");
+  const reiSubDepartmentMap = new Map(REI_SUB_DEPARTMENTS.map((d) => [d.value, d.label]));
+
   const users: AdminUser[] = [];
 
   // Convert users to AdminUser
@@ -142,6 +146,7 @@ export async function listAdminUsersDirect(
       const postgraduateTitle = user.postgraduate_education_id
         ? postgraduateTitleMap.get(user.postgraduate_education_id)
         : undefined;
+      const reiSubDepartment = user.rei_sub_department ? reiSubDepartmentMap.get(user.rei_sub_department) : undefined;
       
       const fullName = user.middle_name 
         ? `${user.first_name} ${user.middle_name} ${user.last_name}`
@@ -157,6 +162,7 @@ export async function listAdminUsersDirect(
         ismisId: String(user.ismis_id),
         office: user.office,
         officeTitle: officeTitle ?? undefined,
+        reiSubDepartment: reiSubDepartment ?? undefined,
         designation: designationName ?? undefined,
         department: departmentName ?? undefined,
         postgraduateTitle: postgraduateTitle ?? undefined,
@@ -413,13 +419,12 @@ export async function listOfficeClearancesDirect(
     return [];
   }
 
-  // Get the clearances for these clearance offices - only OPEN clearances
+  // Get the clearances for these clearance offices - all clearances (not just open)
   const clearanceIds = clearanceOffices.map((co: any) => co.clearance_id);
   const { data: clearances, error: clearancesError } = await supabase
     .from("clearances")
     .select("*")
     .in("clearance_id", clearanceIds)
-    .eq("status", "open")
     .order("created_at", { ascending: false });
 
   if (clearancesError) {
@@ -881,7 +886,7 @@ export async function getSuperAdminDashboardStatsDirect(): Promise<AdminDashboar
 
   // Get total staff with accounts
   const { count: staffCount, error: staffError } = await supabase
-    .from("staff_users")
+    .from("users")
     .select("*", { count: "exact", head: true })
     .not("auth_user_id", "is", null);
 
@@ -1237,13 +1242,12 @@ export async function listOfficeEvaluationsDirect(
     };
   };
 
-  // Get active clearance for the campus
+  // Get clearance for the campus (both active and inactive)
   // If clearanceId is provided, use it directly. Otherwise, filter by schoolYear/semester.
   let clearanceQuery = supabase
     .from("clearances")
     .select("*")
-    .eq("campus_id", campusId)
-    .eq("status", "open");
+    .eq("campus_id", campusId);
 
   if (options.clearanceId) {
     clearanceQuery = clearanceQuery.eq("clearance_id", options.clearanceId);
@@ -1430,7 +1434,7 @@ export async function listOfficeEvaluationsDirect(
       cleared: 0,
     } : null,
     periods: allPeriods,
-    canEdit: true,
+    canEdit: clearance?.status === "open",
     isRosterPreview: false,
   };
 }
@@ -1438,7 +1442,7 @@ export async function listOfficeEvaluationsDirect(
 export async function getStudentClearanceDirect(
   userId: string,
   campusName: string,
-  options: { clearanceId?: number } = {}
+  options: { clearanceId?: number; year?: string } = {}
 ) {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -1499,12 +1503,22 @@ export async function getStudentClearanceDirect(
     throw new Error("Student not found.");
   }
 
-  // Get active clearances for the campus (there can be multiple with different types)
-  const { data: clearances, error: clearancesError } = await supabase
+  // Get all clearances for the campus (not just open ones) so students can view their history
+  // If year parameter is provided, filter by that academic year
+  let clearancesQuery = supabase
     .from("clearances")
     .select("*")
-    .eq("campus_id", campusId)
-    .eq("status", "open");
+    .eq("campus_id", campusId);
+  
+  if (options.year) {
+    // Parse year parameter (format: "2027-2028 - 1")
+    const [schoolYear, semester] = options.year.split(' - ');
+    if (schoolYear && semester) {
+      clearancesQuery = clearancesQuery.eq("school_year", schoolYear).eq("semester", semester);
+    }
+  }
+  
+  const { data: clearances, error: clearancesError } = await clearancesQuery.order("created_at", { ascending: false });
 
   if (clearancesError) {
     throw new Error(`Failed to fetch clearances: ${clearancesError.message}`);
@@ -1536,7 +1550,8 @@ export async function getStudentClearanceDirect(
         clearance = clearances.find((c: any) => c.clearance_id === targetClearance.clearance_id);
         studentClearance = targetClearance;
       } else {
-        // If the specified clearance is not found, fall back to the first one
+        // If the specified clearance is not found in student's enrollments,
+        // fall back to the first enrolled clearance to avoid showing incorrect data
         if (studentClearances.length > 0) {
           clearance = clearances.find((c: any) => c.clearance_id === studentClearances[0].clearance_id);
           studentClearance = studentClearances[0];
@@ -1584,11 +1599,11 @@ export async function getStudentClearanceDirect(
 
   // Get active staff users for this campus to filter offices
   const { data: activeStaff, error: activeStaffError } = await supabase
-    .from("staff_users")
+    .from("users")
     .select("ismis_id, office")
     .eq("campus_id", campusId)
     .eq("role", "office")
-    .eq("status", "active");
+    .eq("is_active", true);
 
   if (activeStaffError) {
     throw new Error(`Failed to fetch active staff users: ${activeStaffError.message}`);
@@ -1623,13 +1638,30 @@ export async function getStudentClearanceDirect(
 
   const offices = filteredOffices.map((co: any) => {
     const status = (statuses ?? []).find((s: any) => s.office_id === co.office_id);
-    const statusUpper = status?.status ? status.status.charAt(0).toUpperCase() + status.status.slice(1) : "Not Cleared";
+    // Convert database status to display format
+    // Default to "Not Cleared" if no status record exists
+    let statusUpper = "Not Cleared";
+    if (status?.status) {
+      if (status.status === "cleared") {
+        statusUpper = "Cleared";
+      } else if (status.status === "hold") {
+        statusUpper = "Hold";
+      } else if (status.status === "not_cleared" || status.status === "pending") {
+        // Treat "pending" as "Not Cleared" for display and counting
+        statusUpper = "Not Cleared";
+      } else {
+        // Fallback: capitalize first letter and replace underscores with spaces
+        statusUpper = status.status.charAt(0).toUpperCase() + status.status.slice(1).replace(/_/g, ' ');
+      }
+    }
+    // Only show cleared date if status is actually "Cleared"
+    const clearedDate = statusUpper === "Cleared" ? (status?.cleared_at ?? null) : null;
     return {
       id: Number(co.office_id),
       name: co.office_name,
       status: statusUpper as "Cleared" | "Pending" | "Not Cleared" | "Hold",
       remarks: status?.remarks ?? "",
-      clearedDate: status?.updated_at ?? null,
+      clearedDate,
       headName: co.head_name ?? "",
     };
   });
@@ -1692,15 +1724,14 @@ export async function getStudentClearanceDirect(
     },
     offices,
     requirements,
-    allClearances: studentClearances.map((sc: any) => {
-      const c = clearances.find((cl: any) => cl.clearance_id === sc.clearance_id);
-      return {
-        clearanceId: c.clearance_id,
-        schoolYear: c.school_year,
-        semester: c.semester,
-        clearanceType: c.clearance_type,
-      };
-    }),
+    // Return ALL clearances for the selected period (not just ones student is enrolled in)
+    // so students can see all available clearance types and switch between them
+    allClearances: clearances.map((c: any) => ({
+      clearanceId: c.clearance_id,
+      schoolYear: c.school_year,
+      semester: c.semester,
+      clearanceType: c.clearance_type,
+    })),
   };
 }
 
@@ -1882,8 +1913,8 @@ export async function listOfficesWithHeadsDirect(campusName: string): Promise<{ 
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
-  // Fetch offices and staff users separately, then join in JavaScript
-  const [officesResult, staffUsersResult] = await Promise.all([
+  // Fetch offices and users separately, then join in JavaScript
+  const [officesResult, usersResult] = await Promise.all([
     supabase
       .from("offices")
       .select("office_key, title")
@@ -1891,29 +1922,29 @@ export async function listOfficesWithHeadsDirect(campusName: string): Promise<{ 
       .eq("is_active", true)
       .order("sort_order", { ascending: true }),
     supabase
-      .from("staff_users")
-      .select("office, first_name, last_name")
+      .from("users")
+      .select("office, first_name, last_name, campus_id")
       .eq("campus_id", campusId)
       .eq("role", "office")
-      .eq("status", "active"),
+      .eq("is_active", true),
   ]);
 
   if (officesResult.error) {
     throw new Error(`Failed to fetch offices: ${officesResult.error.message}`);
   }
 
-  if (staffUsersResult.error) {
-    throw new Error(`Failed to fetch staff users: ${staffUsersResult.error.message}`);
+  if (usersResult.error) {
+    throw new Error(`Failed to fetch users: ${usersResult.error.message}`);
   }
 
   const offices = officesResult.data ?? [];
-  const staffUsers = staffUsersResult.data ?? [];
+  const users = usersResult.data ?? [];
 
   // Create a map of office key to head name
   const officeToHeadMap = new Map<string, string>();
-  staffUsers.forEach((su: any) => {
-    if (su.office) {
-      officeToHeadMap.set(su.office, `${su.first_name} ${su.last_name}`);
+  users.forEach((u: any) => {
+    if (u.office) {
+      officeToHeadMap.set(u.office, `${u.first_name} ${u.last_name}`);
     }
   });
 

@@ -117,10 +117,10 @@ export async function fixRegistrarCampusAssignments(): Promise<{
 
   // Find all registrars
   const { data: registrars, error: queryError } = await supabase
-    .from("staff_users")
+    .from("users")
     .select("ismis_id, campus_id, auth_user_id, first_name, last_name")
     .eq("role", "registrar")
-    .eq("status", "active");
+    .eq("is_active", true);
 
   if (queryError) {
     throw new Error(`Failed to query registrars: ${queryError.message}`);
@@ -140,9 +140,9 @@ export async function fixRegistrarCampusAssignments(): Promise<{
         .maybeSingle();
 
       if (profile?.campus_id) {
-        // Campus found in profile, update staff_users
+        // Campus found in profile, update users
         const { error: updateError } = await supabase
-          .from("staff_users")
+          .from("users")
           .update({ campus_id: profile.campus_id })
           .eq("ismis_id", registrar.ismis_id);
 
