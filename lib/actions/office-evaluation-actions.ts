@@ -15,11 +15,11 @@ const UpdateEvaluationSchema = z.object({
   remarks: z.string().optional(),
 });
 
-// The "Director, Student Development Services" office is the final approver for
+// The "Student Development Services" office is the final approver for
 // INTERNAL clearances: it may only clear a student once every other office on
-// that student's internal clearance has already cleared them. The office is
-// created dynamically (not in the seed), so we recognize it by its title.
-const SDS_OFFICE_TITLE_MATCH = "student development services";
+// that student's internal clearance has already cleared them. We recognize it
+// by its office_key for reliable identification.
+const SDS_OFFICE_KEY = "student_development_services";
 
 type SdsGate =
   | { applies: false }
@@ -36,19 +36,26 @@ async function evaluateSdsInternalGate(
   officeId: number,
   studentClearanceId: number | null | undefined
 ): Promise<SdsGate> {
-  if (!supabase || studentClearanceId == null) return { applies: false };
+  console.log("[SDS Gate] evaluateSdsInternalGate called with office_id:", officeId, "student_clearance_id:", studentClearanceId);
+  if (!supabase || studentClearanceId == null) {
+    console.log("[SDS Gate] Early return: supabase or studentClearanceId is null");
+    return { applies: false };
+  }
 
   // Is the acting office the Student Development Services office?
   const { data: office } = await supabase
     .from("offices")
-    .select("title")
+    .select("office_key, title")
     .eq("office_id", officeId)
     .maybeSingle();
 
-  const isSds = (office?.title ?? "")
-    .toLowerCase()
-    .includes(SDS_OFFICE_TITLE_MATCH);
-  if (!isSds) return { applies: false };
+  console.log("[SDS Gate] Office data:", office);
+  const isSds = office?.office_key === SDS_OFFICE_KEY;
+  console.log("[SDS Gate] isSds:", isSds, "office_key:", office?.office_key, "SDS_OFFICE_KEY:", SDS_OFFICE_KEY);
+  if (!isSds) {
+    console.log("[SDS Gate] Early return: not SDS office");
+    return { applies: false };
+  }
 
   // Is this an internal clearance?
   const { data: studentClearance } = await supabase
@@ -57,7 +64,11 @@ async function evaluateSdsInternalGate(
     .eq("student_clearance_id", studentClearanceId)
     .maybeSingle();
 
-  if (!studentClearance) return { applies: false };
+  console.log("[SDS Gate] studentClearance:", studentClearance);
+  if (!studentClearance) {
+    console.log("[SDS Gate] Early return: no studentClearance found");
+    return { applies: false };
+  }
 
   const { data: clearance } = await supabase
     .from("clearances")
@@ -65,7 +76,11 @@ async function evaluateSdsInternalGate(
     .eq("clearance_id", studentClearance.clearance_id)
     .maybeSingle();
 
-  if (clearance?.clearance_type !== "internal") return { applies: false };
+  console.log("[SDS Gate] clearance:", clearance, "clearance_type:", clearance?.clearance_type);
+  if (clearance?.clearance_type !== "internal") {
+    console.log("[SDS Gate] Early return: not internal clearance");
+    return { applies: false };
+  }
 
   // Are all OTHER offices on this student's internal clearance cleared?
   const { data: otherStatuses } = await supabase
@@ -74,8 +89,11 @@ async function evaluateSdsInternalGate(
     .eq("student_clearance_id", studentClearanceId)
     .neq("office_id", officeId);
 
+  console.log("[SDS Gate] otherStatuses:", otherStatuses);
   const pending = (otherStatuses ?? []).filter((s) => s.status !== "cleared");
+  console.log("[SDS Gate] pending offices:", pending);
   if (pending.length === 0) {
+    console.log("[SDS Gate] All other offices cleared, allowing SDS to clear");
     return { applies: true, blocked: false, pendingOffices: [] };
   }
 
@@ -97,6 +115,7 @@ async function evaluateSdsInternalGate(
     (id) => titleById.get(id) ?? `Office #${id}`
   );
 
+  console.log("[SDS Gate] Blocking SDS clearance, pending offices:", pendingOffices);
   return { applies: true, blocked: true, pendingOffices };
 }
 
@@ -118,13 +137,11 @@ async function sdsBulkIneligibleStatusIds(
   // Is the acting office the Student Development Services office?
   const { data: office } = await supabase
     .from("offices")
-    .select("title")
+    .select("office_key")
     .eq("office_id", officeId)
     .maybeSingle();
 
-  const isSds = (office?.title ?? "")
-    .toLowerCase()
-    .includes(SDS_OFFICE_TITLE_MATCH);
+  const isSds = office?.office_key === SDS_OFFICE_KEY;
   if (!isSds) return ineligible;
 
   const studentClearanceIds = Array.from(
@@ -229,11 +246,13 @@ export async function saveOfficeEvaluation(
     // Internal-clearance gate: the Student Development Services office may only
     // clear a student after every other office has cleared them.
     if (validated.status === "cleared") {
+      console.log("[SDS Gate] Checking gate for office_id:", statusRecord.office_id, "student_clearance_id:", statusRecord.student_clearance_id);
       const gate = await evaluateSdsInternalGate(
         supabase,
         statusRecord.office_id,
         statusRecord.student_clearance_id
       );
+      console.log("[SDS Gate] Gate result:", gate);
       if (gate.applies && gate.blocked) {
         throw new Error(
           `This student cannot be cleared yet. Student Development Services clears last for internal clearance — the following office(s) must clear the student first: ${gate.pendingOffices.join(", ")}.`

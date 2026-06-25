@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import bcrypt from "bcrypt";
 import {
   clearSession,
   getSession,
@@ -30,7 +31,8 @@ const NOT_FOR_CLEARANCE_MESSAGE =
  * silently lets a user through when the campus/id can't be resolved.
  */
 async function hasClearanceAccess(profile: SessionUser): Promise<boolean> {
-  if (profile.role === ROLES.SUPER_ADMIN) return true;
+  // Super admins and campus admins don't need system access check
+  if (profile.role === ROLES.SUPER_ADMIN || profile.role === ROLES.ADMIN) return true;
 
   const campusId = CAMPUS_ID_BY_NAME[profile.campus];
   if (!campusId) return false;
@@ -88,7 +90,7 @@ export async function signIn(formData: FormData) {
         return { error: { _form: ["Database is not configured."] } };
       }
 
-      // Check super_admins table for email/password
+      // Check super_admins table for email and password (plain text comparison)
       const { data: superAdmin, error: superAdminError } = await adminSupabase
         .from("super_admins")
         .select("*")

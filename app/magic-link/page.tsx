@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 
 export default function MagicLinkPage() {
   const searchParams = useSearchParams();
+  const router = useRouter();
   const token = searchParams.get('token');
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('');
@@ -30,6 +32,11 @@ export default function MagicLinkPage() {
         const data = await response.json();
 
         if (!response.ok) {
+          // Check if the error is due to expired link
+          if (data.expired) {
+            router.push('/magic-link/expired');
+            return;
+          }
           setStatus('error');
           setMessage(data.error || 'Failed to verify magic link');
           return;
@@ -50,7 +57,7 @@ export default function MagicLinkPage() {
     }
 
     verifyAndLogin();
-  }, [token]);
+  }, [token, router]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50">

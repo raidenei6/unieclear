@@ -19,6 +19,9 @@ export type SessionUser = {
   office?: string;
   email?: string;
   designation?: string;
+  /** Magic link session fields for students using magic link authentication */
+  magicLinkToken?: string;
+  magicLinkExpiresAt?: string;
 };
 
 export type OfficeClearanceStatus = {

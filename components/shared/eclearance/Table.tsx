@@ -20,14 +20,14 @@ Table.displayName = 'Table';
 
 export const TableHeader = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTableSectionElement>>(
   ({ className, ...props }, ref) => (
-    <thead ref={ref} className={cn('bg-muted', className)} {...props} />
+    <thead ref={ref} className={cn('bg-[#4b1d8f]', className)} {...props} />
   )
 );
 TableHeader.displayName = 'TableHeader';
 
 export const TableBody = forwardRef<HTMLTableSectionElement, HTMLAttributes<HTMLTableSectionElement>>(
   ({ className, ...props }, ref) => (
-    <tbody ref={ref} className={cn('[&_tr:nth-child(even)]:bg-accent/50', className)} {...props} />
+    <tbody ref={ref} className={cn('[&_tr:nth-child(even)]:bg-gray-50 [&_tr:hover]:bg-gray-100', className)} {...props} />
   )
 );
 TableBody.displayName = 'TableBody';
@@ -36,7 +36,7 @@ export const TableRow = forwardRef<HTMLTableRowElement, HTMLAttributes<HTMLTable
   ({ className, ...props }, ref) => (
     <tr
       ref={ref}
-      className={cn('border-b border-border transition-colors', className)}
+      className={cn('border-b border-gray-200 transition-colors', className)}
       {...props}
     />
   )
@@ -48,7 +48,7 @@ export const TableHead = forwardRef<HTMLTableCellElement, ThHTMLAttributes<HTMLT
     <th
       ref={ref}
       className={cn(
-        'px-4 py-3 text-left text-sm font-medium text-foreground',
+        'px-6 py-4 text-left text-xs font-bold text-white uppercase tracking-wider',
         className
       )}
       {...props}
@@ -61,7 +61,7 @@ export const TableCell = forwardRef<HTMLTableCellElement, TdHTMLAttributes<HTMLT
   ({ className, ...props }, ref) => (
     <td
       ref={ref}
-      className={cn('px-4 py-3 text-sm', className)}
+      className={cn('px-6 py-4 text-sm text-gray-900', className)}
       {...props}
     />
   )

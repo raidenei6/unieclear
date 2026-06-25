@@ -403,13 +403,13 @@ export async function listOfficeClearancesDirect(
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
-  // Get all clearance offices for this office - these are the clearances where
-  // this office has an assigned role. Only show clearances that have this office
-  // as a clearance_office role.
+  // Get all clearance offices for this office that have a staff member assigned
+  // Only show clearances where this office has both a role AND an assigned head
   const { data: clearanceOffices, error: coError } = await supabase
     .from("clearance_offices")
     .select("clearance_id, office_key")
-    .eq("office_key", officeKey);
+    .eq("office_key", officeKey)
+    .not("staff_ismis_id", "is", null);
 
   if (coError) {
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);

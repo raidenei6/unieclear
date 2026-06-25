@@ -314,7 +314,7 @@ export function OfficeDashboardView({
   return (
     <div className="p-8">
       {/* Page subheading + actions (global header handles title/profile) */}
-      <div className="mb-8 flex items-center justify-between">
+      <div className="mb-8 flex items-center justify-between sticky top-0 bg-white z-10 py-2">
         <div>
           <p className="text-sm text-[#4a4452]">
             {officeName} — {campus}
@@ -329,7 +329,7 @@ export function OfficeDashboardView({
 
       {/* Clearance Cards */}
       {filteredClearances && filteredClearances.length > 0 && (
-        <div className="mb-6">
+        <div className="mb-6 sticky top-16 bg-white z-10 py-2">
           <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
           <div className="flex gap-4 flex-wrap">
             {filteredClearances.map((c) => (
@@ -359,7 +359,7 @@ export function OfficeDashboardView({
               No Active Clearances
             </p>
             <p className="text-sm text-[#4a4452] max-w-md">
-              There are no active clearances assigned to {officeName} right now. Contact your registrar to add this office to a clearance cycle.
+              There are no active clearances assigned to {officeName} right now. This office must have a head/director assigned and be added to a clearance cycle by the registrar. Contact your registrar to assign a head and add this office to a clearance.
             </p>
           </CardContent>
         </Card>
@@ -400,8 +400,8 @@ export function OfficeDashboardView({
             </div>
           )}
           {isRosterPreview && students.length > 0 && (
-            <div className="px-6 py-3 bg-[#fff2e1] border-b border-[#ffdea7] text-sm text-[#4a4452]">
-              <span className="font-bold text-[#271900]">Roster preview</span> —
+            <div className="px-6 py-3 bg-gray-100 border-b border-gray-200 text-sm text-gray-700">
+              <span className="font-bold text-gray-900">Roster preview</span> —
               showing the admin&apos;s imported student list for{" "}
               <span className="font-medium">
                 {selectedSchoolYear} · Semester {selectedSemester}
@@ -411,7 +411,7 @@ export function OfficeDashboardView({
             </div>
           )}
           {/* Table Header Tools */}
-          <div className="p-6 border-b border-[#ffdea7] flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="p-6 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h3 className="font-bold text-[#271900] text-lg">Student Evaluations</h3>
               {clearance && (clearance as any).clearanceType && (
@@ -463,7 +463,7 @@ export function OfficeDashboardView({
                     }
                   }}
                   disabled={isSaving}
-                  className="px-4 py-2 text-sm font-medium text-[#4a4452] hover:bg-[#ffebce] border border-[#7b7483] rounded-lg"
+                  className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg"
                 >
                   {allCleared ? "Unclear All" : "Clear All"}
                 </Button>
@@ -494,19 +494,19 @@ export function OfficeDashboardView({
           <div className="overflow-x-auto">
             <Table className="w-full text-left border-collapse">
               <TableHeader>
-                <TableRow className="bg-[#ffebce] text-[#4a4452] uppercase text-[11px] font-bold tracking-wider">
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Student ID</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Name</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Course</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Year Level</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Clearance Type</TableHead>
-                  <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
+                <TableRow>
+                  <TableHead>Student ID</TableHead>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Course</TableHead>
+                  <TableHead>Year Level</TableHead>
+                  <TableHead>Clearance Type</TableHead>
+                  <TableHead>Status</TableHead>
                   {canEdit && (
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7] text-right">Actions</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
-              <TableBody className="divide-y divide-[#ffdea7] text-sm">
+              <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={canEdit ? 7 : 6} className="text-center py-8 text-[#4a4452]">
@@ -519,12 +519,12 @@ export function OfficeDashboardView({
                   filtered
                     .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
                     .map((student) => (
-                    <TableRow key={`${student.id}-${student.studentId}`} className="hover:bg-[#fff2e1] transition-colors">
-                      <TableCell className="px-6 py-4 font-medium text-[#4a4452]">{student.studentId}</TableCell>
-                      <TableCell className="px-6 py-4 font-bold text-[#271900]">{student.name}</TableCell>
-                      <TableCell className="px-6 py-4 text-[#4a4452]">{student.course}</TableCell>
-                      <TableCell className="px-6 py-4 text-[#4a4452]">{student.year}</TableCell>
-                      <TableCell className="px-6 py-4">
+                    <TableRow key={`${student.id}-${student.studentId}`}>
+                      <TableCell className="font-medium">{student.studentId}</TableCell>
+                      <TableCell className="font-bold">{student.name}</TableCell>
+                      <TableCell>{student.course}</TableCell>
+                      <TableCell>{student.year}</TableCell>
+                      <TableCell>
                         <Badge
                           variant="default"
                           className="px-2 py-1 bg-[#4b1d8f]/10 text-[#4b1d8f] border border-[#4b1d8f]/20 rounded text-[10px] font-bold uppercase"
@@ -532,7 +532,7 @@ export function OfficeDashboardView({
                           {student.clearanceType ? student.clearanceType.replace('_', ' ').toUpperCase() : '-'}
                         </Badge>
                       </TableCell>
-                      <TableCell className="px-6 py-4">
+                      <TableCell>
                         <Badge
                           variant={
                             student.status === "cleared"
@@ -541,7 +541,7 @@ export function OfficeDashboardView({
                               ? "hold"
                               : "not-cleared"
                           }
-                          className="px-2 py-1 bg-[#F4B942]/10 text-[#271900] border border-[#F4B942]/20 rounded text-[10px] font-bold uppercase"
+                          className="px-2 py-1 rounded text-[10px] font-bold uppercase"
                         >
                           {student.status === "hold" ? "Hold" : student.status === "cleared" ? "Cleared" : "Not Cleared"}
                         </Badge>
@@ -591,7 +591,7 @@ export function OfficeDashboardView({
 
           {/* Table Footer / Pagination */}
           {filtered.length > 0 && (
-            <div className="px-6 py-4 bg-[#ffebce] border-t border-[#ffdea7] flex items-center justify-between">
+            <div className="px-6 py-4 bg-gray-100 border-t border-gray-200 flex items-center justify-between">
               <div className="text-xs text-[#4a4452] font-medium">
                 Showing <span className="font-bold text-[#271900]">{(currentPage - 1) * itemsPerPage + 1}</span> to <span className="font-bold text-[#271900]">{Math.min(currentPage * itemsPerPage, filtered.length)}</span> of <span className="font-bold text-[#271900]">{filtered.length}</span> entries
               </div>
@@ -601,7 +601,7 @@ export function OfficeDashboardView({
                   size="sm"
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                   disabled={currentPage === 1}
-                  className="flex items-center justify-center p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-lg transition-colors"
+                  className="flex items-center justify-center p-2 text-gray-600 hover:bg-gray-200 rounded-lg transition-colors"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </Button>
@@ -659,7 +659,7 @@ export function OfficeDashboardView({
                         className={`min-w-[32px] h-8 flex items-center justify-center text-xs font-bold rounded-lg ${
                           currentPage === page
                             ? "bg-[#4b1d8f] text-white"
-                            : "text-[#4a4452] hover:bg-[#ffdea7]"
+                            : "text-gray-600 hover:bg-gray-200"
                         }`}
                       >
                         {page}
@@ -672,7 +672,7 @@ export function OfficeDashboardView({
                   size="sm"
                   onClick={() => setCurrentPage((p) => Math.min(Math.ceil(filtered.length / itemsPerPage), p + 1))}
                   disabled={currentPage >= Math.ceil(filtered.length / itemsPerPage)}
-                  className="flex items-center justify-center p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-lg transition-colors"
+                  className="flex items-center justify-center p-2 text-gray-600 hover:bg-gray-200 rounded-lg transition-colors"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </Button>

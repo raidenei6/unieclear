@@ -228,32 +228,32 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
               </div>
             </div>
           )}
-          <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
-            <CardTitle className="text-[#271900]">Office-by-Office Status</CardTitle>
+          <CardHeader className="bg-[#4b1d8f] border-b border-[#4b1d8f]/20">
+            <CardTitle className="text-white">Office-by-Office Status</CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {/* Desktop / tablet: table */}
             <div className="hidden md:block">
               <Table className="w-full text-left border-collapse">
                 <TableHeader>
-                  <TableRow className="bg-[#ffebce] text-[#4a4452] uppercase text-[11px] font-bold tracking-wider">
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Office</TableHead>
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Head/Director</TableHead>
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Status</TableHead>
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Remarks</TableHead>
-                    <TableHead className="px-6 py-4 border-b border-[#ffdea7]">Date Cleared</TableHead>
+                  <TableRow>
+                    <TableHead>Office</TableHead>
+                    <TableHead>Head/Director</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Remarks</TableHead>
+                    <TableHead>Date Cleared</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody className="divide-y divide-[#ffdea7] text-sm">
+                <TableBody>
                   {paginatedOffices.map((office) => (
-                    <TableRow key={office.id} className="hover:bg-[#fff2e1] transition-colors">
-                      <TableCell className="px-6 py-4 font-medium text-[#271900]">{office.name}</TableCell>
-                      <TableCell className="px-6 py-4 text-[#4a4452]">{office.headName || "-"}</TableCell>
-                      <TableCell className="px-6 py-4">{renderStatusBadge(office.status)}</TableCell>
-                      <TableCell className="px-6 py-4 text-[#4a4452]">
+                    <TableRow key={office.id}>
+                      <TableCell className="font-medium">{office.name}</TableCell>
+                      <TableCell>{office.headName || "-"}</TableCell>
+                      <TableCell>{renderStatusBadge(office.status)}</TableCell>
+                      <TableCell>
                         {office.remarks || "-"}
                       </TableCell>
-                      <TableCell className="px-6 py-4 text-[#4a4452]">
+                      <TableCell>
                         {formatDate(office.clearedDate)}
                       </TableCell>
                     </TableRow>
@@ -263,7 +263,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
             </div>
 
             {/* Mobile: stacked cards */}
-            <ul className="md:hidden divide-y divide-[#ffdea7]">
+            <ul className="md:hidden divide-y divide-gray-200">
               {paginatedOffices.map((office) => (
                 <li key={office.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">

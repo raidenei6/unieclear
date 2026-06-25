@@ -61,10 +61,10 @@ export function StudentRequirementsView({
               key={officeName}
               className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden"
             >
-              <CardHeader className="bg-[#ffebce] border-b border-[#ffdea7]">
-                <CardTitle className="text-[#271900] flex items-center justify-between gap-3">
+              <CardHeader className="bg-[#4b1d8f] border-b border-[#4b1d8f]/20">
+                <CardTitle className="text-white flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
-                    <ClipboardList className="w-5 h-5 text-[#4b1d8f]" />
+                    <ClipboardList className="w-5 h-5" />
                     {officeName}
                   </span>
                   {group.complied ? (
@@ -77,8 +77,8 @@ export function StudentRequirementsView({
                     </Badge>
                   ) : (
                     <Badge
-                      variant="not-cleared"
-                      className="px-2 py-1 bg-[#F4B942]/10 text-[#271900] border border-[#F4B942]/30 rounded text-[10px] font-bold uppercase shrink-0"
+                      variant="pending"
+                      className="px-2 py-1 rounded text-[10px] font-bold uppercase shrink-0"
                     >
                       Pending
                     </Badge>
@@ -86,7 +86,7 @@ export function StudentRequirementsView({
                 </CardTitle>
               </CardHeader>
               <CardContent className="p-0">
-                <ul className="divide-y divide-[#ffdea7]">
+                <ul className="divide-y divide-gray-200">
                   {group.requirements.map((req) => (
                     <li key={req.id} className="p-4 sm:p-6">
                       <div className="flex items-start justify-between gap-3">

@@ -142,7 +142,20 @@ export type Rank = (typeof RANKS)[number]["value"];
 export const OFFICE_DEPARTMENTS = [
   { value: "scholarship_and_admission", label: "Scholarship and Admission" },
   { value: "student_discipline", label: "Student Discipline" },
+  { value: "student_development_services", label: "Student Development Services" },
+  { value: "guidance_and_counseling_services", label: "Guidance and Counseling Services" },
+  { value: "health_and_wellness_services", label: "Health and Wellness Services" },
+  { value: "sports_development", label: "Sports Development" },
+  { value: "culture_and_arts_affair", label: "Culture and Arts Affair" },
+  { value: "housing_and_resident_services", label: "Housing and Resident Services" },
+  { value: "alumni_relations", label: "Alumni Relations" },
+  { value: "student_government", label: "Student Government" },
+  { value: "student_organization", label: "Student Organization" },
+  { value: "student_publication", label: "Student Publication" },
+  { value: "fstlp", label: "FSTLP" },
+  { value: "students_with_special_needs_services", label: "Students with Special Needs Services" },
   { value: "library", label: "Library" },
+  { value: "librarian", label: "Librarian" },
   { value: "faculty", label: "Faculty" },
   { value: "ssg", label: "SSG" },
   { value: "registrar", label: "Registrar Office" },
@@ -153,6 +166,11 @@ export const OFFICE_DEPARTMENTS = [
   { value: "student_affairs", label: "Student Affairs" },
   { value: "cashier", label: "Cashier" },
   { value: "rei", label: "REI" },
+  { value: "director_sas", label: "Director SAS" },
+  { value: "gso_adviser", label: "GSO Adviser" },
+  { value: "research_coordinator", label: "Research Coordinator" },
+  { value: "toga_incharge", label: "Toga In-charge" },
+  { value: "alumni", label: "Alumni" },
 ] as const;
 
 /** Sub-departments for REI office */

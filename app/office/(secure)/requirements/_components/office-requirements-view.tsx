@@ -127,7 +127,7 @@ export function OfficeRequirementsView({
       </div>
 
       <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
-        <div className="p-6 border-b border-[#ffdea7] flex items-center justify-between">
+        <div className="p-6 border-b border-gray-200 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5 text-[#4b1d8f]" />
             <h3 className="font-bold text-[#271900] text-lg">Requirements</h3>
@@ -152,11 +152,11 @@ export function OfficeRequirementsView({
             No requirements yet. Create one to notify all students of {officeName}.
           </p>
         ) : (
-          <ul className="divide-y divide-[#ffdea7]">
+          <ul className="divide-y divide-gray-200">
             {requirements.map((req) => (
               <li
                 key={req.id}
-                className="px-6 py-4 flex items-start justify-between gap-4 hover:bg-[#fff2e1] transition-colors"
+                className="px-6 py-4 flex items-start justify-between gap-4 hover:bg-gray-50 transition-colors"
               >
                 <div className="min-w-0">
                   <p className="font-bold text-[#271900]">{req.title}</p>
@@ -172,7 +172,7 @@ export function OfficeRequirementsView({
                     size="sm"
                     onClick={() => openEditRequirement(req)}
                     disabled={isSaving}
-                    className="p-2 text-[#4a4452] hover:bg-[#ffdea7] rounded-full"
+                    className="p-2 text-gray-600 hover:bg-gray-200 rounded-full"
                     title="Edit requirement"
                   >
                     <Edit className="h-4 w-4" />
@@ -242,12 +242,12 @@ export function OfficeRequirementsView({
                 />
               </div>
             </div>
-            <div className="px-6 py-4 bg-[#fff2e1] border-t border-[#ffdea7] flex justify-end gap-3">
+            <div className="px-6 py-4 bg-gray-100 border-t border-gray-200 flex justify-end gap-3">
               <Button
                 variant="outline"
                 onClick={() => setShowRequirementModal(false)}
                 disabled={isSaving}
-                className="px-4 py-2 text-sm font-bold text-[#4a4452] hover:bg-[#ffdea7] rounded-lg"
+                className="px-4 py-2 text-sm font-bold text-gray-600 hover:bg-gray-200 rounded-lg"
               >
                 Cancel
               </Button>

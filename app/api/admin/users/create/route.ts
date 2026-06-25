@@ -117,6 +117,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Check if login_id already exists in profiles table
+    const { data: existingProfile, error: profileCheckError } = await supabase
+      .from("profiles")
+      .select("login_id")
+      .eq("login_id", String(ismisId))
+      .maybeSingle();
+
+    if (profileCheckError) {
+      return NextResponse.json(
+        { message: `Error checking existing login ID: ${profileCheckError.message}` },
+        { status: 500 }
+      );
+    }
+
+    if (existingProfile) {
+      return NextResponse.json(
+        { message: `A user with ISMIS ID ${ismisId} already exists` },
+        { status: 400 }
+      );
+    }
+
     // Create Supabase auth user
     const emailToUse = email.trim();
     const primaryRole = role || roles[0];
@@ -186,11 +207,11 @@ export async function POST(request: NextRequest) {
       middle_name: middleName || null,
       last_name: lastName,
       contact_number: null,
-      role: primaryRole,
+      role: parseInt(designationId, 10) || null,
       is_active: true,
       auth_user_id: authUserId,
       ismis_id: parseInt(ismisId, 10),
-      designation_id: designationId || null,
+      designation_id: parseInt(designationId, 10) || null,
       office: office || null,
       rei_sub_department: reiSubDepartment || null,
       department_id: departmentId || null,

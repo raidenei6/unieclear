@@ -21,7 +21,14 @@ export async function POST(request: NextRequest) {
 
     if (!verification) {
       return NextResponse.json(
-        { error: 'Invalid or expired magic link' },
+        { error: 'Invalid magic link' },
+        { status: 400 }
+      );
+    }
+
+    if (verification.expired) {
+      return NextResponse.json(
+        { error: 'Magic link has expired', expired: true },
         { status: 400 }
       );
     }
@@ -66,6 +73,8 @@ export async function POST(request: NextRequest) {
       campus: CAMPUS_NAME_BY_ID[student.campus_id] ?? 'Unknown',
       name: `${student.first_name} ${student.last_name}`,
       email: verification.email,
+      magicLinkToken: token,
+      magicLinkExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), // 24 hours from now
     };
 
     // Set the session cookie

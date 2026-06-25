@@ -541,6 +541,110 @@ export async function updateClearanceCycle(
       throw new Error(`Failed to update clearance: ${error?.message}`);
     }
 
+    // Update roles if provided
+    if (validated.roles) {
+      // Get active staff for linking
+      const { data: activeStaff, error: staffError } = await supabase
+        .from("users")
+        .select("ismis_id, office")
+        .eq("campus_id", campusId)
+        .eq("role", "office")
+        .eq("is_active", true);
+
+      if (staffError) {
+        throw new Error(`Failed to fetch users: ${staffError.message}`);
+      }
+
+      const staffByOfficeKey = new Map(
+        (activeStaff ?? []).map((s) => [s.office, s.ismis_id])
+      );
+
+      // Delete existing clearance offices for this clearance
+      const { error: deleteError } = await supabase
+        .from("clearance_offices")
+        .delete()
+        .eq("clearance_id", validated.id);
+
+      if (deleteError) {
+        throw new Error(`Failed to delete existing offices: ${deleteError.message}`);
+      }
+
+      // Insert new office slots
+      const officeInserts = validated.roles.map((role, index) => ({
+        clearance_id: validated.id,
+        staff_ismis_id: staffByOfficeKey.get(role.officeKey) ?? null,
+        office_key: role.officeKey,
+        office_name: role.title,
+        head_name: role.headName?.trim() || null,
+        sort_order: index,
+      }));
+
+      const { error: officesError } = await supabase
+        .from("clearance_offices")
+        .insert(officeInserts);
+
+      if (officesError) {
+        throw new Error(`Failed to update office slots: ${officesError.message}`);
+      }
+
+      // Get all student clearances for this clearance
+      const { data: studentClearances, error: scError } = await supabase
+        .from("student_clearances")
+        .select("student_clearance_id")
+        .eq("clearance_id", validated.id);
+
+      if (scError) {
+        throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+      }
+
+      // Get the new office slot IDs
+      const { data: newOfficeSlots, error: slotsError } = await supabase
+        .from("clearance_offices")
+        .select("office_id")
+        .eq("clearance_id", validated.id);
+
+      if (slotsError) {
+        throw new Error(`Failed to fetch office slots: ${slotsError.message}`);
+      }
+
+      // Delete existing student clearance statuses for this clearance
+      const { error: deleteStatusError } = await supabase
+        .from("student_clearance_statuses")
+        .delete()
+        .in("student_clearance_id", (studentClearances ?? []).map((sc) => sc.student_clearance_id));
+
+      if (deleteStatusError) {
+        throw new Error(`Failed to delete existing statuses: ${deleteStatusError.message}`);
+      }
+
+      // Create new student clearance statuses for each student-office combination
+      const statusInserts: Array<{
+        student_clearance_id: number;
+        office_id: number;
+        status: string;
+      }> = [];
+
+      for (const studentClearance of studentClearances ?? []) {
+        for (const office of newOfficeSlots ?? []) {
+          statusInserts.push({
+            student_clearance_id: studentClearance.student_clearance_id,
+            office_id: office.office_id,
+            status: "pending",
+          });
+        }
+      }
+
+      if (statusInserts.length > 0) {
+        const { error: statusesError } = await supabase
+          .from("student_clearance_statuses")
+          .insert(statusInserts);
+
+        if (statusesError) {
+          throw new Error(`Failed to create clearance statuses: ${statusesError.message}`);
+        }
+      }
+    }
+
     revalidateClearancePaths();
 
     return {

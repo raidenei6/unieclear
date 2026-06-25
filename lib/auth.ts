@@ -27,6 +27,17 @@ async function getDevSession(): Promise<SessionUser | null> {
     if (!Array.isArray(parsed.roles) || parsed.roles.length === 0) {
       parsed.roles = [parsed.role];
     }
+
+    // Check if this is a magic link session and if it has expired
+    if (parsed.magicLinkExpiresAt) {
+      const expiresAt = new Date(parsed.magicLinkExpiresAt);
+      if (expiresAt < new Date()) {
+        // Magic link session has expired, clear it
+        cookieStore.delete(DEV_SESSION_COOKIE);
+        return null;
+      }
+    }
+
     return parsed;
   } catch {
     return null;

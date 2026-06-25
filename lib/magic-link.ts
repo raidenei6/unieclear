@@ -48,6 +48,7 @@ export async function createMagicLink(
 export async function verifyMagicLink(token: string): Promise<{
   schoolId: string;
   email: string;
+  expired?: boolean;
 } | null> {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -66,7 +67,11 @@ export async function verifyMagicLink(token: string): Promise<{
 
   // Check if link is expired
   if (new Date(data.expires_at) < new Date()) {
-    return null;
+    return {
+      schoolId: String(data.school_id),
+      email: data.email,
+      expired: true,
+    };
   }
 
   // The link is reusable until it expires (it grants a read-only clearance

@@ -40,9 +40,28 @@ export const CreateClearanceSchema = z
     });
   });
 
-export const UpdateClearanceSchema = z.object({
-  id: z.number().int().positive(),
-  schoolYear: schoolYearField,
-  semester: z.enum(semesterValues),
-  campus: z.string().min(1, "Campus is required"),
-});
+export const UpdateClearanceSchema = z
+  .object({
+    id: z.number().int().positive(),
+    schoolYear: schoolYearField,
+    semester: z.enum(semesterValues),
+    campus: z.string().min(1, "Campus is required"),
+    roles: z.array(clearanceRoleField).min(1, "Add at least one role").optional(),
+  })
+  .superRefine((data, ctx) => {
+    // The clearance_offices unique(clearance_id, office_key) constraint rejects
+    // duplicate office keys; surface it as a friendly validation error.
+    if (data.roles) {
+      const seen = new Set<string>();
+      data.roles.forEach((role, index) => {
+        if (seen.has(role.officeKey)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Duplicate role "${role.title}". Each role can appear once.`,
+            path: ["roles", index, "officeKey"],
+          });
+        }
+        seen.add(role.officeKey);
+      });
+    }
+  });
