@@ -197,6 +197,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // designationId is now sent as a number (designation_id) from the form
+    let designationIdValue = designationId || null;
+
     // Insert into users table with all fields
     const hashedPassword = await bcrypt.hash(password, 10);
     const usersData: any = {
@@ -207,11 +210,11 @@ export async function POST(request: NextRequest) {
       middle_name: middleName || null,
       last_name: lastName,
       contact_number: null,
-      role: parseInt(designationId, 10) || null,
+      role: primaryRole,
       is_active: true,
       auth_user_id: authUserId,
       ismis_id: parseInt(ismisId, 10),
-      designation_id: parseInt(designationId, 10) || null,
+      designation_id: designationIdValue,
       office: office || null,
       rei_sub_department: reiSubDepartment || null,
       department_id: departmentId || null,

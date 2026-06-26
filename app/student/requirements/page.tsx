@@ -15,8 +15,18 @@ export default async function StudentRequirementsPage({
   const session = await getSession();
   const params = await searchParams;
   
-  // If year parameter is provided, filter clearances by that academic year
-  const selectedYear = params.year ? params.year.replace('-', ' - ') : undefined;
+  // Support both old format (year parameter) and new format (schoolYear + semester parameters)
+  let selectedYear: string | undefined;
+  if (params.schoolYear && params.semester) {
+    selectedYear = `${params.schoolYear} - ${params.semester}`;
+  } else if (params.year) {
+    const parts = params.year.split('-');
+    if (parts.length >= 3) {
+      selectedYear = `${parts[0]}-${parts[1]} - ${parts[2]}`;
+    } else {
+      selectedYear = params.year.replace('-', ' - ');
+    }
+  }
   
   const data = await getStudentClearanceDirect(
     session!.uid,

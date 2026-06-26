@@ -69,7 +69,7 @@ BEGIN
     WHERE table_name = 'students' 
     AND column_name = 'roster_period_id'
   ) THEN
-    ALTER TABLE students ADD COLUMN roster_period_id UUID;
+    ALTER TABLE students ADD COLUMN roster_period_id BIGINT;
     RAISE NOTICE 'Added roster_period_id column to students table';
   END IF;
 END $$;

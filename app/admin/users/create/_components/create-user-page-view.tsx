@@ -28,7 +28,7 @@ interface CreateUserPageViewProps {
   postgraduateEducationOptions: { value: string; label: string }[];
   departmentOptions: { value: number; label: string }[];
   rankOptions: { value: string; label: string }[];
-  designationOptions: { value: number; label: string }[];
+  designationOptions: { value: string; label: string; key: string }[];
 }
 
 export function CreateUserPageView({
@@ -81,6 +81,18 @@ export function CreateUserPageView({
   const [formError, setFormError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  // Auto-set role when designation changes - use designation_key as role
+  const handleDesignationChange = (designationId: string) => {
+    const designation = designationOptions.find(d => d.value === designationId);
+    const newRole = designation?.key || "office";
+    setFormData((prev) => ({
+      ...prev,
+      designationId,
+      role: newRole,
+      roles: [newRole],
+    }));
+  };
 
   const capitalizeFirstLetter = (str: string) => {
     return str
@@ -181,36 +193,31 @@ export function CreateUserPageView({
   };
 
   return (
-    <div className="p-8">
+    <div className="p-3 sm:p-4 md:p-6 lg:p-8">
       <Card>
-        <CardHeader>
-          <CardTitle>User Information</CardTitle>
+        <CardHeader className="pb-3 sm:pb-4">
+          <CardTitle className="text-base sm:text-lg md:text-xl lg:text-2xl">User Information</CardTitle>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+        <CardContent className="pt-0">
+          <form onSubmit={handleSubmit} className="space-y-4 sm:space-y-6">
             {formError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 p-4">
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3 sm:p-4">
                 <p className="text-sm text-red-800 font-medium">{formError}</p>
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
               <div>
-                <label className="block text-sm mb-2">Designation *</label>
-                <p className="text-sm text-muted-foreground mb-3">
-                  Select the user's job designation (e.g., Head, Director, Staff).
-                </p>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Designation *</label>
                 <Select
                   value={formData.designationId}
-                  onChange={(e) =>
-                    setFormData({ ...formData, designationId: e.target.value })
-                  }
+                  onChange={(e) => handleDesignationChange(e.target.value)}
                   required
                   disabled={isCreating}
                 >
                   <option value="">Select Designation</option>
                   {designationOptions.map((d) => (
-                    <option key={d.value} value={d.value.toString()}>
+                    <option key={d.value} value={d.value}>
                       {d.label}
                     </option>
                   ))}
@@ -218,7 +225,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Office *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Office *</label>
                 <CustomSelect
                   value={formData.office}
                   onChange={(value) =>
@@ -233,7 +240,7 @@ export function CreateUserPageView({
 
               {formData.office?.toLowerCase() === "rei" && (
                 <div>
-                  <label className="block text-sm mb-2">REI Sub-Department</label>
+                  <label className="block text-xs sm:text-sm mb-1 sm:mb-2">REI Sub-Department</label>
                   <Select
                     value={formData.reiSubDepartment}
                     onChange={(e) =>
@@ -251,7 +258,7 @@ export function CreateUserPageView({
               )}
 
               <div>
-                <label className="block text-sm mb-2">Department</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Department</label>
                 <Select
                   value={formData.departmentId}
                   onChange={(e) =>
@@ -272,7 +279,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Postgraduate Education Title</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Postgraduate Education Title</label>
                 <CustomSelect
                   value={formData.postgraduateEducationId}
                   onChange={(value) =>
@@ -285,12 +292,12 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Campus</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Campus</label>
                 <Input value={assignedCampus} disabled />
               </div>
 
               <div>
-                <label className="block text-sm mb-2">First Name *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">First Name *</label>
                 <Input
                   value={formData.firstName ?? ""}
                   onChange={(e) =>
@@ -303,7 +310,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Middle Name</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Middle Name</label>
                 <Input
                   value={formData.middleName ?? ""}
                   onChange={(e) =>
@@ -315,7 +322,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Last Name *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Last Name *</label>
                 <Input
                   value={formData.lastName ?? ""}
                   onChange={(e) =>
@@ -328,7 +335,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">ISMIS ID *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">ISMIS ID *</label>
                 <Input
                   value={formData.ismisId}
                   onChange={(e) =>
@@ -342,7 +349,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Password *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Password *</label>
                 <div className="relative">
                   <Input
                     type={showPassword ? "text" : "password"}
@@ -371,7 +378,7 @@ export function CreateUserPageView({
               </div>
 
               <div>
-                <label className="block text-sm mb-2">Email *</label>
+                <label className="block text-xs sm:text-sm mb-1 sm:mb-2">Email *</label>
                 <Input
                   type="email"
                   value={formData.email ?? ""}
@@ -386,17 +393,17 @@ export function CreateUserPageView({
             </div>
 
             <div>
-              <label className="block text-sm mb-3 font-medium">
+              <label className="block text-xs sm:text-sm mb-2 sm:mb-3 font-medium">
                 System Access *
               </label>
-              <p className="text-sm text-muted-foreground mb-3">
+              <p className="text-xs text-muted-foreground mb-2 sm:mb-3">
                 Select which systems this user can access. A user can have access to multiple systems.
               </p>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-3">
                 {systemOptions.map((system) => (
                   <label
                     key={system.value}
-                    className="flex items-center gap-2 p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
+                    className="flex items-center gap-2 p-2 sm:p-3 border rounded-lg cursor-pointer hover:bg-muted transition-colors"
                   >
                     <input
                       type="checkbox"
@@ -405,13 +412,13 @@ export function CreateUserPageView({
                       className="w-4 h-4"
                       disabled={isCreating}
                     />
-                    <span className="text-sm">{system.label}</span>
+                    <span className="text-xs sm:text-sm">{system.label}</span>
                   </label>
                 ))}
               </div>
             </div>
 
-            <div className="flex gap-3 pt-4 border-t border-border">
+            <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 pt-3 sm:pt-4 border-t border-border">
               <Button
                 type="button"
                 variant="outline"

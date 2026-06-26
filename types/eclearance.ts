@@ -68,6 +68,22 @@ export type StudentClearanceData = {
     semester: string;
     clearanceType: ClearanceType;
   }[];
+  latestPeriodClearances?: {
+    clearanceId: number;
+    schoolYear: string;
+    semester: string;
+    clearanceType: ClearanceType;
+  }[];
+  officesByClearance?: Record<number, OfficeClearanceStatus[]>;
+  clearanceDataByClearance?: Record<number, {
+    schoolYear: string;
+    semester: string;
+    clearanceType?: ClearanceType;
+    totalOffices: number;
+    cleared: number;
+    pending: number;
+    notCleared: number;
+  }>;
 };
 
 export type AdminUser = {

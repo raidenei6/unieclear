@@ -1,10 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Menu, UserCircle, ChevronDown, Settings, X } from "lucide-react";
 import { MENU } from "@/components/shared/eclearance/Sidebar";
 import { ROLE_LABELS, ROLES, type Role } from "@/lib/constants";
+import { Input } from "@/components/shared/eclearance/Input";
+import { Button } from "@/components/shared/eclearance/Button";
 
 interface RoleHeaderProps {
   role: Role;
@@ -32,58 +34,56 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
   const router = useRouter();
   const [showClearanceDropdown, setShowClearanceDropdown] = React.useState(false);
   const [showSettingsModal, setShowSettingsModal] = React.useState(false);
+  const [inputSchoolYear, setInputSchoolYear] = useState('');
+  const [inputSemester, setInputSemester] = useState('');
 
   const isStudent = role === ROLES.STUDENT;
   const isOffice = role === ROLES.OFFICE;
   const currentClearance = clearances?.find(c => c.clearanceId === currentClearanceId);
   
-  // Get unique academic years sorted by most recent first
-  const academicYears = clearances?.reduce((acc, c) => {
-    const key = `${c.schoolYear} - ${c.semester}`;
-    if (!acc.includes(key)) {
-      acc.push(key);
-    }
-    return acc;
-  }, [] as string[]) || [];
-
-  academicYears.sort((a, b) => {
-    // Sort by school year descending, then semester descending
-    const [yearA, semA] = a.split(' - ');
-    const [yearB, semB] = b.split(' - ');
-    if (yearA !== yearB) return yearB.localeCompare(yearA);
-    return semB.localeCompare(semA);
-  });
-
-  // Get current academic year from URL or from current clearance
-  const searchParams = useSearchParams();
-  const rawYear = searchParams.get('year');
-  const schoolYearParam = searchParams.get('schoolYear');
-  const semesterParam = searchParams.get('semester');
+  // Find the latest year/semester from clearances
+  const latestClearance = React.useMemo(() => {
+    if (!clearances || clearances.length === 0) return null;
+    
+    // Sort by year (descending), then semester (descending)
+    const sorted = [...clearances].sort((a, b) => {
+      const yearCompare = b.schoolYear.localeCompare(a.schoolYear);
+      if (yearCompare !== 0) return yearCompare;
+      const semA = parseInt(a.semester, 10);
+      const semB = parseInt(b.semester, 10);
+      return semB - semA;
+    });
+    
+    return sorted[0];
+  }, [clearances]);
   
-  // Convert URL format to display format (e.g., "2028-2029-1" -> "2028-2029 - 1")
-  let selectedYear = '';
-  if (rawYear) {
-    const parts = rawYear.split('-');
-    if (parts.length >= 3) {
-      // Format: "2028-2029-1" -> "2028-2029 - 1"
-      selectedYear = `${parts[0]}-${parts[1]} - ${parts[2]}`;
-    } else {
-      selectedYear = rawYear;
+  // Pre-fill inputs from latest clearance when modal opens
+  useEffect(() => {
+    if (showSettingsModal && latestClearance) {
+      setInputSchoolYear(latestClearance.schoolYear);
+      setInputSemester(latestClearance.semester);
     }
-  } else if (schoolYearParam && semesterParam) {
-    // Handle separate schoolYear and semester parameters (used by office dashboard)
-    selectedYear = `${schoolYearParam} - ${semesterParam}`;
-  } else if (currentClearance) {
-    selectedYear = `${currentClearance.schoolYear} - ${currentClearance.semester}`;
-  }
+  }, [showSettingsModal, latestClearance]);
 
-  const handleYearSelect = (year: string) => {
+  const handleYearSelect = () => {
+    if (!inputSchoolYear || !inputSemester) return;
+    
     const basePath = isStudent ? '/student/dashboard' : '/office/dashboard';
-    // Replace spaces with dashes for cleaner URL
-    const encodedYear = year.replace(' - ', '-');
-    router.push(`${basePath}?year=${encodedYear}`);
+    if (isStudent) {
+      // Student dashboard expects combined year format: "2027-2028 - 1"
+      const year = `${inputSchoolYear} - ${inputSemester}`;
+      router.push(`${basePath}?year=${year}`);
+    } else {
+      // Office dashboard uses separate params
+      router.push(`${basePath}?schoolYear=${inputSchoolYear}&semester=${inputSemester}`);
+    }
     setShowSettingsModal(false);
   };
+
+  // Find all clearances matching the input values
+  const matchedClearances = clearances?.filter(
+    c => c.schoolYear === inputSchoolYear && c.semester === inputSemester
+  );
 
   return (
     <>
@@ -104,7 +104,7 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
 
         <div className="flex items-center gap-3">
           {/* Settings icon for students and offices */}
-          {(isStudent || isOffice) && academicYears.length > 0 && (
+          {(isStudent || isOffice) && clearances && clearances.length > 0 && (
             <button
               type="button"
               onClick={() => setShowSettingsModal(true)}
@@ -146,21 +146,54 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
             </div>
             <div className="p-4">
               <h3 className="text-sm font-semibold text-[#4a4452] mb-3">Select Academic Year</h3>
-              <div className="space-y-2">
-                {academicYears.map((year) => (
-                  <button
-                    key={year}
-                    type="button"
-                    onClick={() => handleYearSelect(year)}
-                    className={`w-full text-left px-4 py-3 rounded-lg border-2 transition-all ${
-                      year === selectedYear
-                        ? 'bg-[#4b1d8f] text-white border-[#4b1d8f]'
-                        : 'bg-white text-[#271900] border-[#7b7483] hover:border-[#4b1d8f]'
-                    }`}
-                  >
-                    <div className="font-medium">{year}</div>
-                  </button>
-                ))}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm mb-2 text-[#4a4452]">School Year</label>
+                  <Input
+                    placeholder="e.g., 2027-2028"
+                    value={inputSchoolYear}
+                    onChange={(e) => setInputSchoolYear(e.target.value)}
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm mb-2 text-[#4a4452]">Semester</label>
+                  <Input
+                    placeholder="e.g., 1 or 2"
+                    value={inputSemester}
+                    onChange={(e) => setInputSemester(e.target.value)}
+                    className="w-full"
+                  />
+                </div>
+                {matchedClearances && matchedClearances.length > 0 && (
+                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
+                    <p className="text-sm text-green-800 font-semibold mb-2">
+                      Found {matchedClearances.length} clearance(s) for {inputSchoolYear} - Semester {inputSemester}:
+                    </p>
+                    <ul className="text-sm text-green-800 list-disc list-inside space-y-1">
+                      {matchedClearances.map((c) => (
+                        <li key={c.clearanceId}>
+                          {c.clearanceType.replace('_', ' ').toUpperCase()}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {(!matchedClearances || matchedClearances.length === 0) && inputSchoolYear && inputSemester && (
+                  <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                    <p className="text-sm text-yellow-800">
+                      No clearance found for {inputSchoolYear} - Semester {inputSemester}
+                    </p>
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  onClick={handleYearSelect}
+                  disabled={!inputSchoolYear || !inputSemester}
+                  className="w-full"
+                >
+                  View Clearance
+                </Button>
               </div>
             </div>
           </div>

@@ -4,8 +4,12 @@ import {
   updateClearanceCycle,
   previewRosterStudents,
   getClearanceById,
+  getClearanceTemplate,
+  listSavedClearanceTemplates,
+  getSavedTemplate,
+  saveClearanceTemplate,
+  deleteSavedTemplate,
 } from "@/lib/actions/registrar-clearance-actions";
-import { getClearanceTemplate } from "@/lib/actions/registrar-clearance-actions";
 import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect } from "@/lib/supabase/queries";
 import { CreateClearanceView } from "./_components/create-clearance-view";
 
@@ -41,6 +45,10 @@ export default async function CreateClearancePage({
       onUpdateClearance={updateClearanceCycle}
       onPreviewRoster={previewRosterStudents}
       onLoadTemplate={getClearanceTemplate}
+      onListSavedTemplates={listSavedClearanceTemplates}
+      onGetSavedTemplate={getSavedTemplate}
+      onSaveTemplate={saveClearanceTemplate}
+      onDeleteTemplate={deleteSavedTemplate}
     />
   );
 }

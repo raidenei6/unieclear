@@ -111,12 +111,24 @@ export async function listMagicLinks(campus: string): Promise<MagicLinkRow[]> {
     throw new Error(`Campus "${campus}" not found.`);
   }
 
+  // Use manual join instead of relationship syntax to avoid schema cache issues
+  const { data: students, error: studentsError } = await supabase
+    .from('students')
+    .select('school_id, first_name, last_name')
+    .eq('campus_id', campusId);
+
+  if (studentsError) {
+    throw new Error(`Failed to fetch students: ${studentsError.message}`);
+  }
+
+  const studentMap = new Map(
+    (students ?? []).map((s) => [s.school_id, s])
+  );
+
   const { data, error } = await supabase
     .from('magic_links')
-    .select(
-      'id, school_id, token, email, expires_at, used_at, created_at, students!inner(first_name, last_name, campus_id)'
-    )
-    .eq('students.campus_id', campusId)
+    .select('id, school_id, token, email, expires_at, used_at, created_at')
+    .in('school_id', Array.from(studentMap.keys()))
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -131,10 +143,11 @@ export async function listMagicLinks(campus: string): Promise<MagicLinkRow[]> {
       : row.used_at
         ? 'used'
         : 'active';
+    const student = studentMap.get(row.school_id);
     return {
       id: String(row.id),
       schoolId: String(row.school_id),
-      studentName: `${row.students?.first_name ?? ''} ${row.students?.last_name ?? ''}`.trim() || '—',
+      studentName: `${student?.first_name ?? ''} ${student?.last_name ?? ''}`.trim() || '—',
       email: row.email,
       token: row.token,
       url: buildMagicLinkUrl(row.token),
@@ -161,15 +174,28 @@ export async function deleteMagicLink(id: string, campus: string): Promise<void>
   // Verify the link belongs to a student at this campus before deleting.
   const { data: link, error: lookupError } = await supabase
     .from('magic_links')
-    .select('id, students!inner(campus_id)')
+    .select('id, school_id')
     .eq('id', id)
-    .eq('students.campus_id', campusId)
     .maybeSingle();
 
   if (lookupError) {
     throw new Error(`Failed to find magic link: ${lookupError.message}`);
   }
   if (!link) {
+    throw new Error('Magic link not found.');
+  }
+
+  // Verify the student belongs to this campus
+  const { data: student, error: studentError } = await supabase
+    .from('students')
+    .select('campus_id')
+    .eq('school_id', link.school_id)
+    .maybeSingle();
+
+  if (studentError) {
+    throw new Error(`Failed to verify student campus: ${studentError.message}`);
+  }
+  if (!student || student.campus_id !== campusId) {
     throw new Error('Magic link not found for your campus.');
   }
 

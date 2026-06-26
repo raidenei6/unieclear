@@ -25,6 +25,7 @@ export async function POST(
       email,
       office,
       systems,
+      designationId,
     } = body;
 
     // Support multi-role: accept a `roles` array, falling back to the single
@@ -37,7 +38,8 @@ export async function POST(
           ? [body.role]
           : [];
     const role = roles[0] ?? "";
-    const hasOfficeRole = roles.includes("office");
+    // hasOfficeRole: true if role is not a student (designation-based roles need office)
+    const hasOfficeRole = !roles.includes("student");
 
     // Validate required fields
     if (!firstName || !lastName) {
@@ -103,6 +105,9 @@ export async function POST(
       );
     }
 
+    // designationId is now sent as a number (designation_id) from the form
+    let designationIdValue = designationId || null;
+
     // Update the users table
     const updateData: any = {
       first_name: firstName,
@@ -119,6 +124,10 @@ export async function POST(
       updateData.office = office;
     } else if (!hasOfficeRole) {
       updateData.office = null;
+    }
+
+    if (designationIdValue) {
+      updateData.designation_id = designationIdValue;
     }
 
     const { error: updateError } = await supabase

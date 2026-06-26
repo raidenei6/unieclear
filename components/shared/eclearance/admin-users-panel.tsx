@@ -234,11 +234,11 @@ export function AdminUsersPanel({
 
   return (
     <>
-      <Card className={showTitle ? "mt-8" : ""}>
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            {showTitle && <CardTitle>Created Users</CardTitle>}
-            {!showTitle && <CardTitle>Users</CardTitle>}
+      <Card className={showTitle ? "mt-4 sm:mt-6 md:mt-8" : ""}>
+        <CardHeader className="pb-3 sm:pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+            {showTitle && <CardTitle className="text-base sm:text-lg md:text-xl">Created Users</CardTitle>}
+            {!showTitle && <CardTitle className="text-base sm:text-lg md:text-xl">Users</CardTitle>}
             <div className="flex gap-2">
               {onDeleteAllUsers && users.length > 0 && (
                 <Button size="sm" variant="destructive" onClick={handleDeleteAllClick}>
@@ -246,15 +246,15 @@ export function AdminUsersPanel({
                   Delete All
                 </Button>
               )}
-              <Button size="sm" onClick={openCreateModal}>
+              <Button size="sm" onClick={() => router.push('/admin/users/create')}>
                 <Plus className="w-4 h-4" />
                 Create User
               </Button>
             </div>
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="flex flex-col lg:flex-row gap-4 mb-6">
+        <CardContent className="pt-0">
+          <div className="flex flex-col lg:flex-row gap-2 sm:gap-3 mb-4 sm:mb-6">
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
@@ -318,83 +318,85 @@ export function AdminUsersPanel({
                 No users match your filters.
               </p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>ID</TableHead>
-                    <TableHead>Designation</TableHead>
-                    <TableHead>Office</TableHead>
-                    <TableHead>REI Sub-Department</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Postgraduate Education</TableHead>
-                    <TableHead>System Access</TableHead>
-                    {!fixedCampus && <TableHead>Campus</TableHead>}
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {paginatedUsers.map((user) => (
-                    <TableRow key={getAccountLoginId(user)}>
-                      <TableCell className="font-medium">{user.name}</TableCell>
-                      <TableCell className="font-mono">
-                        {getAccountLoginId(user)}
-                      </TableCell>
-                      <TableCell>
-                        {user.designation || "-"}
-                      </TableCell>
-                      <TableCell>
-                        {user.officeTitle || "-"}
-                      </TableCell>
-                      <TableCell>
-                        {user.reiSubDepartment || "-"}
-                      </TableCell>
-                      <TableCell>
-                        {user.department || "-"}
-                      </TableCell>
-                      <TableCell>
-                        {user.postgraduateTitle || "-"}
-                      </TableCell>
-                      <TableCell>
-                        {user.systemAccess && user.systemAccess.length > 0
-                          ? user.systemAccess.join(", ")
-                          : "-"}
-                      </TableCell>
-                      {!fixedCampus && <TableCell>{user.campus}</TableCell>}
-                      <TableCell>
-                        <Badge
-                          variant={
-                            user.status === "Active" ? "active" : "inactive"
-                          }
-                        >
-                          {user.status}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => router.push(`/admin/users/${getAccountLoginId(user)}/edit`)}
+              <div className="overflow-x-auto -mx-4 sm:mx-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead className="hidden sm:table-cell">ID</TableHead>
+                      <TableHead className="hidden md:table-cell">Designation</TableHead>
+                      <TableHead className="hidden lg:table-cell">Office</TableHead>
+                      <TableHead className="hidden xl:table-cell">REI Sub-Department</TableHead>
+                      <TableHead className="hidden xl:table-cell">Department</TableHead>
+                      <TableHead className="hidden xl:table-cell">Postgraduate Education</TableHead>
+                      <TableHead className="hidden lg:table-cell">System Access</TableHead>
+                      {!fixedCampus && <TableHead className="hidden md:table-cell">Campus</TableHead>}
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {paginatedUsers.map((user) => (
+                      <TableRow key={getAccountLoginId(user)}>
+                        <TableCell className="font-medium">{user.name}</TableCell>
+                        <TableCell className="font-mono hidden sm:table-cell">
+                          {getAccountLoginId(user)}
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          {user.designation || "-"}
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          {user.officeTitle || "-"}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell">
+                          {user.reiSubDepartment || "-"}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell">
+                          {user.department || "-"}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell">
+                          {user.postgraduateTitle || "-"}
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell">
+                          {user.systemAccess && user.systemAccess.length > 0
+                            ? user.systemAccess.join(", ")
+                            : "-"}
+                        </TableCell>
+                        {!fixedCampus && <TableCell className="hidden md:table-cell">{user.campus}</TableCell>}
+                        <TableCell>
+                          <Badge
+                            variant={
+                              user.status === "Active" ? "active" : "inactive"
+                            }
                           >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          {onDeleteUser && (
+                            {user.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-2">
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => handleDeleteClick(user)}
+                              onClick={() => router.push(`/admin/users/${getAccountLoginId(user)}/edit`)}
                             >
-                              <Trash2 className="w-4 h-4 text-error" />
+                              <Edit className="w-4 h-4" />
                             </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                            {onDeleteUser && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteClick(user)}
+                              >
+                                <Trash2 className="w-4 h-4 text-error" />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
 
             <Pagination

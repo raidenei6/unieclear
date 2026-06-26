@@ -154,22 +154,22 @@ export function AdminRolesView({
   };
 
   return (
-    <div className="p-8">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-[#271900]">Designations</h1>
-        <p className="text-[#4a4452] mt-2">
+    <div className="p-3 sm:p-4 md:p-6 lg:p-8">
+      <div className="mb-4 sm:mb-6 md:mb-8">
+        <h1 className="text-base sm:text-lg md:text-xl lg:text-2xl font-bold text-[#271900]">Designations</h1>
+        <p className="text-xs sm:text-sm text-[#4a4452] mt-1 sm:mt-2">
           Manage job designations that can be assigned when creating users
         </p>
       </div>
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle>Add New Designation</CardTitle>
+      <Card className="mb-4 sm:mb-6">
+        <CardHeader className="pb-3 sm:pb-4">
+          <CardTitle className="text-base sm:text-lg">Add New Designation</CardTitle>
         </CardHeader>
-        <CardContent>
-          <div className="flex gap-4 items-end">
+        <CardContent className="pt-0">
+          <div className="flex flex-col sm:flex-row gap-2 sm:gap-4 items-stretch sm:items-end">
             <div className="flex-1">
-              <label className="block text-sm font-medium text-[#4a4452] mb-2">
+              <label className="block text-xs sm:text-sm font-medium text-[#4a4452] mb-1 sm:mb-2">
                 Designation Key
               </label>
               <Input
@@ -179,7 +179,7 @@ export function AdminRolesView({
               />
             </div>
             <div className="flex-1">
-              <label className="block text-sm font-medium text-[#4a4452] mb-2">
+              <label className="block text-xs sm:text-sm font-medium text-[#4a4452] mb-1 sm:mb-2">
                 Display Name
               </label>
               <Input
@@ -188,8 +188,8 @@ export function AdminRolesView({
                 onChange={(e) => setNewDisplayName(e.target.value)}
               />
             </div>
-            <div className="flex-2">
-              <label className="block text-sm font-medium text-[#4a4452] mb-2">
+            <div className="flex-1 sm:flex-2">
+              <label className="block text-xs sm:text-sm font-medium text-[#4a4452] mb-1 sm:mb-2">
                 Description (optional)
               </label>
               <Input
@@ -198,7 +198,7 @@ export function AdminRolesView({
                 onChange={(e) => setNewDescription(e.target.value)}
               />
             </div>
-            <Button onClick={handleCreate} disabled={isPending}>
+            <Button onClick={handleCreate} disabled={isPending} className="sm:w-auto">
               <Plus className="w-4 h-4 mr-2" />
               Add Designation
             </Button>

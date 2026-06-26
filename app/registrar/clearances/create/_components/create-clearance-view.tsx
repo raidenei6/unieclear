@@ -53,6 +53,10 @@ interface CreateClearanceViewProps {
   onLoadTemplate: (type: string) => Promise<
     Array<{ officeKey: string; title: string; sortOrder: number } | ClearanceRoleLine>
   >;
+  onListSavedTemplates: (clearanceType?: string) => Promise<Array<{ id: number; name: string; clearanceType: string; createdAt: string; updatedAt: string }>>;
+  onGetSavedTemplate: (templateId: number) => Promise<{ template: { id: number; name: string; clearanceType: string }; roles: ClearanceRoleLine[] }>;
+  onSaveTemplate: (name: string, clearanceType: string, roles: ClearanceRoleLine[]) => Promise<{ templateId: number }>;
+  onDeleteTemplate: (templateId: number) => Promise<void>;
 }
 
 export function CreateClearanceView({
@@ -65,6 +69,10 @@ export function CreateClearanceView({
   onUpdateClearance,
   onPreviewRoster,
   onLoadTemplate,
+  onListSavedTemplates,
+  onGetSavedTemplate,
+  onSaveTemplate,
+  onDeleteTemplate,
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -74,99 +82,221 @@ export function CreateClearanceView({
   console.log("CreateClearanceView - isUpdateMode:", isUpdateMode);
   console.log("CreateClearanceView - existingClearance:", existingClearance);
 
+  // Clearance section structure
+  interface ClearanceSection {
+    id: string;
+    type: string;
+    roles: ClearanceRoleLine[];
+  }
+
   // Initialize state with existing data if in update mode
-  const [clearanceType, setClearanceType] = useState(
-    isUpdateMode ? existingClearance?.clearanceType || (clearanceTypes[0]?.type_name || "internal") : (clearanceTypes[0]?.type_name || "internal")
-  );
-  const [roles, setRoles] = useState<ClearanceRoleLine[]>(
-    isUpdateMode && existingClearance?.roles ? existingClearance.roles : []
+  const [clearanceSections, setClearanceSections] = useState<ClearanceSection[]>(
+    isUpdateMode && existingClearance
+      ? [{ id: "1", type: existingClearance.clearanceType || "internal", roles: existingClearance.roles || [] }]
+      : [{ id: "1", type: clearanceTypes[0]?.type_name || "internal", roles: [] }]
   );
   const [selectedRosterPeriodId, setSelectedRosterPeriodId] = useState<number | null>(null);
   const [schoolYear, setSchoolYear] = useState(isUpdateMode ? existingClearance?.schoolYear || "" : "");
   const [semester, setSemester] = useState(isUpdateMode ? existingClearance?.semester || "" : "");
-  const [preview, setPreview] = useState<{ schoolId: string; name: string; course: string; year: string }[]>([]);
-  const [previewPage, setPreviewPage] = useState(1);
-  const PREVIEW_PAGE_SIZE = 10;
-  const [previewError, setPreviewError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formWarning, setFormWarning] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [savedTemplates, setSavedTemplates] = useState<Array<{ id: number; name: string; clearanceType: string }>>([]);
+  const [showSaveDialog, setShowSaveDialog] = useState<{ sectionId: string } | null>(null);
+  const [templateName, setTemplateName] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
 
-  console.log("CreateClearanceView - initialized roles:", roles);
+  console.log("CreateClearanceView - initialized clearanceSections:", clearanceSections);
 
-  const loadTemplate = async (type: string) => {
+  const loadTemplate = async (sectionId: string, type: string) => {
     try {
       const template = await onLoadTemplate(type);
-      setRoles(
-        template.map((t: any) => {
-          const officeKey = t.officeKey;
-          const title = t.title;
-          const officeWithHead = officesWithHeads.find((o) => o.officeKey === officeKey);
-          return {
-            officeKey,
-            title,
-            headName: officeWithHead?.headName ?? "",
-          };
+      setClearanceSections((prev) =>
+        prev.map((section) => {
+          if (section.id === sectionId) {
+            return {
+              ...section,
+              type,
+              roles: template.map((t: any) => {
+                const officeKey = t.officeKey;
+                const title = t.title;
+                const officeWithHead = officesWithHeads.find((o) => o.officeKey === officeKey);
+                return {
+                  officeKey,
+                  title,
+                  headName: officeWithHead?.headName ?? "",
+                };
+              }),
+            };
+          }
+          return section;
         })
       );
     } catch (error) {
       console.error("Failed to load template:", error);
-      setRoles([]);
     }
   };
 
-  const handleTypeChange = (type: string) => {
-    setClearanceType(type);
-    loadTemplate(type);
+  const handleTypeChange = (sectionId: string, type: string) => {
+    loadTemplate(sectionId, type);
   };
 
-  const handleAddRole = () => {
-    setRoles((prev) => [
-      ...prev,
-      { officeKey: "", title: "", headName: "" },
-    ]);
-  };
-
-  const handleRemoveRole = (index: number) => {
-    setRoles((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleRoleChange = (index: number, field: keyof ClearanceRoleLine, value: string) => {
-    setRoles((prev) =>
-      prev.map((r, i) => {
-        if (i === index) {
-          const updated = { ...r, [field]: value };
-          // If office key is changed, auto-populate head name
-          if (field === "officeKey") {
-            const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
-            if (officeWithHead) {
-              updated.headName = officeWithHead.headName;
-              updated.title = officeWithHead.title;
-            }
-          }
-          return updated;
+  const handleAddRole = (sectionId: string) => {
+    setClearanceSections((prev) =>
+      prev.map((section) => {
+        if (section.id === sectionId) {
+          return {
+            ...section,
+            roles: [...section.roles, { officeKey: "", title: "", headName: "" }],
+          };
         }
-        return r;
+        return section;
       })
     );
   };
 
-  const handleMoveUp = (index: number) => {
-    if (index === 0) return;
-    setRoles((prev) => {
-      const newRoles = [...prev];
-      [newRoles[index - 1], newRoles[index]] = [newRoles[index], newRoles[index - 1]];
-      return newRoles;
-    });
+  const handleRemoveRole = (sectionId: string, index: number) => {
+    setClearanceSections((prev) =>
+      prev.map((section) => {
+        if (section.id === sectionId) {
+          return {
+            ...section,
+            roles: section.roles.filter((_, i) => i !== index),
+          };
+        }
+        return section;
+      })
+    );
   };
 
-  const handleMoveDown = (index: number) => {
-    if (index === roles.length - 1) return;
-    setRoles((prev) => {
-      const newRoles = [...prev];
-      [newRoles[index], newRoles[index + 1]] = [newRoles[index + 1], newRoles[index]];
-      return newRoles;
-    });
+  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string) => {
+    setClearanceSections((prev) =>
+      prev.map((section) => {
+        if (section.id === sectionId) {
+          const updatedRoles = section.roles.map((r, i) => {
+            if (i === index) {
+              const updated = { ...r, [field]: value };
+              // If office key is changed, auto-populate head name
+              if (field === "officeKey") {
+                const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
+                if (officeWithHead) {
+                  updated.headName = officeWithHead.headName;
+                  updated.title = officeWithHead.title;
+                }
+              }
+              return updated;
+            }
+            return r;
+          });
+          return { ...section, roles: updatedRoles };
+        }
+        return section;
+      })
+    );
+  };
+
+  const handleMoveUp = (sectionId: string, index: number) => {
+    if (index === 0) return;
+    setClearanceSections((prev) =>
+      prev.map((section) => {
+        if (section.id === sectionId) {
+          const newRoles = [...section.roles];
+          [newRoles[index - 1], newRoles[index]] = [newRoles[index], newRoles[index - 1]];
+          return { ...section, roles: newRoles };
+        }
+        return section;
+      })
+    );
+  };
+
+  const handleMoveDown = (sectionId: string, index: number) => {
+    setClearanceSections((prev) =>
+      prev.map((section) => {
+        if (section.id === sectionId) {
+          if (index === section.roles.length - 1) return section;
+          const newRoles = [...section.roles];
+          [newRoles[index], newRoles[index + 1]] = [newRoles[index + 1], newRoles[index]];
+          return { ...section, roles: newRoles };
+        }
+        return section;
+      })
+    );
+  };
+
+  const handleAddClearanceSection = () => {
+    const usedTypes = clearanceSections.map((s) => s.type);
+    const availableType = clearanceTypes.find((ct) => !usedTypes.includes(ct.type_name));
+    if (availableType) {
+      const newId = Date.now().toString();
+      setClearanceSections((prev) => [
+        ...prev,
+        { id: newId, type: availableType.type_name, roles: [] },
+      ]);
+      loadTemplate(newId, availableType.type_name);
+    }
+  };
+
+  const handleRemoveClearanceSection = (sectionId: string) => {
+    if (clearanceSections.length === 1) return;
+    setClearanceSections((prev) => prev.filter((s) => s.id !== sectionId));
+  };
+
+  const handleLoadSavedTemplates = async (clearanceType: string) => {
+    try {
+      const templates = await onListSavedTemplates(clearanceType);
+      setSavedTemplates(templates);
+    } catch (error) {
+      console.error("Failed to load saved templates:", error);
+    }
+  };
+
+  const handleLoadSavedTemplate = async (sectionId: string, templateId: number) => {
+    try {
+      const result = await onGetSavedTemplate(templateId);
+      setClearanceSections((prev) =>
+        prev.map((section) => {
+          if (section.id === sectionId) {
+            return {
+              ...section,
+              type: result.template.clearanceType,
+              roles: result.roles,
+            };
+          }
+          return section;
+        })
+      );
+    } catch (error) {
+      console.error("Failed to load saved template:", error);
+    }
+  };
+
+  const handleSaveTemplate = async () => {
+    if (!showSaveDialog || !templateName.trim()) return;
+    
+    const section = clearanceSections.find((s) => s.id === showSaveDialog.sectionId);
+    if (!section) return;
+
+    setIsSaving(true);
+    try {
+      await onSaveTemplate(templateName.trim(), section.type, section.roles);
+      setShowSaveDialog(null);
+      setTemplateName("");
+      // Reload saved templates for this type
+      handleLoadSavedTemplates(section.type);
+    } catch (error) {
+      console.error("Failed to save template:", error);
+      setFormError(error instanceof Error ? error.message : "Failed to save template");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (templateId: number) => {
+    try {
+      await onDeleteTemplate(templateId);
+      setSavedTemplates((prev) => prev.filter((t) => t.id !== templateId));
+    } catch (error) {
+      console.error("Failed to delete template:", error);
+    }
   };
 
   const handleRosterPeriodChange = (periodId: string) => {
@@ -181,42 +311,7 @@ export function CreateClearanceView({
       if (!semester.trim()) {
         setSemester(period.semester);
       }
-      setPreview([]);
-      setPreviewPage(1);
-      setPreviewError(null);
     }
-  };
-
-  const handleLoadPreview = async () => {
-    setPreviewError(null);
-    
-    // Use selected roster period's values if available, otherwise use manual values
-    let previewSchoolYear = schoolYear;
-    let previewSemester = semester || "1";
-    
-    if (selectedRosterPeriodId) {
-      const period = rosterPeriods.find((rp) => rp.id === selectedRosterPeriodId);
-      if (period) {
-        previewSchoolYear = period.schoolYear;
-        previewSemester = period.semester;
-      }
-    }
-    
-    if (!previewSchoolYear.trim()) {
-      setPreviewError("Select a roster period first.");
-      return;
-    }
-    
-    startTransition(async () => {
-      try {
-        const students = await onPreviewRoster(previewSchoolYear, previewSemester, clearanceType || "internal");
-        setPreview(students);
-      } catch (error) {
-        setPreviewError(
-          error instanceof Error ? error.message : "Failed to load students."
-        );
-      }
-    });
   };
 
   const handleCreate = async () => {
@@ -225,26 +320,46 @@ export function CreateClearanceView({
       setFormError("Enter a school year.");
       return;
     }
-    if (roles.length === 0) {
-      setFormError("Add at least one role.");
+    
+    // Validate school year format (YYYY-YYYY)
+    const schoolYearRegex = /^\d{4}-\d{4}$/;
+    if (!schoolYearRegex.test(schoolYear.trim())) {
+      setFormError("School year must be in format YYYY-YYYY (e.g., 2024-2025).");
       return;
     }
-    const hasEmptyRole = roles.some((r) => !r.officeKey.trim() || !r.title.trim());
-    if (hasEmptyRole) {
-      setFormError("All roles must have an office key and title.");
+    
+    // Validate school year makes sense (end year should be start year + 1)
+    const [startYear, endYear] = schoolYear.split('-').map(Number);
+    if (endYear !== startYear + 1) {
+      setFormError("Invalid school year. End year must be one year after start year (e.g., 2024-2025).");
       return;
     }
+    
+    // Validate all clearance sections
+    for (const section of clearanceSections) {
+      if (section.roles.length === 0) {
+        setFormError(`Add at least one role for ${TYPE_LABELS[section.type as ClearanceType] || section.type} clearance.`);
+        return;
+      }
+      const hasEmptyRole = section.roles.some((r) => !r.officeKey.trim() || !r.title.trim());
+      if (hasEmptyRole) {
+        setFormError(`All roles must have an office key and title for ${TYPE_LABELS[section.type as ClearanceType] || section.type} clearance.`);
+        return;
+      }
+    }
+    
     setIsCreating(true);
-    setFormWarning(null);
     setFormError(null);
+    
     try {
       if (isUpdateMode && existingClearance) {
+        const section = clearanceSections[0];
         await onUpdateClearance({
           id: existingClearance.id,
           schoolYear,
           semester: semester || "1",
-          clearanceType: clearanceType || "internal",
-          roles,
+          clearanceType: section.type,
+          roles: section.roles,
         });
       } else {
         // Get roster school year/semester from selected period if available
@@ -259,16 +374,16 @@ export function CreateClearanceView({
           }
         }
         
-        const result = await onCreateClearance({
-          schoolYear,
-          semester: semester || "1",
-          clearanceType: clearanceType || "internal",
-          roles,
-          rosterSchoolYear,
-          rosterSemester,
-        });
-        if (result.warning) {
-          setFormWarning(result.warning);
+        // Create all clearances
+        for (const section of clearanceSections) {
+          await onCreateClearance({
+            schoolYear,
+            semester: semester || "1",
+            clearanceType: section.type,
+            roles: section.roles,
+            rosterSchoolYear,
+            rosterSemester,
+          });
         }
       }
       router.push("/registrar/dashboard");
@@ -281,263 +396,247 @@ export function CreateClearanceView({
     }
   };
 
-  // Load initial template on mount (only for create mode)
+  // Load initial templates on mount (only for create mode)
   useEffect(() => {
     if (!isUpdateMode) {
-      loadTemplate(clearanceType || "internal");
+      clearanceSections.forEach((section) => {
+        loadTemplate(section.id, section.type);
+      });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="p-8">
       <div className="mb-6">
-        <Button
-          variant="ghost"
-          onClick={() => router.back()}
-          className="mb-4"
-        >
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back
-        </Button>
         <h1 className="font-heading text-2xl font-semibold mb-2">
           {isUpdateMode ? "Update Clearance" : "Create New Clearance"}
         </h1>
-        <p className="text-muted-foreground">
-          Pick the clearance type, adjust its roles if needed, then enter the period and load the imported roster. The clearance enrolls exactly those students against the roles below. One clearance per type can be active at a time.
-        </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6">
         <Card>
-          <CardHeader>
-            <CardTitle>Clearance Configuration</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div>
-              <label className="block text-sm mb-2">Clearance Type *</label>
-              <Select
-                value={clearanceType}
-                onChange={(e) => handleTypeChange(e.target.value)}
-                className="w-full"
-              >
-                {clearanceTypes.map((ct) => (
-                  <option key={ct.type_id} value={ct.type_name}>
-                    {ct.type_name.charAt(0).toUpperCase() + ct.type_name.slice(1)}
-                    {ct.description && ` - ${ct.description}`}
-                  </option>
-                ))}
-              </Select>
+          <CardContent>
+            <div className="flex flex-wrap gap-4 items-end justify-end">
+              <div>
+                <label className="block text-sm mb-2">Roster Period *</label>
+                <Select
+                  value={selectedRosterPeriodId?.toString() ?? ""}
+                  onChange={(e) => handleRosterPeriodChange(e.target.value)}
+                  className="w-48"
+                >
+                  <option value="">Select roster period...</option>
+                  {rosterPeriods.map((rp) => (
+                    <option key={rp.id} value={rp.id.toString()}>
+                      {rp.schoolYear} — Semester {rp.semester} ({rp.students} students)
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">School Year</label>
+                <Input 
+                  value={schoolYear} 
+                  onChange={(e) => setSchoolYear(e.target.value)}
+                  placeholder="e.g., 2026-2027"
+                  className="w-48"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Semester</label>
+                <Select
+                  value={semester}
+                  onChange={(e) => setSemester(e.target.value)}
+                  className="w-48"
+                >
+                  <option value="">Select semester...</option>
+                  {SEMESTERS.map((sem) => (
+                    <option key={sem} value={sem}>
+                      Semester {sem}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Campus</label>
+                <Input value={assignedCampus} disabled className="w-48" />
+              </div>
             </div>
 
-            <div>
-              <label className="block text-sm mb-2">Roster Period *</label>
-              <Select
-                value={selectedRosterPeriodId?.toString() ?? ""}
-                onChange={(e) => handleRosterPeriodChange(e.target.value)}
-                className="w-full"
-              >
-                <option value="">Select roster period...</option>
-                {rosterPeriods.map((rp) => (
-                  <option key={rp.id} value={rp.id.toString()}>
-                    {rp.schoolYear} — Semester {rp.semester} ({rp.students} students)
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div>
-              <label className="block text-sm mb-2">School Year</label>
-              <Input 
-                value={schoolYear} 
-                onChange={(e) => setSchoolYear(e.target.value)}
-                placeholder="e.g., 2026-2027" 
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm mb-2">Semester</label>
-              <Select
-                value={semester}
-                onChange={(e) => setSemester(e.target.value)}
-                className="w-full"
-              >
-                <option value="">Select semester...</option>
-                {SEMESTERS.map((sem) => (
-                  <option key={sem} value={sem}>
-                    Semester {sem}
-                  </option>
-                ))}
-              </Select>
-            </div>
-
-            <div>
-              <label className="block text-sm mb-2">Campus</label>
-              <Input value={assignedCampus} disabled />
-            </div>
-
-            <div className="flex gap-2">
-              <Button
-                onClick={handleLoadPreview}
-                disabled={isPending}
-                className="flex-1"
-              >
-                {isPending ? (
-                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                ) : null}
-                Load Students
-              </Button>
-            </div>
-
-            {previewError && (
-              <p className="text-sm text-error">{previewError}</p>
-            )}
-
-            {preview.length > 0 && (
-              <div className="p-4 bg-muted rounded-lg">
-                <p className="text-sm font-semibold mb-2">
-                  {preview.length} students will be enrolled:
-                </p>
-                <div className="max-h-60 overflow-y-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b">
-                        <th className="text-left py-2 px-2 font-medium">Student ID</th>
-                        <th className="text-left py-2 px-2 font-medium">Name</th>
-                        <th className="text-left py-2 px-2 font-medium">Course</th>
-                        <th className="text-left py-2 px-2 font-medium">Year Level</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview
-                        .slice((previewPage - 1) * PREVIEW_PAGE_SIZE, previewPage * PREVIEW_PAGE_SIZE)
-                        .map((s, i) => (
-                          <tr key={`${s.schoolId}-${i}`} className="border-b last:border-0">
-                            <td className="py-2 px-2 font-mono text-muted-foreground">{s.schoolId}</td>
-                            <td className="py-2 px-2">{s.name}</td>
-                            <td className="py-2 px-2">{s.course}</td>
-                            <td className="py-2 px-2">{s.year}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-                {preview.length > PREVIEW_PAGE_SIZE && (
-                  <div className="flex items-center justify-between mt-3">
-                    <p className="text-xs text-muted-foreground">
-                      Showing {(previewPage - 1) * PREVIEW_PAGE_SIZE + 1}-{Math.min(previewPage * PREVIEW_PAGE_SIZE, preview.length)} of {preview.length}
-                    </p>
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPreviewPage(previewPage - 1)}
-                        disabled={previewPage === 1}
-                      >
-                        Previous
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPreviewPage(previewPage + 1)}
-                        disabled={previewPage * PREVIEW_PAGE_SIZE >= preview.length}
-                      >
-                        Next
-                      </Button>
-                    </div>
-                  </div>
+            <div className="border-t pt-6 mt-6">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-semibold">Clearance Sections</h3>
+                {!isUpdateMode && (
+                  <Button
+                    onClick={() => handleAddClearanceSection()}
+                    disabled={clearanceSections.length >= clearanceTypes.length}
+                    variant="outline"
+                    size="sm"
+                  >
+                    <Plus className="w-4 h-4 mr-2" />
+                    Add Clearance Type
+                  </Button>
                 )}
               </div>
-            )}
-          </CardContent>
-        </Card>
+            </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Clearance Roles</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              Rename, reorder, add or remove roles for this clearance. A role's head signs in to clear students; roles without an account stay pending until one is linked.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {roles.map((role, index) => (
-              <div key={index} className="flex items-start gap-3 p-3 border rounded-lg">
-                <div className="flex flex-col gap-1 mt-1">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleMoveUp(index)}
-                    disabled={index === 0}
-                    className="p-1 h-6"
-                  >
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => handleMoveDown(index)}
-                    disabled={index === roles.length - 1}
-                    className="p-1 h-6"
-                  >
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </Button>
+            {clearanceSections.map((section, sectionIndex) => (
+              <div key={section.id} className="border-t pt-6 mt-6">
+                <div className="flex items-center justify-between mb-4">
+                  <div className="flex items-center gap-4">
+                    <h3 className="text-lg font-semibold">
+                      {TYPE_LABELS[section.type as ClearanceType] || section.type} Clearance
+                    </h3>
+                    {!isUpdateMode && clearanceSections.length > 1 && (
+                      <Button
+                        onClick={() => handleRemoveClearanceSection(section.id)}
+                        variant="destructive"
+                        size="sm"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                  {!isUpdateMode && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        onClick={() => {
+                          setShowSaveDialog({ sectionId: section.id });
+                          handleLoadSavedTemplates(section.type);
+                        }}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Save as Template
+                      </Button>
+                      <Select
+                        value={section.type}
+                        onChange={(e) => {
+                          handleTypeChange(section.id, e.target.value);
+                          handleLoadSavedTemplates(e.target.value);
+                        }}
+                        className="w-48"
+                      >
+                        {clearanceTypes.map((ct) => (
+                          <option key={ct.type_id} value={ct.type_name}>
+                            {TYPE_LABELS[ct.type_name as ClearanceType] || ct.type_name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex-1 space-y-2">
-                  <div>
-                    <label className="block text-xs mb-1">Role / office title</label>
-                    <Input
-                      value={role.title}
-                      onChange={(e) => handleRoleChange(index, "title", e.target.value)}
-                      placeholder="e.g. Library"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs mb-1">Office</label>
-                    <CustomSelect
-                      value={role.officeKey}
-                      onChange={(value) => handleRoleChange(index, "officeKey", value)}
-                      options={officesWithHeads.map((o) => ({
-                        value: o.officeKey,
-                        label: o.title,
-                      }))}
-                      placeholder="Select office..."
-                      maxVisibleOptions={8}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs mb-1">Head name (optional)</label>
-                    <Input
-                      value={role.headName}
-                      onChange={(e) => handleRoleChange(index, "headName", e.target.value)}
-                      placeholder="e.g. Juan dela Cruz"
-                    />
-                  </div>
+                <div className="flex items-center justify-between mb-4">
+                  <p className="text-sm text-muted-foreground">
+                    Roles for {TYPE_LABELS[section.type as ClearanceType] || section.type} clearance
+                  </p>
+                  {!isUpdateMode && savedTemplates.length > 0 && (
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-muted-foreground">Load saved template:</span>
+                      <Select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            handleLoadSavedTemplate(section.id, parseInt(e.target.value));
+                          }
+                        }}
+                        className="w-48"
+                      >
+                        <option value="">Select template...</option>
+                        {savedTemplates.map((t) => (
+                          <option key={t.id} value={t.id.toString()}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  )}
                 </div>
 
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  onClick={() => handleRemoveRole(index)}
-                  className="h-10 mt-6"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </Button>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {section.roles.map((role, index) => (
+                    <div key={index} className="flex items-start gap-3 p-3 border rounded-lg">
+                      <div className="flex flex-col gap-1 mt-1">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleMoveUp(section.id, index)}
+                          disabled={index === 0}
+                          className="p-1 h-6"
+                        >
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleMoveDown(section.id, index)}
+                          disabled={index === section.roles.length - 1}
+                          className="p-1 h-6"
+                        >
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+
+                      <div className="flex-1 space-y-2">
+                        <div>
+                          <label className="block text-xs mb-1">Role / office title</label>
+                          <Input
+                            value={role.title}
+                            onChange={(e) => handleRoleChange(section.id, index, "title", e.target.value)}
+                            placeholder="e.g. Library"
+                            className="max-w-md"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs mb-1">Office</label>
+                          <CustomSelect
+                            value={role.officeKey}
+                            onChange={(value) => handleRoleChange(section.id, index, "officeKey", value)}
+                            options={officesWithHeads.map((o) => ({
+                              value: o.officeKey,
+                              label: o.title,
+                            }))}
+                            placeholder="Select office..."
+                            maxVisibleOptions={8}
+                            className="max-w-md"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs mb-1">Head name (optional)</label>
+                          <Input
+                            value={role.headName}
+                            onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
+                            placeholder="e.g. Juan dela Cruz"
+                            className="max-w-md"
+                          />
+                        </div>
+                      </div>
+
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={() => handleRemoveRole(section.id, index)}
+                        className="h-10 mt-6"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+
+                  <Button onClick={() => handleAddRole(section.id)} variant="outline" className="w-full">
+                    <Plus className="w-4 h-4 mr-2" />
+                    Add Role
+                  </Button>
+                </div>
               </div>
             ))}
-
-            <Button onClick={handleAddRole} variant="outline" className="w-full">
-              <Plus className="w-4 h-4 mr-2" />
-              Add Role
-            </Button>
           </CardContent>
         </Card>
       </div>
-
-      {formWarning && (
-        <div className="mt-6 p-4 bg-[#F4B942]/10 border border-[#F4B942] rounded-lg">
-          <p className="text-sm text-[#271900]">{formWarning}</p>
-        </div>
-      )}
 
       {formError && (
         <div className="mt-6 p-4 bg-error/10 border border-error rounded-lg">
@@ -545,23 +644,58 @@ export function CreateClearanceView({
         </div>
       )}
 
-      <div className="mt-6 flex gap-3">
-        <Button
-          onClick={handleCreate}
-          disabled={isCreating || isPending}
-          className="flex-1"
-        >
-          {isCreating ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : null}
-          {isUpdateMode ? "Update Clearance" : "Create Clearance"}
-        </Button>
+      {showSaveDialog && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md">
+            <h3 className="text-lg font-semibold mb-4">Save Template</h3>
+            <div className="mb-4">
+              <label className="block text-sm mb-2">Template Name</label>
+              <Input
+                value={templateName}
+                onChange={(e) => setTemplateName(e.target.value)}
+                placeholder="e.g., Internal Clearance - AY 2024-2025"
+                autoFocus
+              />
+            </div>
+            <div className="flex gap-3 justify-end">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowSaveDialog(null);
+                  setTemplateName("");
+                }}
+                disabled={isSaving}
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleSaveTemplate}
+                disabled={!templateName.trim() || isSaving}
+              >
+                {isSaving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="mt-6 flex gap-3 justify-end">
         <Button
           variant="outline"
           onClick={() => router.back()}
           disabled={isCreating}
         >
           Cancel
+        </Button>
+        <Button
+          onClick={handleCreate}
+          disabled={isCreating || isPending}
+        >
+          {isCreating ? (
+            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+          ) : null}
+          {isUpdateMode ? "Update Clearance" : "Create Clearance"}
         </Button>
       </div>
     </div>

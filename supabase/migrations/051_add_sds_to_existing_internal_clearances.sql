@@ -9,11 +9,10 @@ DECLARE
   new_office_id INTEGER;
   clearance_office_id INTEGER;
 BEGIN
-  -- Loop through all existing internal clearances
+  -- Loop through all existing clearances
   FOR clearance_rec IN 
     SELECT clearance_id, campus_id 
-    FROM clearances 
-    WHERE clearance_type = 'internal'
+    FROM clearances
   LOOP
     -- Check if SDS already exists in this clearance
     SELECT office_id INTO office_rec

@@ -46,6 +46,7 @@ export const UpdateClearanceSchema = z
     schoolYear: schoolYearField,
     semester: z.enum(semesterValues),
     campus: z.string().min(1, "Campus is required"),
+    clearanceType: z.string().min(1, "Clearance type is required"),
     roles: z.array(clearanceRoleField).min(1, "Add at least one role").optional(),
   })
   .superRefine((data, ctx) => {

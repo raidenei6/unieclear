@@ -78,7 +78,7 @@ async function fetchAdminUsersFromSupabase(
   // Fetch students with auth_user_id (created accounts only)
   let studentQuery = supabase
     .from("students")
-    .select("school_id, last_name, first_name, college, course, year_level, status, campus_id, auth_user_id")
+    .select("school_id, last_name, first_name, middle_name, college, course, year_level, status, campus_id, auth_user_id")
     .eq("status", "active")
     .not("auth_user_id", "is", null);
 
@@ -91,7 +91,7 @@ async function fetchAdminUsersFromSupabase(
   // Fetch staff users (office, registrar, and new admin roles) with auth_user_id (created accounts only)
   let staffQuery = supabase
     .from("users")
-    .select("ismis_id, first_name, last_name, role, office, is_active, campus_id, auth_user_id")
+    .select("ismis_id, first_name, middle_name, last_name, role, office, is_active, campus_id, auth_user_id, designation_id")
     .eq("is_active", true)
     .not("auth_user_id", "is", null);
 
@@ -104,6 +104,10 @@ async function fetchAdminUsersFromSupabase(
   // Fetch campus names for mapping
   const { data: campuses } = await supabase.from("campuses").select("id, name");
   const campusMap = new Map((campuses ?? []).map((c) => [c.id, c.name]));
+
+  // Fetch designations for mapping
+  const { data: designations } = await supabase.from("designations").select("designation_id, display_name");
+  const designationMap = new Map((designations ?? []).map((d) => [d.designation_id, d.display_name]));
 
   // Fetch offices for title mapping
   const officeTitleMap = new Map<string, string>();
@@ -120,9 +124,10 @@ async function fetchAdminUsersFromSupabase(
   // Convert students to AdminUser
   if (students) {
     students.forEach((student) => {
+      const middleName = student.middle_name ? ` (${student.middle_name})` : "";
       users.push({
         id: Number(student.school_id),
-        name: `${student.first_name} ${student.last_name}`,
+        name: `${student.last_name}, ${student.first_name}${middleName}`,
         role: "Student",
         roles: ["Student"],
         campus: campusMap.get(student.campus_id) ?? "Unknown",
@@ -139,18 +144,23 @@ async function fetchAdminUsersFromSupabase(
   if (staffUsers) {
     staffUsers.forEach((staff) => {
       const roleLabel = roleDisplayLabel(staff.role as Role, staff.office, officeTitleMap);
+      const middleName = staff.middle_name ? ` (${staff.middle_name})` : "";
       users.push({
         id: Number(staff.ismis_id),
-        name: `${staff.first_name} ${staff.last_name}`,
+        name: `${staff.last_name}, ${staff.first_name}${middleName}`,
         role: roleLabel,
         roles: [roleLabel],
         campus: campusMap.get(staff.campus_id) ?? "Unknown",
         status: staff.is_active ? "Active" : "Inactive",
         ismisId: String(staff.ismis_id),
         office: staff.role === "office" ? staff.office : undefined,
+        designation: staff.designation_id ? designationMap.get(staff.designation_id) : undefined,
       });
     });
   }
+
+  // Sort users by lastname ascending
+  users.sort((a, b) => a.name.localeCompare(b.name));
 
   return users;
 }
@@ -679,13 +689,8 @@ export async function deleteAdminUser(
     if (campusName) {
       clearRosterHasAccount(String(userId), campusName);
     }
-  } else if (roleKey === "office" || roleKey === "registrar" ||
-             roleKey === "sds_admin" || roleKey === "sao_admin" ||
-             roleKey === "guard" || roleKey === "accreditation_admin" ||
-             roleKey === "mis_director" || roleKey === "alumni_director" ||
-             roleKey === "pio" || roleKey === "paragon" ||
-             roleKey === "research_director" || roleKey === "extension" ||
-             roleKey === "innovation") {
+  } else if (roleKey !== "student") {
+    // Allow deletion for any non-student role (designation-based roles: director, head, staff, guard, pio, etc.)
     const { data: user } = await supabase
       .from("users")
       .select("auth_user_id, campus_id")

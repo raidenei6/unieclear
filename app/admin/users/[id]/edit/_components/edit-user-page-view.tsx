@@ -39,7 +39,7 @@ interface EditUserPageViewProps {
   officeOptions: { value: string; label: string }[];
   systemOptions: { value: string; label: string }[];
   roleOptions: { value: string; label: string }[];
-  designationOptions: { value: number; label: string }[];
+  designationOptions: { value: string; label: string; key: string }[];
   departmentOptions: { value: number; label: string }[];
   postgraduateEducationOptions: { value: string; label: string }[];
 }
@@ -86,6 +86,17 @@ export function EditUserPageView({
 
   const [formError, setFormError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+
+  // Auto-set role when designation changes - use designation_key as role
+  const handleDesignationChange = (designationId: string) => {
+    const designation = designationOptions.find(d => d.value === designationId);
+    const newRole = designation?.key || "office";
+    setFormData((prev) => ({
+      ...prev,
+      designationId,
+      roles: [newRole],
+    }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -220,9 +231,7 @@ export function EditUserPageView({
                 </p>
                 <Select
                   value={formData.designationId}
-                  onChange={(e) =>
-                    setFormData({ ...formData, designationId: e.target.value })
-                  }
+                  onChange={(e) => handleDesignationChange(e.target.value)}
                   required
                   disabled={isUpdating}
                 >

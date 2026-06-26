@@ -1,7 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useState, useTransition } from "react";
 import {
   Card,
   CardContent,
@@ -17,6 +16,9 @@ import { CheckCircle, Clock, Download, FileQuestion, XCircle } from "lucide-reac
 
 interface StudentDashboardViewProps {
   data: StudentClearanceData;
+  schoolYear?: string;
+  semester?: string;
+  year?: string;
 }
 
 function renderStatusBadge(status: string) {
@@ -54,69 +56,70 @@ function formatDate(dateString: string | null | undefined): string {
   }
 }
 
-export function StudentDashboardView({ data }: StudentDashboardViewProps) {
-  const { studentInfo, clearanceData, offices, allClearances } = data;
-  const router = useRouter();
-  const searchParams = useSearchParams();
+export function StudentDashboardView({ data, schoolYear, semester }: StudentDashboardViewProps) {
+  const { studentInfo, clearanceData, offices, allClearances, latestPeriodClearances, officesByClearance, clearanceDataByClearance } = data;
   const [isPending, startTransition] = useTransition();
-  const currentClearanceId = searchParams.get("clearanceId");
-  const selectedYear = searchParams.get("year");
+
+  // Use the offices and clearanceData for the currently selected clearance
+  const [currentOffices, setCurrentOffices] = useState(offices);
+  const [currentClearanceData, setCurrentClearanceData] = useState(clearanceData);
 
   // No active clearance for the current semester means the student isn't
   // enrolled in any clearance yet.
-  const hasEnrollment = clearanceData.totalOffices > 0;
+  const hasEnrollment = currentClearanceData.totalOffices > 0;
   const progress = hasEnrollment
-    ? Math.round((clearanceData.cleared / clearanceData.totalOffices) * 100)
+    ? Math.round((currentClearanceData.cleared / currentClearanceData.totalOffices) * 100)
     : 0;
 
-  // Filter clearances to show only those for the selected academic year
-  // Convert URL format (e.g., "2026-2027-1") to display format (e.g., "2026-2027 - 1")
-  let normalizedYear: string | undefined;
-  if (selectedYear) {
-    const parts = selectedYear.split('-');
-    if (parts.length >= 3) {
-      // Format: "2026-2027-1" -> "2026-2027 - 1"
-      normalizedYear = `${parts[0]}-${parts[1]} - ${parts[2]}`;
-    } else {
-      // Already in display format
-      normalizedYear = selectedYear;
+  // Filter clearances for display based on provided params
+  const displayClearances = (() => {
+    if (schoolYear && semester && allClearances) {
+      // Filter to only clearances matching the provided schoolYear and semester
+      return allClearances.filter(
+        c => c.schoolYear === schoolYear && c.semester === semester
+      );
     }
-  }
-  const filteredClearances = normalizedYear && allClearances
-    ? allClearances.filter(c => `${c.schoolYear} - ${c.semester}` === normalizedYear)
-    : allClearances;
+    // Otherwise use latest period clearances
+    return latestPeriodClearances || allClearances;
+  })();
 
-  const [selectedClearance, setSelectedClearance] = useState(
-    filteredClearances && filteredClearances.length > 0
-      ? filteredClearances[0]
-      : null
-  );
-
-  // Automatically select the first clearance when year/semester changes
-  useEffect(() => {
-    if (filteredClearances && filteredClearances.length > 0) {
-      setSelectedClearance(filteredClearances[0]);
-      // Update URL with the selected clearance
-      const encodedYear = selectedYear ? selectedYear.replace(' - ', '-') : '';
-      startTransition(() => {
-        router.push(`/student/dashboard?clearanceId=${filteredClearances[0].clearanceId}&year=${encodedYear}`, { scroll: false });
-      });
+  // Auto-select clearance matching schoolYear and semester if provided
+  const initialClearance = (() => {
+    if (schoolYear && semester && displayClearances) {
+      const matched = displayClearances.find(
+        c => c.schoolYear === schoolYear && c.semester === semester
+      );
+      if (matched) return matched;
     }
-  }, [normalizedYear]);
+    return displayClearances && displayClearances.length > 0
+      ? displayClearances[0]
+      : null;
+  })();
+
+  const [selectedClearance, setSelectedClearance] = useState(initialClearance);
 
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
     setSelectedClearance(clearance);
-    const encodedYear = selectedYear ? selectedYear.replace(' - ', '-') : '';
-    startTransition(() => {
-      router.push(`/student/dashboard?clearanceId=${clearance.clearanceId}&year=${encodedYear}`);
-    });
+    setPage(1); // Reset pagination when switching clearances
+    // Switch to the offices and clearance data for the selected clearance
+    if (officesByClearance && clearanceDataByClearance) {
+      setCurrentOffices(officesByClearance[clearance.clearanceId] || []);
+      setCurrentClearanceData(clearanceDataByClearance[clearance.clearanceId] || {
+        schoolYear: "",
+        semester: "",
+        totalOffices: 0,
+        cleared: 0,
+        pending: 0,
+        notCleared: 0,
+      });
+    }
   };
 
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 5;
-  const totalPages = Math.max(1, Math.ceil(offices.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(currentOffices.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const paginatedOffices = offices.slice(
+  const paginatedOffices = currentOffices.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
   );
@@ -134,11 +137,15 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
       </div>
 
       {/* Clearance Type Selector */}
-      {filteredClearances && filteredClearances.length > 0 && (
+      {displayClearances && displayClearances.length > 0 && (
         <div className="mb-6">
-          <h3 className="font-bold text-[#271900] text-lg mb-4">Your Clearances</h3>
+          <h3 className="font-bold text-[#271900] text-lg mb-4">
+            {displayClearances.length === 1
+              ? `Your Clearance - ${displayClearances[0].clearanceType.replace('_', ' ').toUpperCase()}`
+              : 'Your Clearances'}
+          </h3>
           <div className="flex gap-4 flex-wrap">
-            {filteredClearances.map((c) => (
+            {displayClearances.map((c: any) => (
               <button
                 key={c.clearanceId}
                 onClick={() => handleClearanceSelect(c)}
@@ -180,10 +187,10 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
             <div className="flex items-center justify-between gap-3 mb-6">
               <div className="min-w-0">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wider font-semibold">Academic Year</p>
-                <p className="text-base sm:text-lg font-bold text-[#330070] truncate">{clearanceData.schoolYear} - {clearanceData.semester}</p>
-                {clearanceData.clearanceType && (
+                <p className="text-base sm:text-lg font-bold text-[#330070] truncate">{currentClearanceData.schoolYear} - {currentClearanceData.semester}</p>
+                {currentClearanceData.clearanceType && (
                   <p className="text-xs text-[#4a4452] mt-1">
-                    Type: <span className="font-semibold text-[#4b1d8f]">{clearanceData.clearanceType.replace('_', ' ').toUpperCase()}</span>
+                    Type: <span className="font-semibold text-[#4b1d8f]">{currentClearanceData.clearanceType.replace('_', ' ').toUpperCase()}</span>
                   </p>
                 )}
               </div>
@@ -201,17 +208,17 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
             <div className="grid grid-cols-3 gap-2 sm:gap-6">
               <div className="flex flex-col items-center p-3 sm:p-4 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
                 <CheckCircle className="w-5 h-5 sm:w-6 sm:h-6 text-[#4b1d8f] mb-2" />
-                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.cleared}</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{currentClearanceData.cleared}</p>
                 <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">Cleared</p>
               </div>
               <div className="flex flex-col items-center p-3 sm:p-4 bg-[#F4B942]/5 rounded-lg border border-[#F4B942]/10">
                 <Clock className="w-5 h-5 sm:w-6 sm:h-6 text-[#F4B942] mb-2" />
-                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.notCleared}</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{currentClearanceData.notCleared}</p>
                 <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">Not Cleared</p>
               </div>
               <div className="flex flex-col items-center p-3 sm:p-4 bg-[#ba1a1a]/5 rounded-lg border border-[#ba1a1a]/10">
                 <XCircle className="w-5 h-5 sm:w-6 sm:h-6 text-[#ba1a1a] mb-2" />
-                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{clearanceData.pending}</p>
+                <p className="text-xl sm:text-2xl font-bold text-[#330070]">{currentClearanceData.pending}</p>
                 <p className="text-[10px] sm:text-xs text-[#4a4452] uppercase tracking-wide text-center">On-Hold</p>
               </div>
             </div>
@@ -292,7 +299,7 @@ export function StudentDashboardView({ data }: StudentDashboardViewProps) {
               <Pagination
                 page={currentPage}
                 pageSize={PAGE_SIZE}
-                totalItems={offices.length}
+                totalItems={currentOffices.length}
                 onPageChange={setPage}
               />
             </div>

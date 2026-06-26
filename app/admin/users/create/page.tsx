@@ -48,7 +48,11 @@ export default async function CreateUserPage() {
   const designations = await listDesignationsDirect();
   const designationOptions = designations
     .filter((d) => d.is_active)
-    .map((d) => ({ value: d.designation_id, label: d.display_name }));
+    .map((d) => ({ 
+      value: String(d.designation_id), 
+      label: d.display_name,
+      key: d.designation_key 
+    }));
 
   return (
     <CreateUserPageView

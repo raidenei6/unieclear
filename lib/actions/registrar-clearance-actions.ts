@@ -14,6 +14,10 @@ import {
   listClearanceStudentsDirect,
   listClearanceTypeTemplateDirect,
   listRosterStudentsDirect,
+  listSavedClearanceTemplatesDirect,
+  getSavedTemplateDirect,
+  saveClearanceTemplateDirect,
+  deleteSavedTemplateDirect,
 } from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
@@ -210,12 +214,83 @@ export async function getClearanceTemplate(
   const campus = await requireRegistrarCampus();
   try {
     const template = await listClearanceTypeTemplateDirect(campus, type);
-    return template.map((row) => ({
+    return (template || []).map((row) => ({
       officeKey: row.officeKey,
       title: row.title,
     }));
   } catch (error) {
     logServerError("registrar.clearances.template", error);
+    throw error;
+  }
+}
+
+export async function listSavedClearanceTemplates(
+  clearanceType?: string
+): Promise<Array<{ id: number; name: string; clearanceType: string; createdAt: string; updatedAt: string }>> {
+  const campus = await requireRegistrarCampus();
+  try {
+    const templates = await listSavedClearanceTemplatesDirect(campus, clearanceType);
+    return templates.map((t) => ({
+      id: t.id,
+      name: t.name,
+      clearanceType: t.clearanceType,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+    }));
+  } catch (error) {
+    logServerError("registrar.clearances.savedTemplates.list", error);
+    throw error;
+  }
+}
+
+export async function getSavedTemplate(
+  templateId: number
+): Promise<{ template: { id: number; name: string; clearanceType: string }; roles: ClearanceRoleLine[] }> {
+  const campus = await requireRegistrarCampus();
+  try {
+    const result = await getSavedTemplateDirect(templateId);
+    return {
+      template: {
+        id: result.template.id,
+        name: result.template.name,
+        clearanceType: result.template.clearanceType,
+      },
+      roles: result.roles,
+    };
+  } catch (error) {
+    logServerError("registrar.clearances.savedTemplates.get", error);
+    throw error;
+  }
+}
+
+export async function saveClearanceTemplate(
+  name: string,
+  clearanceType: string,
+  roles: ClearanceRoleLine[]
+): Promise<{ templateId: number }> {
+  const campus = await requireRegistrarCampus();
+  const session = await getSession();
+  if (!session) {
+    throw new Error("Not authenticated");
+  }
+
+  try {
+    const templateId = await saveClearanceTemplateDirect(campus, name, clearanceType, roles, session.uid);
+    return { templateId };
+  } catch (error) {
+    logServerError("registrar.clearances.savedTemplates.save", error);
+    throw error;
+  }
+}
+
+export async function deleteSavedTemplate(
+  templateId: number
+): Promise<void> {
+  const campus = await requireRegistrarCampus();
+  try {
+    await deleteSavedTemplateDirect(templateId);
+  } catch (error) {
+    logServerError("registrar.clearances.savedTemplates.delete", error);
     throw error;
   }
 }
@@ -295,10 +370,22 @@ export async function createClearanceCycle(
   data: CreateClearanceInput
 ): Promise<{ clearance: ClearanceCycle; warning?: string }> {
   const campus = await requireRegistrarCampus();
-  const validated = CreateClearanceSchema.parse({
-    ...data,
-    campus,
-  });
+  
+  let validated;
+  try {
+    validated = CreateClearanceSchema.parse({
+      ...data,
+      campus,
+    });
+  } catch (error) {
+    if (error instanceof Error && 'issues' in error) {
+      const zodError = error as { issues: Array<{ path: string[]; message: string }> };
+      const firstError = zodError.issues[0];
+      const fieldName = firstError.path[0] || 'field';
+      throw new Error(`${fieldName.charAt(0).toUpperCase() + fieldName.slice(1)}: ${firstError.message}`);
+    }
+    throw error;
+  }
 
   const supabase = createAdminClient();
   if (!supabase) {
@@ -324,21 +411,23 @@ export async function createClearanceCycle(
       );
     }
 
-    // Check for clearances of different types for the same period
-    let warning: string | undefined;
-    const { data: otherTypeClearances } = await supabase
-      .from("clearances")
-      .select("clearance_type")
-      .eq("campus_id", campusId)
-      .eq("school_year", validated.schoolYear)
-      .eq("semester", validated.semester)
-      .neq("clearance_type", validated.clearanceType);
+    // Check for conflicting clearance types (graduating vs non-graduating)
+    if (validated.clearanceType === 'graduating' || validated.clearanceType === 'non_graduating') {
+      const conflictingType = validated.clearanceType === 'graduating' ? 'non_graduating' : 'graduating';
+      const { data: conflictingClearance } = await supabase
+        .from("clearances")
+        .select("clearance_id")
+        .eq("campus_id", campusId)
+        .eq("school_year", validated.schoolYear)
+        .eq("semester", validated.semester)
+        .eq("clearance_type", conflictingType)
+        .maybeSingle();
 
-    if (otherTypeClearances && otherTypeClearances.length > 0) {
-      const existingTypes = otherTypeClearances
-        .map((c: any) => c.clearance_type.replace('_', ' ').toUpperCase())
-        .join(", ");
-      warning = `Note: Clearances of type(s) ${existingTypes} already exist for ${validated.schoolYear} Semester ${validated.semester}. Creating ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance.`;
+      if (conflictingClearance) {
+        throw new Error(
+          `Cannot create ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance. A ${conflictingType.replace('_', ' ').toUpperCase()} clearance already exists for ${validated.schoolYear} Semester ${validated.semester}. Only one of graduating or non-graduating clearance can exist per period.`
+        );
+      }
     }
 
     // Resolve the imported roster for this period BEFORE any writes, so a missing
@@ -389,29 +478,63 @@ export async function createClearanceCycle(
 
     // Opportunistically link each role to an active office account by office_key.
     // Roles without an account are still created — they stay pending until linked.
-    const { data: activeStaff, error: staffError } = await supabase
-      .from("users")
-      .select("ismis_id, office")
-      .eq("campus_id", campusId)
-      .eq("role", "office")
-      .eq("is_active", true);
+    // Fetch users with role='office' OR designation='head'/'director'
+    const [activeStaffResult, designationsResult] = await Promise.all([
+      supabase
+        .from("users")
+        .select("ismis_id, office, designation_id, role")
+        .eq("campus_id", campusId)
+        .eq("is_active", true),
+      supabase
+        .from("designations")
+        .select("designation_id, designation_key")
+        .eq("is_active", true),
+    ]);
 
-    if (staffError) {
-      throw new Error(`Failed to fetch users: ${staffError.message}`);
+    if (activeStaffResult.error) {
+      throw new Error(`Failed to fetch users: ${activeStaffResult.error.message}`);
     }
 
-    const staffByOfficeKey = new Map(
-      (activeStaff ?? []).map((s) => [s.office, s.ismis_id])
+    if (designationsResult.error) {
+      throw new Error(`Failed to fetch designations: ${designationsResult.error.message}`);
+    }
+
+    const activeStaff = activeStaffResult.data ?? [];
+    const designations = designationsResult.data ?? [];
+
+    // Create a map of designation_id to designation_key
+    const designationMap = new Map(
+      designations.map((d) => [d.designation_id, d.designation_key])
     );
 
-    const officeInserts = validated.roles.map((role, index) => ({
-      clearance_id: clearance.clearance_id,
-      staff_ismis_id: staffByOfficeKey.get(role.officeKey) ?? null,
-      office_key: role.officeKey,
-      office_name: role.title,
-      head_name: role.headName?.trim() || null,
-      sort_order: index,
-    }));
+    // Filter users to only include those with role='office' OR designation='head'/'director'
+    const filteredStaff = activeStaff.filter((u) => {
+      if (!u.office) return false;
+      const designationKey = u.designation_id ? designationMap.get(u.designation_id) : null;
+      return u.role === 'office' || designationKey === 'head' || designationKey === 'director';
+    });
+
+    const staffByOfficeKey = new Map(
+      filteredStaff.map((s) => [s.office, s.ismis_id])
+    );
+
+    console.log('Filtered staff:', filteredStaff.map(s => ({ office: s.office, ismis_id: s.ismis_id })));
+    console.log('Role officeKeys:', validated.roles.map(r => r.officeKey));
+
+    const officeInserts = validated.roles.map((role, index) => {
+      const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
+      console.log(`Role ${role.officeKey} -> staff_ismis_id: ${staffId}`);
+      // Only set staff_ismis_id if it's a valid non-null value
+      // This prevents foreign key violations from invalid ismis_ids
+      return {
+        clearance_id: clearance.clearance_id,
+        staff_ismis_id: staffId && staffId > 0 ? staffId : null,
+        office_key: role.officeKey,
+        office_name: role.title,
+        head_name: role.headName?.trim() || null,
+        sort_order: index,
+      };
+    });
 
     const { error: officesError } = await supabase
       .from("clearance_offices")
@@ -487,7 +610,6 @@ export async function createClearanceCycle(
         cleared: 0,
         clearanceType: clearance.clearance_type as ClearanceType,
       },
-      warning,
     };
   } catch (error) {
     logServerError("registrar.clearances.create", error);
@@ -499,10 +621,22 @@ export async function updateClearanceCycle(
   data: UpdateClearanceInput
 ): Promise<ClearanceCycle> {
   const campus = await requireRegistrarCampus();
-  const validated = UpdateClearanceSchema.parse({
-    ...data,
-    campus,
-  });
+  
+  let validated;
+  try {
+    validated = UpdateClearanceSchema.parse({
+      ...data,
+      campus,
+    });
+  } catch (error) {
+    if (error instanceof Error && 'issues' in error) {
+      const zodError = error as { issues: Array<{ path: string[]; message: string }> };
+      const firstError = zodError.issues[0];
+      const fieldName = firstError.path[0] || 'field';
+      throw new Error(`${fieldName.charAt(0).toUpperCase() + fieldName.slice(1)}: ${firstError.message}`);
+    }
+    throw error;
+  }
 
   const supabase = createAdminClient();
   if (!supabase) {
@@ -512,18 +646,41 @@ export async function updateClearanceCycle(
   try {
     const campusId = await getCampusId(campus);
 
-    // Check for duplicate clearance period (excluding current)
+    // Check for duplicate clearance period (same type, excluding current)
     const { data: existing } = await supabase
       .from("clearances")
       .select("clearance_id")
       .eq("campus_id", campusId)
       .eq("school_year", validated.schoolYear)
       .eq("semester", validated.semester)
+      .eq("clearance_type", validated.clearanceType)
       .neq("clearance_id", validated.id)
       .maybeSingle();
 
     if (existing) {
-      throw new Error("A clearance for this school year and semester already exists.");
+      throw new Error(
+        `A ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance for this school year and semester already exists.`
+      );
+    }
+
+    // Check for conflicting clearance types (graduating vs non-graduating)
+    if (validated.clearanceType === 'graduating' || validated.clearanceType === 'non_graduating') {
+      const conflictingType = validated.clearanceType === 'graduating' ? 'non_graduating' : 'graduating';
+      const { data: conflictingClearance } = await supabase
+        .from("clearances")
+        .select("clearance_id")
+        .eq("campus_id", campusId)
+        .eq("school_year", validated.schoolYear)
+        .eq("semester", validated.semester)
+        .eq("clearance_type", conflictingType)
+        .neq("clearance_id", validated.id)
+        .maybeSingle();
+
+      if (conflictingClearance) {
+        throw new Error(
+          `Cannot update to ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance. A ${conflictingType.replace('_', ' ').toUpperCase()} clearance already exists for ${validated.schoolYear} Semester ${validated.semester}. Only one of graduating or non-graduating clearance can exist per period.`
+        );
+      }
     }
 
     const { data: clearance, error } = await supabase
@@ -531,6 +688,7 @@ export async function updateClearanceCycle(
       .update({
         school_year: validated.schoolYear,
         semester: validated.semester,
+        clearance_type: validated.clearanceType,
       })
       .eq("clearance_id", validated.id)
       .eq("campus_id", campusId)
@@ -543,20 +701,44 @@ export async function updateClearanceCycle(
 
     // Update roles if provided
     if (validated.roles) {
-      // Get active staff for linking
-      const { data: activeStaff, error: staffError } = await supabase
-        .from("users")
-        .select("ismis_id, office")
-        .eq("campus_id", campusId)
-        .eq("role", "office")
-        .eq("is_active", true);
+      // Fetch users with role='office' OR designation='head'/'director'
+      const [activeStaffResult, designationsResult] = await Promise.all([
+        supabase
+          .from("users")
+          .select("ismis_id, office, designation_id, role")
+          .eq("campus_id", campusId)
+          .eq("is_active", true),
+        supabase
+          .from("designations")
+          .select("designation_id, designation_key")
+          .eq("is_active", true),
+      ]);
 
-      if (staffError) {
-        throw new Error(`Failed to fetch users: ${staffError.message}`);
+      if (activeStaffResult.error) {
+        throw new Error(`Failed to fetch users: ${activeStaffResult.error.message}`);
       }
 
+      if (designationsResult.error) {
+        throw new Error(`Failed to fetch designations: ${designationsResult.error.message}`);
+      }
+
+      const activeStaff = activeStaffResult.data ?? [];
+      const designations = designationsResult.data ?? [];
+
+      // Create a map of designation_id to designation_key
+      const designationMap = new Map(
+        designations.map((d) => [d.designation_id, d.designation_key])
+      );
+
+      // Filter users to only include those with role='office' OR designation='head'/'director'
+      const filteredStaff = activeStaff.filter((u) => {
+        if (!u.office) return false;
+        const designationKey = u.designation_id ? designationMap.get(u.designation_id) : null;
+        return u.role === 'office' || designationKey === 'head' || designationKey === 'director';
+      });
+
       const staffByOfficeKey = new Map(
-        (activeStaff ?? []).map((s) => [s.office, s.ismis_id])
+        filteredStaff.map((s) => [s.office, s.ismis_id])
       );
 
       // Delete existing clearance offices for this clearance
@@ -570,14 +752,17 @@ export async function updateClearanceCycle(
       }
 
       // Insert new office slots
-      const officeInserts = validated.roles.map((role, index) => ({
-        clearance_id: validated.id,
-        staff_ismis_id: staffByOfficeKey.get(role.officeKey) ?? null,
-        office_key: role.officeKey,
-        office_name: role.title,
-        head_name: role.headName?.trim() || null,
-        sort_order: index,
-      }));
+      const officeInserts = validated.roles.map((role, index) => {
+        const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
+        return {
+          clearance_id: validated.id,
+          staff_ismis_id: staffId && staffId > 0 ? staffId : null,
+          office_key: role.officeKey,
+          office_name: role.title,
+          head_name: role.headName?.trim() || null,
+          sort_order: index,
+        };
+      });
 
       const { error: officesError } = await supabase
         .from("clearance_offices")
@@ -655,6 +840,7 @@ export async function updateClearanceCycle(
       status: clearance.status === "open" ? "Active" : "Inactive",
       students: 0,
       cleared: 0,
+      clearanceType: clearance.clearance_type as ClearanceType,
     };
   } catch (error) {
     logServerError("registrar.clearances.update", error);

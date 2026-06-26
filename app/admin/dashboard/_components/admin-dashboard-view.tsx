@@ -28,27 +28,27 @@ export function AdminDashboardView({
   officeOptions,
 }: AdminDashboardViewProps) {
   return (
-    <div className="p-8">
-      <div className="mb-8">
-        <h1 className="font-heading text-2xl font-semibold mb-2">
+    <div className="p-3 sm:p-4 md:p-6 lg:p-8">
+      <div className="mb-4 sm:mb-6 md:mb-8">
+        <h1 className="font-heading text-base sm:text-lg md:text-xl lg:text-2xl font-semibold mb-1 sm:mb-2">
           Admin Dashboard
         </h1>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {stats.map((stat, index) => {
           const Icon = ICONS[index] ?? Users;
           return (
             <Card key={stat.label}>
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4 p-3 sm:p-4">
                 <div
-                  className={`w-12 h-12 ${stat.color} rounded-lg flex items-center justify-center`}
+                  className={`w-10 h-10 sm:w-12 sm:h-12 ${stat.color} rounded-lg flex items-center justify-center flex-shrink-0`}
                 >
-                  <Icon className="w-6 h-6 text-white" />
+                  <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
                 </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">{stat.label}</p>
-                  <p className="text-2xl font-semibold">{stat.value}</p>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm text-muted-foreground truncate">{stat.label}</p>
+                  <p className="text-xl sm:text-2xl font-semibold">{stat.value}</p>
                 </div>
               </div>
             </Card>
