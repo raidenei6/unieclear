@@ -15,6 +15,8 @@ interface RoleShellProps {
   /** Clearance history for student role */
   clearances?: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }>;
   currentClearanceId?: number;
+  /** Available roster periods for registrar */
+  availablePeriods?: Array<{ id: number; schoolYear: string; semester: string }>;
 }
 
 export function RoleShell({
@@ -26,6 +28,7 @@ export function RoleShell({
   children,
   clearances,
   currentClearanceId,
+  availablePeriods,
 }: RoleShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -48,6 +51,7 @@ export function RoleShell({
         onMenuClick={() => setMobileOpen(true)}
         clearances={clearances}
         currentClearanceId={currentClearanceId}
+        availablePeriods={availablePeriods}
       />
       <main className="lg:ml-64 pt-16 min-h-screen">{children}</main>
     </div>

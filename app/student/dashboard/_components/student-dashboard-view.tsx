@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useEffect, useTransition } from "react";
 import {
   Card,
   CardContent,
@@ -60,17 +60,6 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
   const { studentInfo, clearanceData, offices, allClearances, latestPeriodClearances, officesByClearance, clearanceDataByClearance } = data;
   const [isPending, startTransition] = useTransition();
 
-  // Use the offices and clearanceData for the currently selected clearance
-  const [currentOffices, setCurrentOffices] = useState(offices);
-  const [currentClearanceData, setCurrentClearanceData] = useState(clearanceData);
-
-  // No active clearance for the current semester means the student isn't
-  // enrolled in any clearance yet.
-  const hasEnrollment = currentClearanceData.totalOffices > 0;
-  const progress = hasEnrollment
-    ? Math.round((currentClearanceData.cleared / currentClearanceData.totalOffices) * 100)
-    : 0;
-
   // Filter clearances for display based on provided params
   const displayClearances = (() => {
     if (schoolYear && semester && allClearances) {
@@ -97,6 +86,41 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
   })();
 
   const [selectedClearance, setSelectedClearance] = useState(initialClearance);
+
+  // Use the offices and clearanceData for the currently selected clearance
+  // Initialize with data from the selected clearance, not the props
+  const initialOffices = selectedClearance && officesByClearance 
+    ? officesByClearance[selectedClearance.clearanceId] || offices 
+    : offices;
+  const initialClearanceData = selectedClearance && clearanceDataByClearance
+    ? clearanceDataByClearance[selectedClearance.clearanceId] || clearanceData
+    : clearanceData;
+
+  const [currentOffices, setCurrentOffices] = useState(initialOffices);
+  const [currentClearanceData, setCurrentClearanceData] = useState(initialClearanceData);
+
+  // Sync state when selectedClearance changes
+  useEffect(() => {
+    if (selectedClearance && officesByClearance && clearanceDataByClearance) {
+      setCurrentOffices(officesByClearance[selectedClearance.clearanceId] || []);
+      setCurrentClearanceData(clearanceDataByClearance[selectedClearance.clearanceId] || {
+        schoolYear: selectedClearance.schoolYear,
+        semester: selectedClearance.semester,
+        clearanceType: selectedClearance.clearanceType,
+        totalOffices: 0,
+        cleared: 0,
+        pending: 0,
+        notCleared: 0,
+      });
+    }
+  }, [selectedClearance, officesByClearance, clearanceDataByClearance]);
+
+  // No active clearance for the current semester means the student isn't
+  // enrolled in any clearance yet.
+  const hasEnrollment = currentClearanceData.totalOffices > 0;
+  const progress = hasEnrollment
+    ? Math.round((currentClearanceData.cleared / currentClearanceData.totalOffices) * 100)
+    : 0;
 
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
     setSelectedClearance(clearance);
@@ -141,7 +165,7 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
         <div className="mb-6">
           <h3 className="font-bold text-[#271900] text-lg mb-4">
             {displayClearances.length === 1
-              ? `Your Clearance - ${displayClearances[0].clearanceType.replace('_', ' ').toUpperCase()}`
+              ? `Your Clearance - ${selectedClearance?.clearanceType.replace('_', ' ').toUpperCase() || displayClearances[0].clearanceType.replace('_', ' ').toUpperCase()}`
               : 'Your Clearances'}
           </h3>
           <div className="flex gap-4 flex-wrap">

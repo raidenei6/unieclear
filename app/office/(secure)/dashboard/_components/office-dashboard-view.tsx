@@ -365,6 +365,21 @@ export function OfficeDashboardView({
         </Card>
       )}
 
+      {/* Empty state when office is not assigned for selected year/semester */}
+      {officeClearances && officeClearances.length > 0 && (!filteredClearances || filteredClearances.length === 0) && (finalSchoolYear || finalSemester) && (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
+          <CardContent className="py-12 flex flex-col items-center text-center gap-3">
+            <ClipboardX className="w-12 h-12 text-[#7b7483]" />
+            <p className="text-lg font-bold text-[#271900]">
+              Office Not Assigned for This Period
+            </p>
+            <p className="text-sm text-[#4a4452] max-w-md">
+              {officeName} is not assigned to any clearance for <span className="font-medium">{finalSchoolYear || 'the selected school year'}</span> · Semester <span className="font-medium">{finalSemester || 'the selected semester'}</span>. Please select a different period or contact your registrar to assign this office to a clearance for this period.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Student Evaluations Table Section */}
       {noEnrollment ? (
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">

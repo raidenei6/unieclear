@@ -450,14 +450,13 @@ export async function createClearanceCycle(
       filteredStudents = students.filter((s: any) => s.year_level === '4th Year');
     }
 
-    // Deactivate other active clearances of the SAME type for this campus
-    // (each type runs at most one active clearance at a time).
+    // Deactivate other active clearances of the same type
     await supabase
       .from("clearances")
       .update({ status: "closed" })
       .eq("campus_id", campusId)
-      .eq("clearance_type", validated.clearanceType)
-      .eq("status", "open");
+      .eq("status", "open")
+      .eq("clearance_type", validated.clearanceType);
 
     // Create the clearance
     const { data: clearance, error: clearanceError } = await supabase
@@ -861,13 +860,26 @@ export async function setClearanceCycleStatus(
   try {
     const campusId = await getCampusId(campus);
 
+    // Get the clearance type of the clearance being activated
+    const { data: targetClearance } = await supabase
+      .from("clearances")
+      .select("clearance_type")
+      .eq("clearance_id", clearanceId)
+      .eq("campus_id", campusId)
+      .single();
+
+    if (!targetClearance) {
+      throw new Error("Clearance not found");
+    }
+
     if (active) {
-      // Deactivate other active clearances for this campus
+      // Deactivate other active clearances of the same type
       await supabase
         .from("clearances")
         .update({ status: "closed" })
         .eq("campus_id", campusId)
         .eq("status", "open")
+        .eq("clearance_type", targetClearance.clearance_type)
         .neq("clearance_id", clearanceId);
     }
 

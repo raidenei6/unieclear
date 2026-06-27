@@ -217,10 +217,25 @@ export type MonitoringStudent = {
   course: string;
   year: string;
   campus: string;
+  clearanceId: number;
+  schoolYear: string;
+  semester: string;
+  clearanceType?: string;
   totalOffices: number;
   cleared: number;
   pending: number;
   notCleared: number;
+  lastUpdated?: string;
+  officeStatuses: OfficeStatusDetail[];
+};
+
+export type OfficeStatusDetail = {
+  officeId: number;
+  officeKey: string;
+  officeName: string;
+  status: "Cleared" | "Pending" | "Not Cleared" | "Hold";
+  clearedAt?: string;
+  remarks?: string;
 };
 
 export type CreateUserInput = {

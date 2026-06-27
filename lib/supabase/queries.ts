@@ -656,6 +656,182 @@ export async function listClearanceStudentsDirect(
 }
 
 /**
+ * Fetches monitoring data for registrar with detailed office statuses.
+ * Filters by school year and semester to show only the selected clearance period.
+ */
+export async function listMonitoringStudentsDirect(
+  campusName: string,
+  schoolYear: string,
+  semester: string,
+  clearanceType?: string | null
+): Promise<MonitoringStudent[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Get the clearance ID(s) for the specified school year and semester
+  // If clearanceType is specified, filter by it; otherwise get all clearances for the period
+  let query = supabase
+    .from("clearances")
+    .select("clearance_id, clearance_type, school_year, semester")
+    .eq("campus_id", campusId)
+    .eq("school_year", schoolYear)
+    .eq("semester", semester);
+  
+  if (clearanceType) {
+    query = query.eq("clearance_type", clearanceType);
+  }
+  
+  const { data: clearances, error: clearanceError } = await query
+    .order("clearance_id", { ascending: false });
+
+  if (clearanceError) {
+    throw new Error(`Failed to fetch clearance: ${clearanceError.message}`);
+  }
+
+  if (!clearances || clearances.length === 0) {
+    // Log available clearances for debugging
+    const { data: allClearances } = await supabase
+      .from("clearances")
+      .select("clearance_id, school_year, semester, clearance_type, status")
+      .eq("campus_id", campusId)
+      .order("school_year", { ascending: false });
+    
+    console.error(`No clearance found for campus=${campusName} (id=${campusId}), schoolYear=${schoolYear}, semester=${semester}`);
+    console.error(`Available clearances:`, allClearances);
+    
+    return []; // No clearance for this period
+  }
+
+  // If multiple clearances exist for the period (different types), fetch students from all of them
+  const clearanceIds = clearances.map((c: any) => c.clearance_id);
+  
+  // Create a map of clearance_id to clearance_type
+  const clearanceTypeMap = new Map(
+    clearances.map((c: any) => [c.clearance_id, c.clearance_type])
+  );
+
+  // Fetch student clearances with office statuses from all matching clearances
+  const { data: studentClearances, error: scError } = await supabase
+    .from("student_clearances")
+    .select(`
+      student_clearance_id,
+      clearance_id,
+      school_id,
+      updated_at,
+      student_clearance_statuses (
+        office_id,
+        status,
+        cleared_at,
+        remarks
+      )
+    `)
+    .in("clearance_id", clearanceIds);
+
+  if (scError) {
+    throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+  }
+
+  const schoolIds = (studentClearances ?? []).map((r: any) => r.school_id);
+  const detailsById = new Map<
+    number,
+    { first_name: string; last_name: string; course: string; year_level: string }
+  >();
+
+  if (schoolIds.length > 0) {
+    const { data: students, error: studentsError } = await supabase
+      .from("students")
+      .select("school_id, first_name, last_name, course, year_level")
+      .in("school_id", schoolIds);
+
+    if (studentsError) {
+      throw new Error(`Failed to fetch student details: ${studentsError.message}`);
+    }
+
+    for (const s of students ?? []) {
+      detailsById.set(s.school_id, {
+        first_name: s.first_name,
+        last_name: s.last_name,
+        course: s.course,
+        year_level: s.year_level,
+      });
+    }
+  }
+
+  // Fetch office details for all offices in these clearances
+  const { data: clearanceOffices, error: coError } = await supabase
+    .from("clearance_offices")
+    .select("office_id, office_key, office_name, clearance_id")
+    .in("clearance_id", clearanceIds);
+
+  if (coError) {
+    throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
+  }
+
+  const officeMap = new Map(
+    (clearanceOffices ?? []).map((co: any) => [
+      co.office_id,
+      { officeKey: co.office_key, officeName: co.office_name },
+    ])
+  );
+
+  return (studentClearances ?? []).map((sc: any) => {
+    const statuses = sc.student_clearance_statuses ?? [];
+    const cleared = statuses.filter((s: any) => s.status === "cleared").length;
+    const notCleared = statuses.filter((s: any) => s.status === "not_cleared").length;
+    const totalOffices = statuses.length;
+    const pending = totalOffices - cleared - notCleared;
+    const d = detailsById.get(sc.school_id);
+    const name = d
+      ? `${d.first_name} ${d.last_name}`.trim()
+      : `Student ${sc.school_id}`;
+    
+    // Get the clearance type for this student's clearance
+    const studentClearanceType = clearanceTypeMap.get(sc.clearance_id) ?? "UNKNOWN";
+
+    // Map office statuses with office details
+    const officeStatuses = statuses.map((s: any) => {
+      const officeInfo = officeMap.get(s.office_id);
+      return {
+        officeId: s.office_id,
+        officeKey: officeInfo?.officeKey ?? "",
+        officeName: officeInfo?.officeName ?? "Unknown Office",
+        status: s.status === "cleared" ? "Cleared" : 
+                s.status === "not_cleared" ? "Not Cleared" : 
+                s.status === "hold" ? "Hold" : "Pending",
+        clearedAt: s.cleared_at,
+        remarks: s.remarks,
+      };
+    });
+
+    return {
+      id: Number(sc.student_clearance_id),
+      studentId: String(sc.school_id),
+      name,
+      course: d?.course ?? "—",
+      year: d?.year_level ?? "—",
+      campus: campusName,
+      clearanceId: sc.clearance_id,
+      schoolYear,
+      semester,
+      clearanceType: studentClearanceType,
+      totalOffices,
+      cleared,
+      pending,
+      notCleared,
+      lastUpdated: sc.updated_at,
+      officeStatuses,
+    };
+  });
+}
+
+/**
  * Lists the school year + semester roster periods the admin has imported for a
  * campus, with how many students each contains. The registrar picks one of these
  * when creating a clearance so offices display that exact imported roster.
@@ -1538,22 +1714,60 @@ export async function getStudentClearanceDirect(
       ) ?? [];
     }
   } else {
-    // If no year specified, filter to the most recent year/semester
-    // First, get the most recent clearance to determine the year/semester
-    const { data: latestClearance } = await supabase
-      .from("clearances")
-      .select("school_year, semester")
-      .eq("campus_id", campusId)
-      .order("school_year", { ascending: false })
-      .order("semester", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // If no year specified, first check which clearance type the student is enrolled in
+    // Then filter to that type's most recent period
+    const { data: studentEnrollments, error: enrollmentError } = await supabase
+      .from("student_clearances")
+      .select("clearance_id")
+      .eq("school_id", student.school_id);
 
-    if (latestClearance) {
-      filteredClearances = allClearances?.filter((c: any) => 
-        c.school_year === latestClearance.school_year && 
-        c.semester === latestClearance.semester
-      ) ?? [];
+    if (!enrollmentError && studentEnrollments && studentEnrollments.length > 0) {
+      // Student is enrolled in at least one clearance
+      const enrolledClearanceIds = studentEnrollments.map((sc: any) => sc.clearance_id);
+      const { data: enrolledClearances } = await supabase
+        .from("clearances")
+        .select("school_year, semester, clearance_type, clearance_id")
+        .in("clearance_id", enrolledClearanceIds);
+
+      if (enrolledClearances && enrolledClearances.length > 0) {
+        // Get the most recent enrolled clearance
+        enrolledClearances.sort((a: any, b: any) => {
+          const yearA = a.school_year;
+          const yearB = b.school_year;
+          if (yearA !== yearB) {
+            return yearB.localeCompare(yearA);
+          }
+          const semA = parseInt(a.semester, 10);
+          const semB = parseInt(b.semester, 10);
+          return semB - semA;
+        });
+
+        const latestEnrolled = enrolledClearances[0];
+        filteredClearances = allClearances?.filter((c: any) => 
+          c.school_year === latestEnrolled.school_year && 
+          c.semester === latestEnrolled.semester &&
+          c.clearance_type === latestEnrolled.clearance_type
+        ) ?? [];
+      }
+    }
+
+    // Fallback: if student is not enrolled in any clearance, use the most recent clearance of any type
+    if (filteredClearances === allClearances || filteredClearances.length === 0) {
+      const { data: latestClearance } = await supabase
+        .from("clearances")
+        .select("school_year, semester")
+        .eq("campus_id", campusId)
+        .order("school_year", { ascending: false })
+        .order("semester", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (latestClearance) {
+        filteredClearances = allClearances?.filter((c: any) => 
+          c.school_year === latestClearance.school_year && 
+          c.semester === latestClearance.semester
+        ) ?? [];
+      }
     }
   }
 

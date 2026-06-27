@@ -81,6 +81,19 @@ export function UpdateClearanceView({
   const [templateName, setTemplateName] = useState("");
   const [isSaving, setIsSaving] = useState(false);
 
+  // Auto-select matching roster period when rosterPeriods load
+  useEffect(() => {
+    if (rosterPeriods.length > 0) {
+      const matchingPeriod = rosterPeriods.find(
+        (rp) => rp.schoolYear.trim() === existingClearance.schoolYear.trim() && 
+                rp.semester.trim() === existingClearance.semester.trim()
+      );
+      if (matchingPeriod) {
+        setSelectedRosterPeriodId(matchingPeriod.id);
+      }
+    }
+  }, [rosterPeriods, existingClearance.schoolYear, existingClearance.semester]);
+
   const loadTemplate = async (sectionId: string, type: string) => {
     try {
       const template = await onLoadTemplate(type);
@@ -324,7 +337,7 @@ export function UpdateClearanceView({
         </button>
         <ChevronRight className="w-4 h-4" />
         <button
-          onClick={() => router.push("/registrar/dashboard")}
+          onClick={() => router.push("/registrar/clearances")}
           className="hover:text-foreground transition-colors"
         >
           Clearance Management

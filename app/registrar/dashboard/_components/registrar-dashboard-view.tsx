@@ -2,14 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import {
-  Edit,
   FileCheck,
-  Power,
-  PowerOff,
-  Save,
-  Trash2,
   TrendingUp,
   Users,
   X,
@@ -28,27 +22,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/shared/eclearance/Table";
-import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
-import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
-import { SEMESTERS } from "@/lib/constants";
 import type {
   ClearanceCycle,
   MonitoringStudent,
-  UpdateClearanceInput,
 } from "@/types/eclearance";
 
 interface RegistrarDashboardViewProps {
   initialClearances: ClearanceCycle[];
   assignedCampus: string;
   userName?: string;
-  onUpdateClearance: (data: UpdateClearanceInput) => Promise<ClearanceCycle>;
-  onSetClearanceStatus: (
-    clearanceId: number,
-    active: boolean
-  ) => Promise<ClearanceCycle>;
-  onDeleteClearance: (clearanceId: number) => Promise<void>;
   onListStudents: (clearanceId: number) => Promise<MonitoringStudent[]>;
 }
 
@@ -75,18 +59,12 @@ function upsertClearance(
 export function RegistrarDashboardView({
   initialClearances,
   assignedCampus,
-  onUpdateClearance,
-  onSetClearanceStatus,
-  onDeleteClearance,
   onListStudents,
 }: RegistrarDashboardViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [clearances, setClearances] = useState(initialClearances);
   const [rowError, setRowError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<ClearanceCycle | null>(null);
-  const [editSchoolYear, setEditSchoolYear] = useState("");
-  const [editSemester, setEditSemester] = useState<string>(SEMESTERS[0]);
 
   // "View Students" modal state.
   const [viewing, setViewing] = useState<ClearanceCycle | null>(null);
@@ -168,55 +146,6 @@ export function RegistrarDashboardView({
     });
   };
 
-  const openEdit = (cycle: ClearanceCycle) => {
-    setEditing(cycle);
-    setEditSchoolYear(cycle.schoolYear);
-    setEditSemester(cycle.semester);
-    setRowError(null);
-  };
-
-  const closeEdit = () => {
-    setEditing(null);
-    setRowError(null);
-  };
-
-  const handleEditSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editing) return;
-    runAction(async () => {
-      const updated = await onUpdateClearance({
-        id: editing.id,
-        schoolYear: editSchoolYear,
-        semester: editSemester,
-      });
-      setClearances((prev) => upsertClearance(prev, updated));
-      closeEdit();
-    });
-  };
-
-  const handleToggleStatus = (cycle: ClearanceCycle) => {
-    const activate = cycle.status !== "Active";
-    runAction(async () => {
-      const updated = await onSetClearanceStatus(cycle.id, activate);
-      setClearances((prev) => upsertClearance(prev, updated));
-    });
-  };
-
-  const handleDelete = (cycle: ClearanceCycle) => {
-    const label = `${cycle.schoolYear} — Semester ${cycle.semester}`;
-    if (
-      !window.confirm(
-        `Delete clearance "${label}"? This removes all office evaluations for this period.`
-      )
-    ) {
-      return;
-    }
-    runAction(async () => {
-      await onDeleteClearance(cycle.id);
-      setClearances((prev) => prev.filter((c) => c.id !== cycle.id));
-      if (editing?.id === cycle.id) closeEdit();
-    });
-  };
 
   return (
     <div className="p-8">
@@ -240,7 +169,7 @@ export function RegistrarDashboardView({
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Clearance Management</CardTitle>
+          <CardTitle>Clearance Overview</CardTitle>
         </CardHeader>
         <CardContent>
           {rowError && (
@@ -262,7 +191,6 @@ export function RegistrarDashboardView({
                   <TableHead>Cleared</TableHead>
                   <TableHead>Progress</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -302,54 +230,6 @@ export function RegistrarDashboardView({
                           {c.status}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-1 flex-wrap">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            title="View Students"
-                            disabled={isPending}
-                            onClick={() => openStudents(c)}
-                          >
-                            <Users className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            title={isActive ? "Deactivate" : "Activate"}
-                            disabled={isPending}
-                            onClick={() => handleToggleStatus(c)}
-                          >
-                            {isActive ? (
-                              <PowerOff className="w-4 h-4" />
-                            ) : (
-                              <Power className="w-4 h-4 text-success" />
-                            )}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            title="Edit"
-                            disabled={isPending}
-                            onClick={() => router.push(`/registrar/clearances/update/${c.id}`)}
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            title="Delete"
-                            disabled={isPending}
-                            onClick={() => handleDelete(c)}
-                          >
-                            <Trash2 className="w-4 h-4 text-error" />
-                          </Button>
-                        </div>
-                      </TableCell>
                     </TableRow>
                   );
                 })}
@@ -359,68 +239,6 @@ export function RegistrarDashboardView({
         </CardContent>
       </Card>
 
-      {editing && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <CardTitle>Edit Clearance</CardTitle>
-                <button
-                  type="button"
-                  onClick={closeEdit}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleEditSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-sm mb-2">School Year *</label>
-                  <Input
-                    value={editSchoolYear}
-                    onChange={(e) => setEditSchoolYear(e.target.value)}
-                    placeholder="2024-2025"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Semester *</label>
-                  <Select
-                    value={editSemester}
-                    onChange={(e) => setEditSemester(e.target.value)}
-                  >
-                    {SEMESTERS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Campus</label>
-                  <Input value={editing.campus} disabled />
-                </div>
-                <div className="flex gap-3 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="flex-1"
-                    onClick={closeEdit}
-                  >
-                    Cancel
-                  </Button>
-                  <Button type="submit" className="flex-1" disabled={isPending}>
-                    <Save className="w-4 h-4" />
-                    {isPending ? "Saving..." : "Save Changes"}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
 
       {viewing && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
@@ -514,7 +332,7 @@ export function RegistrarDashboardView({
                           <Input
                             placeholder="Search ID or name…"
                             value={studentQuery}
-                            onChange={(e) => setStudentQuery(e.target.value)}
+                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setStudentQuery(e.target.value)}
                           />
                         </div>
                       </div>

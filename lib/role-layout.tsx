@@ -3,7 +3,7 @@ import { RoleShell } from "@/components/shared/eclearance/role-shell";
 import { getSession, hasRole } from "@/lib/auth";
 import { signOut } from "@/lib/actions/auth-actions";
 import { ROLES, type Role } from "@/lib/constants";
-import { getStudentClearanceDirect, listOfficeClearancesDirect } from "@/lib/supabase/queries";
+import { getStudentClearanceDirect, listOfficeClearancesDirect, listRosterPeriodsByCampusDirect } from "@/lib/supabase/queries";
 
 export function createRoleLayout(role: Role) {
   return async function RoleLayout({
@@ -21,7 +21,8 @@ export function createRoleLayout(role: Role) {
     // Fetch clearance history for students and offices
     let clearances: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }> | undefined;
     let currentClearanceId: number | undefined;
-    
+    let availablePeriods: Array<{ id: number; schoolYear: string; semester: string }> | undefined;
+
     if (role === ROLES.STUDENT && session?.uid && session?.campus) {
       try {
         const data = await getStudentClearanceDirect(session.uid, session.campus);
@@ -42,6 +43,12 @@ export function createRoleLayout(role: Role) {
         // If fetching fails, just continue without clearance data
        console.warn("Failed to fetch office clearance data:", error);
       }
+    } else if (role === ROLES.REGISTRAR && session?.campus) {
+      try {
+        availablePeriods = await listRosterPeriodsByCampusDirect(session.campus);
+      } catch (error) {
+        console.warn("Failed to fetch roster periods for registrar:", error);
+      }
     }
 
     return (
@@ -53,6 +60,7 @@ export function createRoleLayout(role: Role) {
         onSignOut={signOut}
         clearances={clearances}
         currentClearanceId={currentClearanceId}
+        availablePeriods={availablePeriods}
       >
         {children}
       </RoleShell>

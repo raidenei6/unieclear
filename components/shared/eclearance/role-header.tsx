@@ -18,6 +18,12 @@ interface RoleHeaderProps {
   /** Clearance history for student role */
   clearances?: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }>;
   currentClearanceId?: number;
+  /** Available roster periods for registrar monitoring */
+  availablePeriods?: Array<{ id: number; schoolYear: string; semester: string }>;
+  /** Current selected school year for registrar */
+  currentSchoolYear?: string;
+  /** Current selected semester for registrar */
+  currentSemester?: string;
 }
 
 function usePageTitle(role: Role): string {
@@ -29,7 +35,7 @@ function usePageTitle(role: Role): string {
   return match?.label ?? ROLE_LABELS[role];
 }
 
-export function RoleHeader({ role, userName, campus, designation, onMenuClick, clearances, currentClearanceId }: RoleHeaderProps) {
+export function RoleHeader({ role, userName, campus, designation, onMenuClick, clearances, currentClearanceId, availablePeriods, currentSchoolYear, currentSemester }: RoleHeaderProps) {
   const title = usePageTitle(role);
   const router = useRouter();
   const [showClearanceDropdown, setShowClearanceDropdown] = React.useState(false);
@@ -39,6 +45,7 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
 
   const isStudent = role === ROLES.STUDENT;
   const isOffice = role === ROLES.OFFICE;
+  const isRegistrar = role === ROLES.REGISTRAR;
   const currentClearance = clearances?.find(c => c.clearanceId === currentClearanceId);
   
   // Find the latest year/semester from clearances
@@ -57,24 +64,29 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
     return sorted[0];
   }, [clearances]);
   
-  // Pre-fill inputs from latest clearance when modal opens
+  // Pre-fill inputs from latest clearance when modal opens (student/office)
+  // or from current period (registrar)
   useEffect(() => {
-    if (showSettingsModal && latestClearance) {
-      setInputSchoolYear(latestClearance.schoolYear);
-      setInputSemester(latestClearance.semester);
+    if (showSettingsModal) {
+      if (isRegistrar) {
+        setInputSchoolYear(currentSchoolYear || '');
+        setInputSemester(currentSemester || '');
+      } else if (latestClearance) {
+        setInputSchoolYear(latestClearance.schoolYear);
+        setInputSemester(latestClearance.semester);
+      }
     }
-  }, [showSettingsModal, latestClearance]);
+  }, [showSettingsModal, latestClearance, isRegistrar, currentSchoolYear, currentSemester]);
 
   const handleYearSelect = () => {
     if (!inputSchoolYear || !inputSemester) return;
-    
-    const basePath = isStudent ? '/student/dashboard' : '/office/dashboard';
-    if (isStudent) {
-      // Student dashboard expects combined year format: "2027-2028 - 1"
-      const year = `${inputSchoolYear} - ${inputSemester}`;
-      router.push(`${basePath}?year=${year}`);
+
+    if (isRegistrar) {
+      // Registrar navigates to monitoring page with period params
+      router.push(`/registrar/monitoring?schoolYear=${inputSchoolYear}&semester=${inputSemester}`);
     } else {
-      // Office dashboard uses separate params
+      const basePath = isStudent ? '/student/dashboard' : '/office/dashboard';
+      // Both student and office dashboard now use separate params
       router.push(`${basePath}?schoolYear=${inputSchoolYear}&semester=${inputSemester}`);
     }
     setShowSettingsModal(false);
@@ -103,8 +115,9 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Settings icon for students and offices */}
-          {(isStudent || isOffice) && clearances && clearances.length > 0 && (
+          {/* Settings icon for students, offices, and registrar */}
+          {((isStudent || isOffice) && clearances && clearances.length > 0) ||
+           (isRegistrar && availablePeriods && availablePeriods.length > 0) ? (
             <button
               type="button"
               onClick={() => setShowSettingsModal(true)}
@@ -113,7 +126,7 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
             >
               <Settings className="h-5 w-5" />
             </button>
-          )}
+          ) : null}
 
           <div className="text-right hidden sm:block">
             <p className="text-sm font-bold text-[#271900] truncate">
@@ -130,8 +143,8 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
         </div>
       </header>
 
-      {/* Settings Modal for Students and Offices */}
-      {(isStudent || isOffice) && showSettingsModal && (
+      {/* Settings Modal for Students, Offices, and Registrar */}
+      {showSettingsModal && (isStudent || isOffice || isRegistrar) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div className="bg-white rounded-xl shadow-lg w-full max-w-md mx-4">
             <div className="flex items-center justify-between p-4 border-b border-[#ccc3d4]">
@@ -145,46 +158,92 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
               </button>
             </div>
             <div className="p-4">
-              <h3 className="text-sm font-semibold text-[#4a4452] mb-3">Select Academic Year</h3>
+              <h3 className="text-sm font-semibold text-[#4a4452] mb-3">
+                {isRegistrar ? "Select Clearance Period" : "Select Academic Year"}
+              </h3>
               <div className="space-y-4">
-                <div>
-                  <label className="block text-sm mb-2 text-[#4a4452]">School Year</label>
-                  <Input
-                    placeholder="e.g., 2027-2028"
-                    value={inputSchoolYear}
-                    onChange={(e) => setInputSchoolYear(e.target.value)}
-                    className="w-full"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm mb-2 text-[#4a4452]">Semester</label>
-                  <Input
-                    placeholder="e.g., 1 or 2"
-                    value={inputSemester}
-                    onChange={(e) => setInputSemester(e.target.value)}
-                    className="w-full"
-                  />
-                </div>
-                {matchedClearances && matchedClearances.length > 0 && (
-                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
-                    <p className="text-sm text-green-800 font-semibold mb-2">
-                      Found {matchedClearances.length} clearance(s) for {inputSchoolYear} - Semester {inputSemester}:
-                    </p>
-                    <ul className="text-sm text-green-800 list-disc list-inside space-y-1">
-                      {matchedClearances.map((c) => (
-                        <li key={c.clearanceId}>
-                          {c.clearanceType.replace('_', ' ').toUpperCase()}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {(!matchedClearances || matchedClearances.length === 0) && inputSchoolYear && inputSemester && (
-                  <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                    <p className="text-sm text-yellow-800">
-                      No clearance found for {inputSchoolYear} - Semester {inputSemester}
-                    </p>
-                  </div>
+                {isRegistrar ? (
+                  // Registrar uses manual input like students/offices
+                  <>
+                    <div>
+                      <label className="block text-sm mb-2 text-[#4a4452]">School Year</label>
+                      <Input
+                        placeholder="e.g., 2027-2028"
+                        value={inputSchoolYear}
+                        onChange={(e) => setInputSchoolYear(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm mb-2 text-[#4a4452]">Semester</label>
+                      <Input
+                        placeholder="e.g., 1 or 2"
+                        value={inputSemester}
+                        onChange={(e) => setInputSemester(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    {availablePeriods && availablePeriods.some(p => p.schoolYear === inputSchoolYear && p.semester === inputSemester) && (
+                      <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
+                        <p className="text-sm text-green-800">
+                          Clearance period found for {inputSchoolYear} - Semester {inputSemester}
+                        </p>
+                      </div>
+                    )}
+                    {availablePeriods && !availablePeriods.some(p => p.schoolYear === inputSchoolYear && p.semester === inputSemester) && inputSchoolYear && inputSemester && (
+                      <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                        <p className="text-sm text-yellow-800">
+                          No clearance period found for {inputSchoolYear} - Semester {inputSemester}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  // Student/Office uses manual input
+                  <>
+                    <div>
+                      <label className="block text-sm mb-2 text-[#4a4452]">School Year</label>
+                      <Input
+                        placeholder="e.g., 2027-2028"
+                        value={inputSchoolYear}
+                        onChange={(e) => setInputSchoolYear(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm mb-2 text-[#4a4452]">Semester</label>
+                      <Input
+                        placeholder="e.g., 1 or 2"
+                        value={inputSemester}
+                        onChange={(e) => setInputSemester(e.target.value)}
+                        className="w-full"
+                      />
+                    </div>
+                    {matchedClearances && matchedClearances.length > 0 && (
+                      <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
+                        <p className="text-sm text-green-800 font-semibold mb-2">
+                          Found {matchedClearances.length} clearance(s) for {inputSchoolYear} - Semester {inputSemester}:
+                        </p>
+                        <ul className="text-sm text-green-800 list-disc list-inside space-y-1">
+                          {matchedClearances.map((c) => (
+                            <li key={c.clearanceId}>
+                              {c.clearanceType.replace('_', ' ').toUpperCase()}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {(!matchedClearances || matchedClearances.length === 0) && inputSchoolYear && inputSemester && (
+                      <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                        <p className="text-sm text-yellow-800">
+                          {isOffice 
+                            ? `This office is not assigned to any clearance for ${inputSchoolYear} - Semester ${inputSemester}. Please contact your registrar to assign this office to a clearance for this period.`
+                            : `No clearance found for ${inputSchoolYear} - Semester ${inputSemester}`
+                          }
+                        </p>
+                      </div>
+                    )}
+                  </>
                 )}
                 <Button
                   type="button"
@@ -192,7 +251,7 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
                   disabled={!inputSchoolYear || !inputSemester}
                   className="w-full"
                 >
-                  View Clearance
+                  {isRegistrar ? "View Monitoring Data" : "View Clearance"}
                 </Button>
               </div>
             </div>
