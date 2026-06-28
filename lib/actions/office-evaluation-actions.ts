@@ -25,6 +25,56 @@ type SdsGate =
   | { applies: false }
   | { applies: true; blocked: boolean; pendingOffices: string[] };
 
+type CountersignGate =
+  | { applies: false }
+  | { applies: true; blocked: boolean; countersignStatus: string };
+
+/**
+ * Evaluate the countersign gate for a single student clearance status.
+ * Returns `applies: false` when the gate is irrelevant (office has no countersigners).
+ * Otherwise reports whether clearing is blocked and the current countersign status.
+ */
+async function evaluateCountersignGate(
+  supabase: ReturnType<typeof createAdminClient>,
+  statusId: number,
+  officeId: number
+): Promise<CountersignGate> {
+  if (!supabase) {
+    return { applies: false };
+  }
+
+  // Check if this office has any countersigners assigned
+  const { data: countersigners, error: countersignerError } = await supabase
+    .from("office_countersigners")
+    .select("id")
+    .eq("office_id", officeId)
+    .limit(1);
+
+  if (countersignerError || !countersigners || countersigners.length === 0) {
+    // No countersigners assigned, gate doesn't apply
+    return { applies: false };
+  }
+
+  // Get the current countersign status for this student clearance status
+  const { data: statusRecord, error: statusError } = await supabase
+    .from("student_clearance_statuses")
+    .select("countersign_status")
+    .eq("id", statusId)
+    .maybeSingle();
+
+  if (statusError || !statusRecord) {
+    return { applies: false };
+  }
+
+  // Gate applies - check if countersign is approved
+  const isBlocked = statusRecord.countersign_status !== "countersigned";
+  return {
+    applies: true,
+    blocked: isBlocked,
+    countersignStatus: statusRecord.countersign_status || "pending",
+  };
+}
+
 /**
  * Evaluate the internal-clearance gate for a single student clearance status.
  * Returns `applies: false` when the gate is irrelevant (office is not SDS, or
@@ -243,6 +293,20 @@ export async function saveOfficeEvaluation(
       throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
     }
 
+    // Countersign gate: if the office has countersigners, the student must be countersigned before clearing
+    if (validated.status === "cleared") {
+      const countersignGate = await evaluateCountersignGate(
+        supabase,
+        validated.evaluationId,
+        statusRecord.office_id
+      );
+      if (countersignGate.applies && countersignGate.blocked) {
+        throw new Error(
+          `This student cannot be cleared yet. A countersigner must approve this clearance first. Current countersign status: ${countersignGate.countersignStatus}.`
+        );
+      }
+    }
+
     // Internal-clearance gate: the Student Development Services office may only
     // clear a student after every other office has cleared them.
     if (validated.status === "cleared") {
@@ -441,6 +505,19 @@ export async function clearAllStudents(
       ...ineligibleStatusIds,
     ]);
 
+    // Check if this office has countersigners - if so, bulk clear should not be allowed
+    const { data: hasCountersigners } = await supabase
+      .from("office_countersigners")
+      .select("id")
+      .eq("office_id", clearanceOffice.office_id)
+      .limit(1);
+
+    if (hasCountersigners && hasCountersigners.length > 0) {
+      throw new Error(
+        "Bulk clear is not available for offices with countersigners. Each student must be individually countersigned before clearing."
+      );
+    }
+
     // Update all student clearance statuses for this office to "cleared", except skipped ones
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
@@ -541,5 +618,107 @@ export async function unclearAllStudents(
   } catch (error) {
     logServerError("office.evaluations.unclearAll", error);
     throw error;
+  }
+}
+
+/**
+ * Check if a student can be cleared by SDS for internal clearance.
+ * Returns true if the student is clearable, false if blocked by pending offices.
+ */
+export async function checkStudentClearableBySDS(
+  evaluationId: number
+): Promise<{ clearable: boolean; pendingOffices?: string[] }> {
+  const session = await getSession();
+  if (!session?.office || !session.campus) {
+    throw new Error("Your office account is missing campus or office assignment.");
+  }
+
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  try {
+    // Get the student clearance status record
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id, office_id, student_clearance_id")
+      .eq("id", evaluationId)
+      .single();
+
+    if (statusError || !statusRecord) {
+      throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
+    }
+
+    // Check if this is SDS office
+    const { data: office } = await supabase
+      .from("offices")
+      .select("office_key")
+      .eq("office_id", statusRecord.office_id)
+      .maybeSingle();
+
+    const isSds = office?.office_key === SDS_OFFICE_KEY;
+    if (!isSds) {
+      // Not SDS, so always clearable
+      return { clearable: true };
+    }
+
+    // Check if this is an internal clearance
+    const { data: studentClearance } = await supabase
+      .from("student_clearances")
+      .select("clearance_id")
+      .eq("student_clearance_id", statusRecord.student_clearance_id)
+      .maybeSingle();
+
+    if (!studentClearance) {
+      return { clearable: true };
+    }
+
+    const { data: clearance } = await supabase
+      .from("clearances")
+      .select("clearance_type")
+      .eq("clearance_id", studentClearance.clearance_id)
+      .maybeSingle();
+
+    if (clearance?.clearance_type !== "internal") {
+      // Not internal clearance, so always clearable
+      return { clearable: true };
+    }
+
+    // Check if all other offices have cleared this student
+    const { data: otherStatuses } = await supabase
+      .from("student_clearance_statuses")
+      .select("office_id, status")
+      .eq("student_clearance_id", statusRecord.student_clearance_id)
+      .neq("office_id", statusRecord.office_id);
+
+    const pending = (otherStatuses ?? []).filter((s) => s.status !== "cleared");
+    if (pending.length === 0) {
+      return { clearable: true };
+    }
+
+    // Get pending office names
+    const pendingOfficeIds = Array.from(
+      new Set(pending.map((s) => s.office_id).filter((v) => v != null))
+    );
+    const { data: pendingOfficeRows } = pendingOfficeIds.length
+      ? await supabase
+          .from("offices")
+          .select("office_id, title")
+          .in("office_id", pendingOfficeIds)
+      : { data: [] };
+
+    const titleById = new Map(
+      (pendingOfficeRows ?? []).map((o) => [o.office_id, o.title])
+    );
+    const pendingOffices = pendingOfficeIds.map(
+      (id) => titleById.get(id) ?? `Office #${id}`
+    );
+
+    return { clearable: false, pendingOffices };
+  } catch (error) {
+    logServerError("office.evaluations.checkClearable", error);
+    // On error, default to clearable to avoid blocking UI
+    return { clearable: true };
   }
 }

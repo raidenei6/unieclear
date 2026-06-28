@@ -17,6 +17,8 @@ interface RoleShellProps {
   currentClearanceId?: number;
   /** Available roster periods for registrar */
   availablePeriods?: Array<{ id: number; schoolYear: string; semester: string }>;
+  /** Whether user is assigned as a countersigner */
+  isCountersigner?: boolean;
 }
 
 export function RoleShell({
@@ -29,6 +31,7 @@ export function RoleShell({
   clearances,
   currentClearanceId,
   availablePeriods,
+  isCountersigner,
 }: RoleShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -42,6 +45,7 @@ export function RoleShell({
         onSignOut={onSignOut}
         mobileOpen={mobileOpen}
         onClose={() => setMobileOpen(false)}
+        isCountersigner={isCountersigner}
       />
       <RoleHeader
         role={role}

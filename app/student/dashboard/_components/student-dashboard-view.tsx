@@ -21,7 +21,19 @@ interface StudentDashboardViewProps {
   year?: string;
 }
 
-function renderStatusBadge(status: string) {
+function renderStatusBadge(status: string, countersignStatus?: "pending" | "countersigned" | "not_cleared") {
+  // If countersign is required and not yet approved, show that status
+  if (countersignStatus && countersignStatus !== "countersigned") {
+    return (
+      <Badge
+        variant="default"
+        className="px-2 py-1 bg-orange-100 text-orange-800 border border-orange-300 rounded text-[10px] font-bold uppercase shrink-0"
+      >
+        {countersignStatus === "pending" ? "Awaiting Countersign" : "Countersign Rejected"}
+      </Badge>
+    );
+  }
+  
   return (
     <Badge
       variant={
@@ -280,7 +292,7 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
                     <TableRow key={office.id}>
                       <TableCell className="font-medium">{office.name}</TableCell>
                       <TableCell>{office.headName || "-"}</TableCell>
-                      <TableCell>{renderStatusBadge(office.status)}</TableCell>
+                      <TableCell>{renderStatusBadge(office.status, office.countersignStatus)}</TableCell>
                       <TableCell>
                         {office.remarks || "-"}
                       </TableCell>
@@ -299,7 +311,7 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
                 <li key={office.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-semibold text-[#271900] text-sm">{office.name}</p>
-                    {renderStatusBadge(office.status)}
+                    {renderStatusBadge(office.status, office.countersignStatus)}
                   </div>
                   <dl className="mt-2 space-y-1 text-xs">
                     <div className="flex gap-2">

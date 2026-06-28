@@ -1,6 +1,7 @@
 export const ROLES = {
   STUDENT: "student",
   OFFICE: "office",
+  COUNTERSIGNER: "countersigner",
   REGISTRAR: "registrar",
   ADMIN: "admin",
   SUPER_ADMIN: "super_admin",
@@ -22,6 +23,7 @@ export type Role = (typeof ROLES)[keyof typeof ROLES];
 export const ROLE_LABELS: Record<Role, string> = {
   student: "Student",
   office: "Office Staff",
+  countersigner: "Countersigner",
   registrar: "Registrar",
   admin: "Campus Admin",
   super_admin: "Super Admin",
@@ -41,6 +43,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_HOME: Record<Role, string> = {
   student: "/student/dashboard",
   office: "/office/dashboard",
+  countersigner: "/countersigner/dashboard",
   registrar: "/registrar/dashboard",
   admin: "/admin/dashboard",
   super_admin: "/super-admin/dashboard",

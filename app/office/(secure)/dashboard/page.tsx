@@ -9,6 +9,7 @@ import {
   saveOfficeEvaluation,
   clearAllStudents,
   unclearAllStudents,
+  checkStudentClearableBySDS,
 } from "@/lib/actions/office-evaluation-actions";
 import {
   listOfficeEvaluationsDirect,
@@ -87,6 +88,7 @@ export default async function OfficeDashboardPage({
       onSaveEvaluation={saveOfficeEvaluation}
       onClearAll={clearAllStudents}
       onUnclearAll={unclearAllStudents}
+      onCheckClearableBySDS={checkStudentClearableBySDS}
     />
   );
 }

@@ -43,10 +43,7 @@ export function MonitoringView({
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
-  const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [showFilters, setShowFilters] = useState(false);
-  const [selectedStudent, setSelectedStudent] = useState<MonitoringStudent | null>(null);
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState("");
   const [selectedYear, setSelectedYear] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("");
@@ -167,21 +164,23 @@ export function MonitoringView({
     return filtered;
   }, [students, searchQuery, selectedCourse, selectedYear, selectedStatus, selectedPendingOffice, sortBy, sortOrder]);
 
-  const toggleRow = (id: number) => {
-    const newExpanded = new Set(expandedRows);
-    if (newExpanded.has(id)) {
-      newExpanded.delete(id);
-    } else {
-      newExpanded.add(id);
-    }
-    setExpandedRows(newExpanded);
+  const goToStudentDetails = (studentId: string) => {
+    const urlParams = new URLSearchParams();
+    if (params.get("schoolYear")) urlParams.set("schoolYear", params.get("schoolYear")!);
+    if (params.get("semester")) urlParams.set("semester", params.get("semester")!);
+    if (params.get("clearanceType")) urlParams.set("clearanceType", params.get("clearanceType")!);
+    
+    router.push(`/registrar/monitoring/${studentId}?${urlParams.toString()}`);
   };
 
   const updateFilters = () => {
     const urlParams = new URLSearchParams();
-    // Keep existing period params from URL
-    if (params.get("schoolYear")) urlParams.set("schoolYear", params.get("schoolYear")!);
-    if (params.get("semester")) urlParams.set("semester", params.get("semester")!);
+    // Always include current school year and semester from props or URL
+    const currentSchoolYear = params.get("schoolYear") || schoolYear;
+    const currentSemester = params.get("semester") || semester;
+    
+    if (currentSchoolYear) urlParams.set("schoolYear", currentSchoolYear);
+    if (currentSemester) urlParams.set("semester", currentSemester);
     if (selectedClearanceType) urlParams.set("clearanceType", selectedClearanceType);
     if (searchQuery) urlParams.set("q", searchQuery);
     if (selectedCourse) urlParams.set("course", selectedCourse);
@@ -218,6 +217,15 @@ export function MonitoringView({
       case "Pending": return "pending";
       case "Not Cleared": return "not-cleared";
       case "Hold": return "hold";
+      default: return "pending";
+    }
+  };
+
+  const getCountersignBadgeVariant = (status?: string) => {
+    switch (status) {
+      case "countersigned": return "cleared";
+      case "pending": return "pending";
+      case "not_cleared": return "not-cleared";
       default: return "pending";
     }
   };
@@ -380,9 +388,9 @@ export function MonitoringView({
                     onChange={(e) => setSelectedClearanceType(e.target.value)}
                   >
                     <option value="">All Types</option>
-                    <option value="GRADUATING">Graduating</option>
-                    <option value="NON GRADUATING">Non Graduating</option>
-                    <option value="INTERNAL">Internal</option>
+                    <option value="graduating">Graduating</option>
+                    <option value="non_graduating">Non Graduating</option>
+                    <option value="internal">Internal</option>
                   </Select>
                 </div>
                 <div>
@@ -482,7 +490,6 @@ export function MonitoringView({
               <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-8"></TableHead>
                   <TableHead>Student ID</TableHead>
                   <TableHead>Name</TableHead>
                   <TableHead>Course</TableHead>
@@ -491,7 +498,9 @@ export function MonitoringView({
                   <TableHead className="text-center">Cleared</TableHead>
                   <TableHead className="text-center">Pending</TableHead>
                   <TableHead className="text-center">Issues</TableHead>
+                  <TableHead className="text-center">Countersign</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -505,122 +514,85 @@ export function MonitoringView({
                       : student.notCleared > 0
                         ? "Issues"
                         : "In Progress";
-                  const isExpanded = expandedRows.has(student.id);
+
+                  // Calculate countersign statistics
+                  const countersignPending = student.officeStatuses.filter(os => os.countersignStatus === "pending").length;
+                  const countersigned = student.officeStatuses.filter(os => os.countersignStatus === "countersigned").length;
+                  const countersignNotCleared = student.officeStatuses.filter(os => os.countersignStatus === "not_cleared").length;
+                  const totalCountersign = student.officeStatuses.filter(os => os.countersignStatus).length;
 
                   return (
-                    <React.Fragment key={student.id}>
-                      <TableRow 
-                        className="cursor-pointer hover:bg-muted/50"
-                        onClick={() => toggleRow(student.id)}
-                      >
-                        <TableCell>
-                          {isExpanded ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </TableCell>
-                        <TableCell className="font-mono font-medium">
-                          {student.studentId}
-                        </TableCell>
-                        <TableCell>{student.name}</TableCell>
-                        <TableCell>{student.course}</TableCell>
-                        <TableCell>{student.year}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden min-w-[60px]">
-                              <div
-                                className="h-full bg-success"
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                            <span className="text-sm font-mono w-10">
-                              {progress}%
+                    <TableRow
+                      key={student.id}
+                      className="cursor-pointer hover:bg-muted/50"
+                      onClick={() => goToStudentDetails(student.studentId)}
+                    >
+                      <TableCell className="font-mono font-medium">
+                        {student.studentId}
+                      </TableCell>
+                      <TableCell>{student.name}</TableCell>
+                      <TableCell>{student.course}</TableCell>
+                      <TableCell>{student.year}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden min-w-[60px]">
+                            <div
+                              className="h-full bg-success"
+                              style={{ width: `${progress}%` }}
+                            />
+                          </div>
+                          <span className="text-sm font-mono w-10">
+                            {progress}%
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className="inline-flex items-center justify-center w-8 h-8 bg-success/10 text-success rounded text-sm font-medium">
+                          {student.cleared}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className="inline-flex items-center justify-center w-8 h-8 bg-pending/10 text-pending rounded text-sm font-medium">
+                          {student.pending}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <span className="inline-flex items-center justify-center w-8 h-8 bg-error/10 text-error rounded text-sm font-medium">
+                          {student.notCleared}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        {totalCountersign > 0 ? (
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="inline-flex items-center justify-center w-8 h-8 bg-success/10 text-success rounded text-sm font-medium">
+                              {countersigned}
+                            </span>
+                            <span className="inline-flex items-center justify-center w-8 h-8 bg-pending/10 text-pending rounded text-sm font-medium">
+                              {countersignPending}
                             </span>
                           </div>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className="inline-flex items-center justify-center w-8 h-8 bg-success/10 text-success rounded text-sm font-medium">
-                            {student.cleared}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className="inline-flex items-center justify-center w-8 h-8 bg-pending/10 text-pending rounded text-sm font-medium">
-                            {student.pending}
-                          </span>
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <span className="inline-flex items-center justify-center w-8 h-8 bg-error/10 text-error rounded text-sm font-medium">
-                            {student.notCleared}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={getStatusBadgeVariant(overallStatus)}>
-                            {overallStatus}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                      {isExpanded && (
-                        <TableRow>
-                          <TableCell colSpan={10} className="p-4 bg-muted/30">
-                            <div className="space-y-4">
-                              <div>
-                                <div className="flex items-center justify-between mb-3">
-                                  <h4 className="font-semibold">Office Status Details</h4>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSelectedStudent(student);
-                                      setShowDetailsModal(true);
-                                    }}
-                                  >
-                                    View Full Details
-                                  </Button>
-                                </div>
-                                <Table>
-                                  <TableHeader>
-                                    <TableRow>
-                                      <TableHead>Office</TableHead>
-                                      <TableHead>Status</TableHead>
-                                      <TableHead>Date</TableHead>
-                                      <TableHead>Remarks</TableHead>
-                                    </TableRow>
-                                  </TableHeader>
-                                  <TableBody>
-                                    {student.officeStatuses.map((os) => (
-                                      <TableRow key={os.officeId}>
-                                        <TableCell className="font-medium">{os.officeName}</TableCell>
-                                        <TableCell>
-                                          <Badge variant={getStatusBadgeVariant(os.status)}>
-                                            {os.status}
-                                          </Badge>
-                                        </TableCell>
-                                        <TableCell>
-                                          {os.clearedAt 
-                                            ? new Date(os.clearedAt).toLocaleDateString()
-                                            : "-"
-                                          }
-                                        </TableCell>
-                                        <TableCell className="max-w-xs truncate">
-                                          {os.remarks || "-"}
-                                        </TableCell>
-                                      </TableRow>
-                                    ))}
-                                  </TableBody>
-                                </Table>
-                              </div>
-                              {student.lastUpdated && (
-                                <div className="text-sm text-muted-foreground">
-                                  Last Updated: {new Date(student.lastUpdated).toLocaleString()}
-                                </div>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      )}
-                    </React.Fragment>
+                        ) : (
+                          <span className="text-muted-foreground text-sm">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={getStatusBadgeVariant(overallStatus)}>
+                          {overallStatus}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            goToStudentDetails(student.studentId);
+                          }}
+                        >
+                          View Details
+                        </Button>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
               </TableBody>
@@ -629,161 +601,6 @@ export function MonitoringView({
           )}
         </CardContent>
       </Card>
-
-      {/* Clearance Details Modal */}
-      {showDetailsModal && selectedStudent && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-background rounded-lg p-4 md:p-6 max-w-3xl w-full shadow-lg max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-6">
-              <div>
-                <h3 className="font-semibold text-xl">Clearance Details</h3>
-                <p className="text-sm text-muted-foreground">
-                  {selectedStudent.studentId} • {selectedStudent.name}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowDetailsModal(false)}
-              >
-                Close
-              </Button>
-            </div>
-
-            {/* Student Info */}
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="text-lg">Student Information</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Student ID</p>
-                    <p className="font-medium">{selectedStudent.studentId}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Name</p>
-                    <p className="font-medium">{selectedStudent.name}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Course</p>
-                    <p className="font-medium">{selectedStudent.course}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Year</p>
-                    <p className="font-medium">{selectedStudent.year}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">School Year</p>
-                    <p className="font-medium">{selectedStudent.schoolYear}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Semester</p>
-                    <p className="font-medium">{selectedStudent.semester}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Clearance Type</p>
-                    <p className="font-medium">{selectedStudent.clearanceType}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Last Updated</p>
-                    <p className="font-medium">
-                      {selectedStudent.lastUpdated 
-                        ? new Date(selectedStudent.lastUpdated).toLocaleString()
-                        : "-"
-                      }
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Progress Summary */}
-            <Card className="mb-6">
-              <CardHeader>
-                <CardTitle className="text-lg">Clearance Progress</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="flex items-center gap-4 mb-4">
-                  <div className="flex-1 h-4 bg-muted rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-success transition-all duration-500"
-                      style={{ width: `${Math.round((selectedStudent.cleared / selectedStudent.totalOffices) * 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-xl font-bold">
-                    {Math.round((selectedStudent.cleared / selectedStudent.totalOffices) * 100)}%
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-4 text-center">
-                  <div className="p-3 bg-success/10 rounded-lg">
-                    <p className="text-2xl font-bold text-success">{selectedStudent.cleared}</p>
-                    <p className="text-sm text-muted-foreground">Cleared</p>
-                  </div>
-                  <div className="p-3 bg-pending/10 rounded-lg">
-                    <p className="text-2xl font-bold text-pending">{selectedStudent.pending}</p>
-                    <p className="text-sm text-muted-foreground">Pending</p>
-                  </div>
-                  <div className="p-3 bg-error/10 rounded-lg">
-                    <p className="text-2xl font-bold text-error">{selectedStudent.notCleared}</p>
-                    <p className="text-sm text-muted-foreground">Issues</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Timeline */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Clearance Timeline</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  {selectedStudent.officeStatuses
-                    .sort((a, b) => {
-                      if (!a.clearedAt) return 1;
-                      if (!b.clearedAt) return -1;
-                      return new Date(a.clearedAt).getTime() - new Date(b.clearedAt).getTime();
-                    })
-                    .map((office, index) => (
-                      <div key={office.officeId} className="flex gap-4">
-                        <div className="flex flex-col items-center">
-                          <div className={`w-4 h-4 rounded-full ${
-                            office.status === "Cleared" ? "bg-success" :
-                            office.status === "Not Cleared" ? "bg-error" :
-                            office.status === "Hold" ? "bg-secondary" :
-                            "bg-pending"
-                          }`} />
-                          {index < selectedStudent.officeStatuses.length - 1 && (
-                            <div className="w-0.5 h-full bg-muted min-h-[40px]" />
-                          )}
-                        </div>
-                        <div className="flex-1 pb-4">
-                          <div className="flex items-center justify-between">
-                            <p className="font-medium">{office.officeName}</p>
-                            <Badge variant={getStatusBadgeVariant(office.status)}>
-                              {office.status}
-                            </Badge>
-                          </div>
-                          {office.clearedAt && (
-                            <p className="text-sm text-muted-foreground mt-1">
-                              Cleared on {new Date(office.clearedAt).toLocaleString()}
-                            </p>
-                          )}
-                          {office.remarks && (
-                            <p className="text-sm text-muted-foreground mt-1 italic">
-                              "{office.remarks}"
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

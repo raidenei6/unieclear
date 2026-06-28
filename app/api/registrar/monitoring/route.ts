@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession, ROLES } from "@/lib/auth";
 import { logServerError } from "@/lib/logging";
-import { listMonitoringStudentsDirect, listRosterPeriodsByCampusDirect } from "@/lib/supabase/queries";
+import { listMonitoringStudentsDirect, listRosterPeriodsByCampusDirect, getActiveClearanceDirect } from "@/lib/supabase/queries";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -31,33 +31,76 @@ export async function GET(req: NextRequest) {
     const status = sp.get("status")?.toLowerCase();
     const pendingOffice = sp.get("pendingOffice")?.toLowerCase();
 
-    // If no school year/semester specified, get the most recent clearance period
+    console.log('Monitoring API params:', { schoolYear, semester, clearanceType, q, course, year, status, pendingOffice });
+
+    // If no school year/semester specified, get the active clearance
     let targetSchoolYear = schoolYear;
     let targetSemester = semester;
+    let targetClearanceType = clearanceType;
 
     if (!targetSchoolYear || !targetSemester) {
-      const rosterPeriods = await listRosterPeriodsByCampusDirect(session.campus);
-      if (rosterPeriods.length > 0) {
-        // Get the most recent period (sorted by id descending)
-        const mostRecent = rosterPeriods[rosterPeriods.length - 1];
-        targetSchoolYear = mostRecent.schoolYear;
-        targetSemester = mostRecent.semester;
+      const activeClearance = await getActiveClearanceDirect(session.campus);
+      if (activeClearance) {
+        targetSchoolYear = activeClearance.school_year;
+        targetSemester = activeClearance.semester;
+        // Only use active clearance's type if user hasn't explicitly selected one
+        if (!targetClearanceType) {
+          targetClearanceType = activeClearance.clearance_type;
+        }
       } else {
         return NextResponse.json({ 
           data: [], 
           campus: session.campus,
           schoolYear: null,
           semester: null,
+          clearanceType: null,
           availablePeriods: []
         });
       }
+    }
+    
+    // If clearance type is selected but no school year/semester, find the most recent clearance of that type
+    if (targetClearanceType && (!targetSchoolYear || !targetSemester)) {
+      const { createAdminClient } = await import("@/lib/supabase/admin");
+      const { CAMPUS_ID_BY_NAME } = await import("@/lib/constants");
+      const supabase = createAdminClient();
+      if (!supabase) {
+        return NextResponse.json({ error: "Supabase not configured" }, { status: 500 });
+      }
+      const campusId = CAMPUS_ID_BY_NAME[session.campus];
+      
+      const { data: clearance } = await supabase
+        .from("clearances")
+        .select("school_year, semester")
+        .eq("campus_id", campusId)
+        .eq("clearance_type", targetClearanceType.toLowerCase())
+        .order("clearance_id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      
+      if (clearance) {
+        targetSchoolYear = clearance.school_year;
+        targetSemester = clearance.semester;
+      }
+    }
+
+    // Ensure we have school year and semester before querying
+    if (!targetSchoolYear || !targetSemester) {
+      return NextResponse.json({ 
+        data: [], 
+        campus: session.campus,
+        schoolYear: null,
+        semester: null,
+        clearanceType: targetClearanceType,
+        availablePeriods: []
+      });
     }
 
     let students = await listMonitoringStudentsDirect(
       session.campus,
       targetSchoolYear,
       targetSemester,
-      clearanceType
+      targetClearanceType
     );
 
     // Apply filters
@@ -111,7 +154,7 @@ export async function GET(req: NextRequest) {
       campus: session.campus,
       schoolYear: targetSchoolYear,
       semester: targetSemester,
-      clearanceType,
+      clearanceType: targetClearanceType,
       availablePeriods
     });
   } catch (error) {

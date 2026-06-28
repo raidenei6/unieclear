@@ -29,6 +29,13 @@ interface CreateClearanceViewProps {
   officesWithHeads: { officeKey: string; title: string; headName: string }[];
   clearanceTypes: { type_id: number; type_name: string; description: string | null }[];
   existingClearance: ClearanceCycle | null;
+  availableStaff?: Array<{
+    ismisId: number | string;
+    name: string;
+    office: string | null;
+    officeTitle?: string | null;
+    role: string;
+  }>;
   onCreateClearance: (data: {
     schoolYear: string;
     semester: string;
@@ -65,6 +72,7 @@ export function CreateClearanceView({
   officesWithHeads,
   clearanceTypes,
   existingClearance,
+  availableStaff = [],
   onCreateClearance,
   onUpdateClearance,
   onPreviewRoster,
@@ -76,6 +84,7 @@ export function CreateClearanceView({
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [searchQueries, setSearchQueries] = useState<Record<string, string>>({});
 
   const isUpdateMode = existingClearance !== null;
 
@@ -168,7 +177,7 @@ export function CreateClearanceView({
     );
   };
 
-  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string) => {
+  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[]) => {
     setClearanceSections((prev) =>
       prev.map((section) => {
         if (section.id === sectionId) {
@@ -176,7 +185,7 @@ export function CreateClearanceView({
             if (i === index) {
               const updated = { ...r, [field]: value };
               // If office key is changed, auto-populate head name
-              if (field === "officeKey") {
+              if (field === "officeKey" && typeof value === "string") {
                 const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
                 if (officeWithHead) {
                   updated.headName = officeWithHead.headName;
@@ -613,6 +622,59 @@ export function CreateClearanceView({
                             placeholder="e.g. Juan dela Cruz"
                             className="max-w-md"
                           />
+                        </div>
+                        <div>
+                          <label className="block text-xs mb-1">Countersigners (optional)</label>
+                          <Input
+                            placeholder="Search countersigners..."
+                            className="max-w-md mb-2"
+                            value={searchQueries[`${section.id}-${index}`] || ''}
+                            onChange={(e) => {
+                              setSearchQueries(prev => ({
+                                ...prev,
+                                [`${section.id}-${index}`]: e.target.value
+                              }));
+                            }}
+                          />
+                          <div className="border rounded p-3 max-w-md max-h-[200px] overflow-y-auto">
+                            <div className="space-y-2">
+                              {availableStaff
+                                .filter(staff => {
+                                  const search = searchQueries[`${section.id}-${index}`]?.toLowerCase() || '';
+                                  const name = staff.name.toLowerCase();
+                                  const office = (staff.officeTitle || staff.office || '').toLowerCase();
+                                  const role = staff.role.toLowerCase();
+                                  return name.includes(search) || office.includes(search) || role.includes(search);
+                                })
+                                .map((staff) => (
+                                <label key={staff.ismisId} className="flex items-center gap-2 cursor-pointer hover:bg-gray-50 p-2 rounded">
+                                  <input
+                                    type="checkbox"
+                                    checked={role.countersignerIsmisIds?.includes(Number(staff.ismisId)) || false}
+                                    onChange={(e) => {
+                                      const currentIds = role.countersignerIsmisIds || [];
+                                      const staffId = Number(staff.ismisId);
+                                      if (e.target.checked) {
+                                        handleRoleChange(section.id, index, "countersignerIsmisIds", [...currentIds, staffId]);
+                                      } else {
+                                        handleRoleChange(section.id, index, "countersignerIsmisIds", currentIds.filter(id => id !== staffId));
+                                      }
+                                    }}
+                                    className="rounded border-gray-300"
+                                  />
+                                  <div className="flex-1">
+                                    <div className="text-sm font-medium">{staff.name}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                      {staff.officeTitle || staff.office || 'No office'} • {staff.role}
+                                    </div>
+                                  </div>
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-1">
+                            {role.countersignerIsmisIds?.length || 0} countersigner(s) selected
+                          </p>
                         </div>
                       </div>
 

@@ -57,6 +57,7 @@ interface OfficeDashboardViewProps {
   ) => Promise<void>;
   onClearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onUnclearAll: (clearanceId: number, officeKey: string) => Promise<void>;
+  onCheckClearableBySDS: (evaluationId: number) => Promise<{ clearable: boolean; pendingOffices?: string[] }>;
 }
 
 export function OfficeDashboardView({
@@ -75,6 +76,7 @@ export function OfficeDashboardView({
   onSaveEvaluation,
   onClearAll,
   onUnclearAll,
+  onCheckClearableBySDS,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -104,8 +106,13 @@ export function OfficeDashboardView({
     }
   }
   
-  const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear;
-  const finalSemester = selectedSemesterParam || parsedSemester;
+  // Prioritize active clearance over URL params if there's an active clearance
+  const finalSchoolYear = activeClearance 
+    ? activeClearance.schoolYear 
+    : (selectedSchoolYearParam || parsedSchoolYear);
+  const finalSemester = activeClearance 
+    ? activeClearance.semester 
+    : (selectedSemesterParam || parsedSemester);
   
   const filteredClearances = (finalSchoolYear || finalSemester) && officeClearances
     ? officeClearances.filter(c => 
@@ -113,23 +120,41 @@ export function OfficeDashboardView({
         (!finalSemester || c.semester === finalSemester)
       )
     : officeClearances;
+
+  // Use filteredClearances directly - if empty, show empty state
+  const displayClearances = filteredClearances;
   
   const [selectedClearance, setSelectedClearance] = useState(
-    filteredClearances && filteredClearances.length > 0
-      ? filteredClearances[0]
+    displayClearances && displayClearances.length > 0
+      ? displayClearances[0]
       : null
   );
 
   // Automatically select the first clearance when year/semester changes and reload data
   useEffect(() => {
-    if (filteredClearances && filteredClearances.length > 0) {
-      setSelectedClearance(filteredClearances[0]);
+    if (displayClearances && displayClearances.length > 0) {
+      // If there's an active clearance, try to select the matching one
+      let clearanceToSelect = displayClearances[0];
+      if (activeClearance) {
+        const matchingClearance = displayClearances.find(c =>
+          c.schoolYear === activeClearance.schoolYear &&
+          c.semester === activeClearance.semester &&
+          c.clearanceType === activeClearance.clearanceType
+        );
+        if (matchingClearance) {
+          clearanceToSelect = matchingClearance;
+        }
+      }
+      setSelectedClearance(clearanceToSelect);
       // Reload data with the selected clearance
       startTransition(() => {
-        router.push(`/office/dashboard?clearanceId=${filteredClearances[0].clearanceId}&schoolYear=${filteredClearances[0].schoolYear}&semester=${filteredClearances[0].semester}`, { scroll: false });
+        router.push(`/office/dashboard?clearanceId=${clearanceToSelect.clearanceId}&schoolYear=${clearanceToSelect.schoolYear}&semester=${clearanceToSelect.semester}`, { scroll: false });
       });
+    } else if (activeClearance && !(finalSchoolYear || finalSemester)) {
+      // If no clearances for active period and no manual selection, clear the selection
+      setSelectedClearance(null);
     }
-  }, [finalSchoolYear, finalSemester]);
+  }, [finalSchoolYear, finalSemester, activeClearance?.schoolYear ?? '', activeClearance?.semester ?? '', activeClearance?.clearanceType ?? '']);
 
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
     setSelectedClearance(clearance);
@@ -144,6 +169,8 @@ export function OfficeDashboardView({
   const [isSaving, startSaveTransition] = useTransition();
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
+  const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
+  const [isCheckingClearable, setIsCheckingClearable] = useState(false);
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -181,6 +208,34 @@ export function OfficeDashboardView({
     setStudents(initialStudents);
     setSelectedStudent(null);
   }, [initialStudents]);
+
+  // Check clearable status for SDS office
+  useEffect(() => {
+    const checkClearableStatus = async () => {
+      if (officeKey !== "student_development_services") {
+        setClearableStatuses({});
+        return;
+      }
+
+      setIsCheckingClearable(true);
+      const statuses: Record<number, boolean> = {};
+
+      for (const student of initialStudents) {
+        try {
+          const result = await onCheckClearableBySDS(student.id);
+          statuses[student.id] = result.clearable;
+        } catch (error) {
+          // On error, default to clearable
+          statuses[student.id] = true;
+        }
+      }
+
+      setClearableStatuses(statuses);
+      setIsCheckingClearable(false);
+    };
+
+    checkClearableStatus();
+  }, [initialStudents, officeKey, onCheckClearableBySDS]);
 
   const pushPeriod = (schoolYear: string, semester: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -327,6 +382,63 @@ export function OfficeDashboardView({
         </div>
       </div>
 
+      {/* Campus-wide Active Clearance */}
+      {activeClearance && (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
+          <CardHeader>
+            <CardTitle className="text-lg">Current Active Clearances</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center gap-4 mb-4">
+              <div className="flex-1">
+                <div className="text-sm text-[#4a4452]">
+                  School Year: <span className="font-medium">{activeClearance.schoolYear}</span>
+                </div>
+                <div className="text-sm text-[#4a4452]">
+                  Semester: <span className="font-medium">{activeClearance.semester}</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-3 flex-wrap">
+              {(activeClearance as any).allActiveClearances?.map((c: any) => (
+                <div
+                  key={c.id}
+                  className={`px-4 py-2 rounded-lg border-2 ${
+                    officeClearances.some(oc => 
+                      oc.schoolYear === c.schoolYear && 
+                      oc.semester === c.semester &&
+                      oc.clearanceType === c.clearanceType
+                    )
+                      ? "bg-[#4b1d8f]/10 border-[#4b1d8f]"
+                      : "bg-gray-50 border-gray-300"
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Badge variant="active" className="text-xs font-bold">ACTIVE</Badge>
+                    <span className="text-sm font-semibold text-[#271900]">
+                      {c.clearanceType.replace('_', ' ').toUpperCase()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {officeClearances.length > 0 && !(activeClearance as any).allActiveClearances?.some((c: any) => 
+              officeClearances.some(oc => 
+                oc.schoolYear === c.schoolYear && 
+                oc.semester === c.semester &&
+                oc.clearanceType === c.clearanceType
+              )
+            ) && (
+              <div className="mt-3 p-2 bg-yellow-50 border border-yellow-200 rounded">
+                <p className="text-xs text-yellow-800">
+                  ⚠️ This office is not assigned to any of the current active clearances. Contact your registrar to assign this office to a clearance.
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Clearance Cards */}
       {filteredClearances && filteredClearances.length > 0 && (
         <div className="mb-6 sticky top-16 bg-white z-10 py-2">
@@ -348,6 +460,21 @@ export function OfficeDashboardView({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Empty state when office has no clearances for active period */}
+      {activeClearance && (!filteredClearances || filteredClearances.length === 0) && !(finalSchoolYear || finalSemester) && (
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
+          <CardContent className="py-12 flex flex-col items-center text-center gap-3">
+            <ClipboardX className="w-12 h-12 text-[#7b7483]" />
+            <p className="text-lg font-bold text-[#271900]">
+              No Clearances for Active Period
+            </p>
+            <p className="text-sm text-[#4a4452] max-w-md">
+              {officeName} is not assigned to any clearance for the active period ({activeClearance.schoolYear} · Semester {activeClearance.semester}). Contact your registrar to assign this office to a clearance for this period.
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* Empty state when no clearances */}
@@ -564,16 +691,26 @@ export function OfficeDashboardView({
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleQuickClear(student)}
-                              disabled={student.id < 0 || isHistorical}
-                              className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
-                              title="Clear student"
-                            >
-                              <Check className="h-5 w-5" />
-                            </Button>
+                            {/* Only show clear button if: not SDS office, or SDS office and student is clearable */}
+                            {officeKey !== "student_development_services" || clearableStatuses[student.id] !== false ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleQuickClear(student)}
+                                disabled={student.id < 0 || isHistorical || isCheckingClearable}
+                                className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
+                                title="Clear student"
+                              >
+                                <Check className="h-5 w-5" />
+                              </Button>
+                            ) : (
+                              <div
+                                className="p-2 text-gray-400 rounded-full inline-flex items-center justify-center"
+                                title="Student cannot be cleared yet - other offices must clear first"
+                              >
+                                <Check className="h-5 w-5" />
+                              </div>
+                            )}
                             <Button
                               variant="ghost"
                               size="sm"

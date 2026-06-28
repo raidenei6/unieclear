@@ -12,6 +12,7 @@ const clearanceRoleField = z.object({
   officeKey: z.string().min(1, "Role key is required"),
   title: z.string().min(1, "Role title is required"),
   headName: z.string().optional(),
+  countersignerIsmisIds: z.array(z.number()).optional(),
 });
 
 export const CreateClearanceSchema = z

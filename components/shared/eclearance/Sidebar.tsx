@@ -34,6 +34,8 @@ interface SidebarProps {
   mobileOpen?: boolean;
   /** Called to dismiss the drawer (backdrop tap / nav / logout). */
   onClose?: () => void;
+  /** Whether user is assigned as a countersigner */
+  isCountersigner?: boolean;
 }
 
 export const MENU: Partial<
@@ -78,9 +80,17 @@ export const MENU: Partial<
   ],
 };
 
-export function Sidebar({ role, userName, campus, designation, onSignOut, mobileOpen = false, onClose }: SidebarProps) {
+export function Sidebar({ role, userName, campus, designation, onSignOut, mobileOpen = false, onClose, isCountersigner }: SidebarProps) {
   const pathname = usePathname();
-  const menuItems = MENU[role] ?? [];
+  let menuItems = MENU[role] ?? [];
+
+  // Add countersigner link to office menu if user is assigned as countersigner
+  if (role === "office" && isCountersigner) {
+    menuItems = [
+      ...menuItems,
+      { href: "/countersigner/dashboard", label: "Countersigner Dashboard", icon: CheckCircle },
+    ];
+  }
 
   // Hide scrollbar for all browsers
   useEffect(() => {

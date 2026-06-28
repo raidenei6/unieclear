@@ -13,9 +13,11 @@ const VALID_ROLES = new Set<string>(Object.values(ROLES));
 
 // Roles that actually have a dashboard route built today. A multi-role user is
 // routed to the highest-priority one they hold so they never land on a
-// not-yet-built dashboard (which 404s). Office wins for the clearance system.
+// not-yet-built dashboard (which 404s). Office wins for clearance system,
+// then countersigner as a secondary role.
 const ROUTABLE_ROLE_PRIORITY: readonly Role[] = [
   ROLES.OFFICE,
+  ROLES.COUNTERSIGNER,
   ROLES.REGISTRAR,
   ROLES.ADMIN,
 ];
@@ -42,7 +44,7 @@ async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null
 
   // `users.auth_user_id` and `user_roles.user_id`
   // all point at the auth identity (profiles.id === auth user id).
-  const [usersRes, rolesRes, designationsRes, officesRes] = await Promise.all([
+  const [usersRes, rolesRes, designationsRes, officesRes, countersignerRes] = await Promise.all([
     admin
       .from("users")
       .select("user_id, username, email, role, first_name, middle_name, last_name, campus_id, office, ismis_id, designation_id")
@@ -51,16 +53,29 @@ async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null
     admin.from("user_roles").select("role").eq("user_id", user.id),
     admin.from("designations").select("designation_id, display_name"),
     admin.from("offices").select("office_key, title"),
+    admin.from("users").select("ismis_id").eq("auth_user_id", user.id).maybeSingle(),
   ]);
 
   const userRow = usersRes.data;
   const roleRows = rolesRes.data ?? [];
   const designations = designationsRes.data ?? [];
   const offices = officesRes.data ?? [];
+  const countersignerUser = countersignerRes.data;
 
   // No row in any of the new tables — let the caller fall back to profiles.
   if (!userRow && roleRows.length === 0) {
     return null;
+  }
+
+  // Check if user is assigned as a countersigner
+  let isCountersigner = false;
+  if (countersignerUser?.ismis_id) {
+    const { data: countersignerAssignments } = await admin
+      .from("office_countersigners")
+      .select("id")
+      .eq("staff_ismis_id", countersignerUser.ismis_id)
+      .limit(1);
+    isCountersigner = (countersignerAssignments?.length ?? 0) > 0;
   }
 
   // Build designation map
@@ -102,6 +117,10 @@ async function resolveFromNewTables(user: User): Promise<NewTableIdentity | null
   // Add role from designation if valid
   if (roleFromDesignation && VALID_ROLES.has(roleFromDesignation)) {
     roleSet.add(roleFromDesignation);
+  }
+  // Add countersigner role if assigned
+  if (isCountersigner) {
+    roleSet.add(ROLES.COUNTERSIGNER);
   }
   const roles = [...roleSet];
 

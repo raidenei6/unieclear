@@ -1,5 +1,5 @@
 import { getSession } from "@/lib/auth";
-import { listOfficeStaffDirect, listOfficesDirect, listClearanceTypeTemplateDirect } from "@/lib/supabase/queries";
+import { listOfficeStaffDirect, listOfficesDirect, listClearanceTypeTemplateDirect, getActiveClearanceDirect } from "@/lib/supabase/queries";
 import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminOfficesView } from "./_components/admin-offices-view";
@@ -9,8 +9,11 @@ import {
   createOffice,
   updateOffice,
   deleteOffice,
+  deleteAllOffices,
   setClearanceTemplate,
 } from "@/lib/actions/admin-office-actions";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/shared/eclearance/Card";
+import { Badge } from "@/components/shared/eclearance/Badge";
 
 export default async function AdminOfficesPage({
   searchParams,
@@ -22,7 +25,7 @@ export default async function AdminOfficesPage({
 
   const campusId = CAMPUS_ID_BY_NAME[session!.campus];
   
-  const [staff, offices, templates] = await Promise.all([
+  const [staff, offices, templates, activeClearance] = await Promise.all([
     listOfficeStaffDirect(
       {
         q: params.q ?? undefined,
@@ -63,6 +66,7 @@ export default async function AdminOfficesPage({
         sortOrder: t.sortOrder 
       })),
     ]),
+    getActiveClearanceDirect(session!.campus),
   ]);
 
   const officeOptions = offices.map((o) => ({
@@ -85,12 +89,39 @@ export default async function AdminOfficesPage({
         officeOptions={officeOptions}
       />
 
+      {activeClearance && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Current Active Clearance</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-center gap-4">
+              <div className="flex-1">
+                <div className="flex items-center gap-2 mb-2">
+                  <Badge variant="active" className="text-xs font-bold">ACTIVE</Badge>
+                  <span className="text-sm font-semibold text-[#271900]">
+                    {activeClearance.clearance_type.replace('_', ' ').toUpperCase()}
+                  </span>
+                </div>
+                <div className="text-sm text-[#4a4452]">
+                  School Year: <span className="font-medium">{activeClearance.school_year}</span>
+                </div>
+                <div className="text-sm text-[#4a4452]">
+                  Semester: <span className="font-medium">{activeClearance.semester}</span>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <AdminOfficesMasterPanel
           initialOffices={offices}
           onCreate={createOffice}
           onUpdate={updateOffice}
           onDelete={deleteOffice}
+          onDeleteAll={deleteAllOffices}
         />
         <AdminClearanceTemplatePanel
           initialTemplates={templates}

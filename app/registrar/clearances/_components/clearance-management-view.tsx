@@ -50,12 +50,30 @@ function upsertClearance(
 ): ClearanceCycle[] {
   const next = list.map((c) => {
     if (c.id === updated.id) return updated;
-    // If activating a clearance, deactivate other clearances of the same type
+    // If activating a clearance, activate all clearances with same school year and semester
+    if (
+      updated.status === "Active" &&
+      c.campus === updated.campus &&
+      c.schoolYear === updated.schoolYear &&
+      c.semester === updated.semester
+    ) {
+      return { ...c, status: "Active" };
+    }
+    // If activating a clearance, deactivate ALL other active clearances (not in same period)
     if (
       updated.status === "Active" &&
       c.campus === updated.campus &&
       c.status === "Active" &&
-      c.clearanceType === updated.clearanceType
+      !(c.schoolYear === updated.schoolYear && c.semester === updated.semester)
+    ) {
+      return { ...c, status: "Inactive" };
+    }
+    // If deactivating a clearance, deactivate all clearances with same school year and semester
+    if (
+      updated.status === "Inactive" &&
+      c.campus === updated.campus &&
+      c.schoolYear === updated.schoolYear &&
+      c.semester === updated.semester
     ) {
       return { ...c, status: "Inactive" };
     }

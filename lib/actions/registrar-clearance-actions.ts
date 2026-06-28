@@ -339,12 +339,31 @@ export async function getClearanceById(clearanceId: number): Promise<ClearanceCy
 
     console.log("Clearance offices:", clearanceOffices);
 
+    // Fetch countersigners for each office in this clearance
+    const officeIds = clearanceOffices?.map((o: any) => o.office_id) || [];
+    const { data: countersigners, error: countersignersError } = await supabase
+      .from("office_countersigners")
+      .select("office_id, staff_ismis_id")
+      .in("office_id", officeIds);
+
+    if (countersignersError) {
+      console.warn("Failed to fetch countersigners:", countersignersError);
+    }
+
+    // Group countersigners by office_id
+    const countersignersByOffice = new Map<number, number[]>();
+    countersigners?.forEach((c: any) => {
+      const existing = countersignersByOffice.get(c.office_id) || [];
+      countersignersByOffice.set(c.office_id, [...existing, c.staff_ismis_id]);
+    });
+
     // Map database column names to TypeScript interface
     const mappedRoles = clearanceOffices?.map((office: any) => ({
       officeKey: office.office_key,
       title: office.office_name,
       headName: office.head_name || "",
       sortOrder: office.sort_order || 0,
+      countersignerIsmisIds: countersignersByOffice.get(office.office_id) || [],
     })) || [];
 
     console.log("Mapped roles:", mappedRoles);
@@ -411,24 +430,6 @@ export async function createClearanceCycle(
       );
     }
 
-    // Check for conflicting clearance types (graduating vs non-graduating)
-    if (validated.clearanceType === 'graduating' || validated.clearanceType === 'non_graduating') {
-      const conflictingType = validated.clearanceType === 'graduating' ? 'non_graduating' : 'graduating';
-      const { data: conflictingClearance } = await supabase
-        .from("clearances")
-        .select("clearance_id")
-        .eq("campus_id", campusId)
-        .eq("school_year", validated.schoolYear)
-        .eq("semester", validated.semester)
-        .eq("clearance_type", conflictingType)
-        .maybeSingle();
-
-      if (conflictingClearance) {
-        throw new Error(
-          `Cannot create ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance. A ${conflictingType.replace('_', ' ').toUpperCase()} clearance already exists for ${validated.schoolYear} Semester ${validated.semester}. Only one of graduating or non-graduating clearance can exist per period.`
-        );
-      }
-    }
 
     // Resolve the imported roster for this period BEFORE any writes, so a missing
     // roster fails fast without leaving a half-created clearance behind.
@@ -535,12 +536,48 @@ export async function createClearanceCycle(
       };
     });
 
-    const { error: officesError } = await supabase
+    const { error: officesError, data: createdOffices } = await supabase
       .from("clearance_offices")
-      .insert(officeInserts);
+      .insert(officeInserts)
+      .select();
 
     if (officesError) {
       throw new Error(`Failed to create office slots: ${officesError.message}`);
+    }
+
+    // Assign countersigners to offices if provided
+    if (createdOffices && createdOffices.length > 0) {
+      const countersignerInserts: Array<{
+        office_id: number;
+        staff_ismis_id: number;
+        assigned_by: string;
+      }> = [];
+
+      for (let i = 0; i < validated.roles.length; i++) {
+        const role = validated.roles[i] as ClearanceRoleLine;
+        const office = createdOffices[i];
+        
+        if (role.countersignerIsmisIds && role.countersignerIsmisIds.length > 0) {
+          const session = await getSession();
+          for (const countersignerIsmisId of role.countersignerIsmisIds) {
+            countersignerInserts.push({
+              office_id: office.office_id,
+              staff_ismis_id: countersignerIsmisId,
+              assigned_by: session?.uid || '',
+            });
+          }
+        }
+      }
+
+      if (countersignerInserts.length > 0) {
+        const { error: countersignersError } = await supabase
+          .from("office_countersigners")
+          .insert(countersignerInserts);
+
+        if (countersignersError) {
+          throw new Error(`Failed to assign countersigners: ${countersignersError.message}`);
+        }
+      }
     }
 
     // Create student clearance records
@@ -662,26 +699,6 @@ export async function updateClearanceCycle(
       );
     }
 
-    // Check for conflicting clearance types (graduating vs non-graduating)
-    if (validated.clearanceType === 'graduating' || validated.clearanceType === 'non_graduating') {
-      const conflictingType = validated.clearanceType === 'graduating' ? 'non_graduating' : 'graduating';
-      const { data: conflictingClearance } = await supabase
-        .from("clearances")
-        .select("clearance_id")
-        .eq("campus_id", campusId)
-        .eq("school_year", validated.schoolYear)
-        .eq("semester", validated.semester)
-        .eq("clearance_type", conflictingType)
-        .neq("clearance_id", validated.id)
-        .maybeSingle();
-
-      if (conflictingClearance) {
-        throw new Error(
-          `Cannot update to ${validated.clearanceType.replace('_', ' ').toUpperCase()} clearance. A ${conflictingType.replace('_', ' ').toUpperCase()} clearance already exists for ${validated.schoolYear} Semester ${validated.semester}. Only one of graduating or non-graduating clearance can exist per period.`
-        );
-      }
-    }
-
     const { data: clearance, error } = await supabase
       .from("clearances")
       .update({
@@ -763,12 +780,58 @@ export async function updateClearanceCycle(
         };
       });
 
-      const { error: officesError } = await supabase
+      const { error: officesError, data: createdOffices } = await supabase
         .from("clearance_offices")
-        .insert(officeInserts);
+        .insert(officeInserts)
+        .select();
 
       if (officesError) {
         throw new Error(`Failed to update office slots: ${officesError.message}`);
+      }
+
+      // Delete existing countersigner assignments for this clearance
+      const { error: deleteCountersignersError } = await supabase
+        .from("office_countersigners")
+        .delete()
+        .in("office_id", (createdOffices ?? []).map((o) => o.office_id));
+
+      if (deleteCountersignersError) {
+        throw new Error(`Failed to delete existing countersigners: ${deleteCountersignersError.message}`);
+      }
+
+      // Assign countersigners to offices if provided
+      if (createdOffices && createdOffices.length > 0) {
+        const countersignerInserts: Array<{
+          office_id: number;
+          staff_ismis_id: number;
+          assigned_by: string;
+        }> = [];
+
+        for (let i = 0; i < validated.roles.length; i++) {
+          const role = validated.roles[i] as ClearanceRoleLine;
+          const office = createdOffices[i];
+          
+          if (role.countersignerIsmisIds && role.countersignerIsmisIds.length > 0) {
+            const session = await getSession();
+            for (const countersignerIsmisId of role.countersignerIsmisIds) {
+              countersignerInserts.push({
+                office_id: office.office_id,
+                staff_ismis_id: countersignerIsmisId,
+                assigned_by: session?.uid || '',
+              });
+            }
+          }
+        }
+
+        if (countersignerInserts.length > 0) {
+          const { error: countersignersError } = await supabase
+            .from("office_countersigners")
+            .insert(countersignerInserts);
+
+          if (countersignersError) {
+            throw new Error(`Failed to assign countersigners: ${countersignersError.message}`);
+          }
+        }
       }
 
       // Get all student clearances for this clearance
@@ -860,10 +923,10 @@ export async function setClearanceCycleStatus(
   try {
     const campusId = await getCampusId(campus);
 
-    // Get the clearance type of the clearance being activated
+    // Get the clearance details of the clearance being activated
     const { data: targetClearance } = await supabase
       .from("clearances")
-      .select("clearance_type")
+      .select("clearance_type, school_year, semester")
       .eq("clearance_id", clearanceId)
       .eq("campus_id", campusId)
       .single();
@@ -873,14 +936,29 @@ export async function setClearanceCycleStatus(
     }
 
     if (active) {
-      // Deactivate other active clearances of the same type
+      // Deactivate ALL other active clearances (not in the same school year and semester)
       await supabase
         .from("clearances")
         .update({ status: "closed" })
         .eq("campus_id", campusId)
         .eq("status", "open")
-        .eq("clearance_type", targetClearance.clearance_type)
-        .neq("clearance_id", clearanceId);
+        .or(`school_year.neq.${targetClearance.school_year},semester.neq.${targetClearance.semester}`);
+
+      // Activate all clearances with the same school year and semester
+      await supabase
+        .from("clearances")
+        .update({ status: "open" })
+        .eq("campus_id", campusId)
+        .eq("school_year", targetClearance.school_year)
+        .eq("semester", targetClearance.semester);
+    } else {
+      // Deactivate all clearances with the same school year and semester
+      await supabase
+        .from("clearances")
+        .update({ status: "closed" })
+        .eq("campus_id", campusId)
+        .eq("school_year", targetClearance.school_year)
+        .eq("semester", targetClearance.semester);
     }
 
     const { data: clearance, error } = await supabase

@@ -244,11 +244,52 @@ export async function listOfficeStaffDirect(
   campusScope?: string
 ): Promise<AdminUser[]> {
   const users = await listAdminUsersDirect(filters, campusScope);
-  // Show office staff AND registrars on the Offices page. Both are campus staff
-  // managed here; only students/campus-admins are excluded.
+  // Fetch offices to map office keys to titles
+  const supabase = createAdminClient();
+  if (!supabase) {
+    return users.filter((u) => {
+      const role = u.role.toLowerCase();
+      const isStaff = !role.includes("student") && !role.includes("campus_admin");
+      const hasUECS = u.systemAccess?.includes("uecs");
+      return isStaff && hasUECS;
+    });
+  }
+
+  // Fetch all offices without campus filter to ensure we get all possible office keys
+  const { data: offices } = await supabase.from("offices").select("office_key, title");
+  const officeMap = new Map((offices ?? []).map((o: any) => [o.office_key, o.title]));
+
+  // Show all staff (excluding students and campus admins) who have UECS access
   return users.filter((u) => {
     const role = u.role.toLowerCase();
-    return role.includes("office") || role.includes("registrar");
+    const isStaff = !role.includes("student") && !role.includes("campus_admin");
+    const hasUECS = u.systemAccess?.includes("uecs");
+    return isStaff && hasUECS;
+  }).map((u) => {
+    const mappedTitle = u.office ? officeMap.get(u.office) : null;
+    return {
+      ...u,
+      officeTitle: mappedTitle || u.office
+    };
+  });
+}
+
+export async function listAllStaffWithUECSAccess(
+  filters: {
+    q?: string;
+    campus?: string;
+    status?: string;
+    office?: string;
+  },
+  campusScope?: string
+): Promise<AdminUser[]> {
+  const users = await listAdminUsersDirect(filters, campusScope);
+  // Show all staff (excluding students) who have UECS access
+  return users.filter((u) => {
+    const role = u.role.toLowerCase();
+    const isStaff = !role.includes("student") && !role.includes("campus_admin");
+    const hasUECS = u.systemAccess?.includes("uecs");
+    return isStaff && hasUECS;
   });
 }
 
@@ -688,12 +729,16 @@ export async function listMonitoringStudentsDirect(
     query = query.eq("clearance_type", clearanceType);
   }
   
+  console.log(`Querying clearances for campus=${campusName}, schoolYear=${schoolYear}, semester=${semester}, clearanceType=${clearanceType}`);
+  
   const { data: clearances, error: clearanceError } = await query
     .order("clearance_id", { ascending: false });
 
   if (clearanceError) {
     throw new Error(`Failed to fetch clearance: ${clearanceError.message}`);
   }
+
+  console.log(`Found ${clearances?.length || 0} clearances:`, clearances);
 
   if (!clearances || clearances.length === 0) {
     // Log available clearances for debugging
@@ -703,7 +748,7 @@ export async function listMonitoringStudentsDirect(
       .eq("campus_id", campusId)
       .order("school_year", { ascending: false });
     
-    console.error(`No clearance found for campus=${campusName} (id=${campusId}), schoolYear=${schoolYear}, semester=${semester}`);
+    console.error(`No clearance found for campus=${campusName} (id=${campusId}), schoolYear=${schoolYear}, semester=${semester}, clearanceType=${clearanceType}`);
     console.error(`Available clearances:`, allClearances);
     
     return []; // No clearance for this period
@@ -729,7 +774,11 @@ export async function listMonitoringStudentsDirect(
         office_id,
         status,
         cleared_at,
-        remarks
+        remarks,
+        countersign_status,
+        countersigned_at,
+        countersigned_by,
+        countersign_remarks
       )
     `)
     .in("clearance_id", clearanceIds);
@@ -802,11 +851,15 @@ export async function listMonitoringStudentsDirect(
         officeId: s.office_id,
         officeKey: officeInfo?.officeKey ?? "",
         officeName: officeInfo?.officeName ?? "Unknown Office",
-        status: s.status === "cleared" ? "Cleared" : 
-                s.status === "not_cleared" ? "Not Cleared" : 
+        status: s.status === "cleared" ? "Cleared" :
+                s.status === "not_cleared" ? "Not Cleared" :
                 s.status === "hold" ? "Hold" : "Pending",
         clearedAt: s.cleared_at,
         remarks: s.remarks,
+        countersignStatus: s.countersign_status,
+        countersignedAt: s.countersigned_at,
+        countersignedBy: s.countersigned_by,
+        countersignRemarks: s.countersign_remarks,
       };
     });
 
@@ -829,6 +882,38 @@ export async function listMonitoringStudentsDirect(
       officeStatuses,
     };
   });
+}
+
+/**
+ * Gets the active clearance for a campus (status = 'open')
+ */
+export async function getActiveClearanceDirect(
+  campusName: string
+): Promise<{ clearance_id: number; school_year: string; semester: string; clearance_type: string } | null> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data: clearance, error } = await supabase
+    .from("clearances")
+    .select("clearance_id, school_year, semester, clearance_type")
+    .eq("campus_id", campusId)
+    .eq("status", "open")
+    .order("clearance_id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to fetch active clearance: ${error.message}`);
+  }
+
+  return clearance;
 }
 
 /**
@@ -1290,6 +1375,18 @@ export async function listOfficeEvaluationsDirect(
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
+  // Get all campus-wide active clearances (status = 'open')
+  const { data: campusActiveClearances, error: activeError } = await supabase
+    .from("clearances")
+    .select("clearance_id, school_year, semester, clearance_type")
+    .eq("campus_id", campusId)
+    .eq("status", "open")
+    .order("clearance_id", { ascending: false });
+
+  if (activeError) {
+    throw new Error(`Failed to fetch active clearances: ${activeError.message}`);
+  }
+
   // Get all clearance periods for the campus first
   const { data: periods, error: periodsError } = await supabase
     .from("clearances")
@@ -1588,6 +1685,9 @@ export async function listOfficeEvaluationsDirect(
         status: holdRemarks ? "hold" : status.status,
         remarks: holdRemarks || status.remarks,
         clearanceType: clearanceStudentData.clearanceType,
+        countersignStatus: status.countersign_status,
+        countersignedAt: status.countersigned_at,
+        countersignRemarks: status.countersign_remarks,
       };
     })
     .filter((s: any): s is NonNullable<typeof s> => s !== null);
@@ -1611,16 +1711,225 @@ export async function listOfficeEvaluationsDirect(
       cleared: 0,
     } : null,
     students,
-    activeClearance: clearance ? {
+    activeClearance: campusActiveClearances && campusActiveClearances.length > 0 ? {
+      id: Number(campusActiveClearances[0].clearance_id),
+      schoolYear: campusActiveClearances[0].school_year,
+      semester: campusActiveClearances[0].semester,
+      campus: campusName,
+      status: "Active",
+      students: 0,
+      cleared: 0,
+      clearanceType: campusActiveClearances[0].clearance_type,
+      allActiveClearances: campusActiveClearances.map(c => ({
+        id: Number(c.clearance_id),
+        schoolYear: c.school_year,
+        semester: c.semester,
+        clearanceType: c.clearance_type,
+      })),
+    } : null,
+    periods: allPeriods,
+    canEdit: clearance?.status === "open",
+    isRosterPreview: false,
+  };
+}
+
+/**
+ * Fetch evaluations for a countersigner - similar to office evaluations but
+ * only shows students who need countersign approval for the offices they're assigned to.
+ */
+export async function listCountersignerEvaluationsDirect(
+  campusName: string,
+  officeKey: string,
+  userId: string,
+  options: { schoolYear?: string; semester?: string; clearanceId?: number } = {}
+) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  // Get the user's ismis_id from users table
+  const { data: user, error: userError } = await supabase
+    .from("users")
+    .select("ismis_id")
+    .eq("auth_user_id", userId)
+    .maybeSingle();
+
+  if (userError || !user) {
+    throw new Error("User not found");
+  }
+
+  // Get all offices where this user is assigned as a countersigner
+  const { data: countersignerAssignments, error: assignmentsError } = await supabase
+    .from("office_countersigners")
+    .select("office_id")
+    .eq("staff_ismis_id", user.ismis_id);
+
+  if (assignmentsError) {
+    throw new Error(`Failed to fetch countersigner assignments: ${assignmentsError.message}`);
+  }
+
+  const officeIds = (countersignerAssignments ?? []).map((a: any) => a.office_id);
+
+  if (officeIds.length === 0) {
+    // User is not assigned as a countersigner to any office
+    return {
+      clearance: null,
+      students: [],
+      activeClearance: null,
+      periods: [],
+      canEdit: false,
+      isRosterPreview: false,
+    };
+  }
+
+  // Get clearance for the campus
+  let clearanceQuery = supabase
+    .from("clearances")
+    .select("*")
+    .eq("campus_id", campusId);
+
+  if (options.clearanceId) {
+    clearanceQuery = clearanceQuery.eq("clearance_id", options.clearanceId);
+  } else {
+    if (options.schoolYear) {
+      clearanceQuery = clearanceQuery.eq("school_year", options.schoolYear);
+    }
+    if (options.semester) {
+      clearanceQuery = clearanceQuery.eq("semester", options.semester);
+    }
+  }
+
+  const { data: clearance, error: clearanceError } = await clearanceQuery.limit(1).maybeSingle();
+
+  if (clearanceError && clearanceError.code !== "PGRST116") {
+    throw new Error(`Failed to fetch clearance: ${clearanceError.message}`);
+  }
+
+  if (!clearance) {
+    return {
+      clearance: null,
+      students: [],
+      activeClearance: null,
+      periods: [],
+      canEdit: false,
+      isRosterPreview: false,
+    };
+  }
+
+  // Get student clearance statuses for the offices this user countersigns
+  const { data: statuses, error: statusesError } = await supabase
+    .from("student_clearance_statuses")
+    .select("*")
+    .in("office_id", officeIds);
+
+  if (statusesError) {
+    throw new Error(`Failed to fetch statuses: ${statusesError.message}`);
+  }
+
+  // Resolve student_clearances -> students for the fetched statuses
+  const clearanceIds = Array.from(
+    new Set((statuses ?? []).map((s: any) => s.student_clearance_id).filter((v: any) => v != null))
+  );
+
+  const { data: studentClearances, error: scError } = clearanceIds.length
+    ? await supabase
+        .from("student_clearances")
+        .select("student_clearance_id, school_id, clearance_id")
+        .in("student_clearance_id", clearanceIds)
+    : { data: [], error: null };
+
+  if (scError) {
+    throw new Error(`Failed to fetch student clearances: ${scError.message}`);
+  }
+
+  const schoolIds = Array.from(
+    new Set((studentClearances ?? []).map((sc: any) => sc.school_id).filter((v: any) => v != null))
+  );
+
+  const { data: studentRows, error: studentsError } = schoolIds.length
+    ? await supabase
+        .from("students")
+        .select("school_id, last_name, first_name, middle_name, college, course, year_level")
+        .in("school_id", schoolIds)
+    : { data: [], error: null };
+
+  if (studentsError) {
+    throw new Error(`Failed to fetch students: ${studentsError.message}`);
+  }
+
+  // Get office names for the offices this user countersigns
+  const { data: officeRows, error: officesError } = await supabase
+    .from("clearance_offices")
+    .select("office_id, office_name")
+    .in("office_id", officeIds);
+
+  if (officesError) {
+    throw new Error(`Failed to fetch offices: ${officesError.message}`);
+  }
+
+  const officeMap = new Map((officeRows ?? []).map((o: any) => [o.office_id, o.office_name]));
+  const studentMap = new Map((studentRows ?? []).map((s: any) => [String(s.school_id), s]));
+
+  // Build students array with countersign information
+  const students = (statuses ?? []).map((s: any) => {
+    const sc = studentClearances?.find((sc: any) => sc.student_clearance_id === s.student_clearance_id);
+    const student = sc ? studentMap.get(String(sc.school_id)) : null;
+    
+    return {
+      id: s.id,
+      studentId: student ? String(student.school_id) : "",
+      name: student ? `${student.first_name} ${student.last_name}` : "",
+      course: student?.course ?? "",
+      year: student?.year_level ?? "",
+      status: s.countersign_status || "pending",
+      remarks: s.countersign_remarks || "",
+      officeName: officeMap.get(s.office_id) || "",
+      officeId: s.office_id,
+      countersignedAt: s.countersigned_at,
+      countersignedBy: s.countersigned_by,
+    };
+  });
+
+  // Get periods
+  const { data: periods, error: periodsError } = await supabase
+    .from("clearances")
+    .select("clearance_id, school_year, semester, status")
+    .eq("campus_id", campusId)
+    .order("created_at", { ascending: false });
+
+  if (periodsError) {
+    throw new Error(`Failed to fetch periods: ${periodsError.message}`);
+  }
+
+  const mappedPeriods = (periods ?? []).map((p: any) => ({
+    id: Number(p.clearance_id),
+    schoolYear: p.school_year,
+    semester: p.semester,
+    campus: campusName,
+    status: p.status === "open" ? "Active" : "Inactive",
+    students: 0,
+    cleared: 0,
+  }));
+
+  return {
+    clearance: clearance ? {
       id: Number(clearance.clearance_id),
       schoolYear: clearance.school_year,
       semester: clearance.semester,
       campus: campusName,
       status: clearance.status === "open" ? "Active" : "Inactive",
-      students: clearanceStudentCount,
+      students: 0,
       cleared: 0,
     } : null,
-    periods: allPeriods,
+    students,
+    activeClearance: null,
+    periods: mappedPeriods,
     canEdit: clearance?.status === "open",
     isRosterPreview: false,
   };
@@ -1981,6 +2290,9 @@ export async function getStudentClearanceDirect(
       remarks: "",
       clearedDate: null,
       headName: co.head_name,
+      countersignStatus: undefined as "pending" | "countersigned" | "not_cleared" | undefined,
+      countersignedAt: null,
+      countersignRemarks: null,
     }));
 
     officesByClearance[clearanceId] = offices;
@@ -2027,6 +2339,18 @@ export async function getStudentClearanceDirect(
         }
       }
       const clearedDate = statusUpper === "Cleared" ? (status?.cleared_at ?? null) : null;
+      
+      // Add countersign information
+      let countersignStatus: "pending" | "countersigned" | "not_cleared" | undefined = undefined;
+      let countersignedAt: string | null = null;
+      let countersignRemarks: string | null = null;
+      
+      if (status?.countersign_status) {
+        countersignStatus = status.countersign_status;
+        countersignedAt = status.countersigned_at;
+        countersignRemarks = status.countersign_remarks;
+      }
+      
       return {
         id: Number(co.office_id),
         name: co.office_name,
@@ -2034,6 +2358,9 @@ export async function getStudentClearanceDirect(
         remarks: status?.remarks ?? "",
         clearedDate,
         headName: co.head_name ?? "",
+        countersignStatus,
+        countersignedAt,
+        countersignRemarks,
       };
     });
 

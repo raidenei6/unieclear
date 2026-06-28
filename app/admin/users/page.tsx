@@ -1,5 +1,5 @@
 import { createUser, deleteUser, deleteAllUsers } from "@/lib/actions/admin-user-actions";
-import { getSession } from "@/lib/auth";
+import { requireSession, ROLES } from "@/lib/auth";
 import { listAdminUsersDirect, listDepartmentsDirect, listOfficesDirect, listRanksDirect, listRolesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import type { AdminUser } from "@/types/eclearance";
 import { AdminUsersPageView } from "./_components/admin-users-page-view";
@@ -9,8 +9,11 @@ export default async function AdminUsersPage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const session = await getSession();
-  const assignedCampus = session!.campus;
+  const session = await requireSession();
+  if (session.role !== ROLES.ADMIN) {
+    throw new Error("Forbidden");
+  }
+  const assignedCampus = session.campus;
   const params = await searchParams;
 
   const [users, offices, departments, ranks, roles, designations] = await Promise.all([

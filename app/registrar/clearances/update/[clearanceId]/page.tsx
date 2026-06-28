@@ -9,7 +9,7 @@ import {
   saveClearanceTemplate,
   deleteSavedTemplate,
 } from "@/lib/actions/registrar-clearance-actions";
-import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect } from "@/lib/supabase/queries";
+import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect, listOfficeStaffDirect } from "@/lib/supabase/queries";
 import { UpdateClearanceView } from "./_components/update-clearance-view";
 
 export default async function UpdateClearancePage({
@@ -25,6 +25,14 @@ export default async function UpdateClearancePage({
   const rosterPeriods = campus ? await listRosterPeriodsByCampusDirect(campus) : [];
   const officesWithHeads = campus ? await listOfficesWithHeadsDirect(campus) : [];
   const clearanceTypes = await listClearanceTypesDirect();
+  const staff = campus ? await listOfficeStaffDirect({}, campus) : [];
+  const staffWithRole = staff.map(s => ({
+    ismisId: typeof s.ismisId === 'number' ? s.ismisId : (s.ismisId ? Number(s.ismisId) : 0),
+    name: s.name || '',
+    office: s.office || null,
+    officeTitle: s.officeTitle || null,
+    role: s.role || 'office'
+  }));
 
   // Fetch the existing clearance data
   const existingClearance = await getClearanceById(clearanceIdNum);
@@ -40,6 +48,7 @@ export default async function UpdateClearancePage({
       officesWithHeads={officesWithHeads}
       clearanceTypes={clearanceTypes}
       existingClearance={existingClearance}
+      availableStaff={staffWithRole}
       onUpdateClearance={updateClearanceCycle}
       onLoadTemplate={getClearanceTemplate}
       onListSavedTemplates={listSavedClearanceTemplates}
