@@ -31,6 +31,8 @@ interface OfficeUsersPageViewProps {
   onDeleteSubUser: (userId: number) => Promise<{ message: string }>;
   onCreateSubUser: (data: any) => Promise<any>;
   designationOptions: Array<{ value: string; label: string; key: string }>;
+  organizationOptions?: Array<{ value: string; label: string; code: string }>;
+  isStudentOrgOffice?: boolean;
 }
 
 export function OfficeUsersPageView({
@@ -40,6 +42,8 @@ export function OfficeUsersPageView({
   onDeleteSubUser,
   onCreateSubUser,
   designationOptions,
+  organizationOptions = [],
+  isStudentOrgOffice = false,
 }: OfficeUsersPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -53,6 +57,8 @@ export function OfficeUsersPageView({
     email: "",
     ismisId: "",
     designation: "",
+    organizationId: "",
+    password: "",
     isCountersigner: false,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -106,8 +112,22 @@ export function OfficeUsersPageView({
     if (!formData.ismisId.trim()) {
       newErrors.ismisId = "ISMIS ID is required";
     }
-    if (!formData.designation) {
-      newErrors.designation = "Designation is required";
+    
+    if (isStudentOrgOffice) {
+      if (!formData.organizationId) {
+        newErrors.organizationId = "Organization is required";
+      }
+    } else {
+      if (!formData.designation) {
+        newErrors.designation = "Designation is required";
+      }
+    }
+    if (!formData.password) {
+      newErrors.password = "Password is required";
+    } else if (formData.password.length < 8) {
+      newErrors.password = "Password must be at least 8 characters";
+    } else if (formData.password.length > 20) {
+      newErrors.password = "Password must be at most 20 characters";
     }
 
     setErrors(newErrors);
@@ -129,8 +149,9 @@ export function OfficeUsersPageView({
           middleName: formData.middleName || undefined,
           email: formData.email,
           ismisId: formData.ismisId,
-          designationId: formData.designation ? Number(formData.designation) : undefined,
-          password: undefined,
+          designationId: isStudentOrgOffice ? undefined : (formData.designation ? Number(formData.designation) : undefined),
+          organizationId: isStudentOrgOffice ? (formData.organizationId ? Number(formData.organizationId) : undefined) : undefined,
+          password: formData.password,
           isCountersigner: formData.isCountersigner,
         });
         
@@ -142,6 +163,8 @@ export function OfficeUsersPageView({
           email: "",
           ismisId: "",
           designation: "",
+          organizationId: "",
+          password: "",
           isCountersigner: false,
         });
         router.refresh();
@@ -357,22 +380,63 @@ export function OfficeUsersPageView({
 
             <div>
               <label className="block text-sm font-medium mb-2">
-                Designation <span className="text-destructive">*</span>
+                Password <span className="text-destructive">*</span>
               </label>
-              <Select
-                value={formData.designation}
-                onChange={(e) => handleChange("designation", e.target.value)}
-                className={errors.designation ? "border-destructive" : ""}
-              >
-                <option value="">Select designation</option>
-                {designationOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </Select>
-              {errors.designation && (
-                <p className="text-sm text-destructive mt-1">{errors.designation}</p>
+              <Input
+                type="password"
+                value={formData.password}
+                onChange={(e) => handleChange("password", e.target.value)}
+                placeholder="Enter password (8-20 characters)"
+                className={errors.password ? "border-destructive" : ""}
+              />
+              {errors.password && (
+                <p className="text-sm text-destructive mt-1">{errors.password}</p>
+              )}
+            </div>
+
+            <div>
+              {isStudentOrgOffice ? (
+                <>
+                  <label className="block text-sm font-medium mb-2">
+                    Organization <span className="text-destructive">*</span>
+                  </label>
+                  <Select
+                    value={formData.organizationId}
+                    onChange={(e) => handleChange("organizationId", e.target.value)}
+                    className={errors.organizationId ? "border-destructive" : ""}
+                  >
+                    <option value="">Select organization</option>
+                    {organizationOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label} ({option.code})
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.organizationId && (
+                    <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-medium mb-2">
+                    Designation <span className="text-destructive">*</span>
+                  </label>
+                  <Select
+                    value={formData.designation}
+                    onChange={(e) => handleChange("designation", e.target.value)}
+                    className={errors.designation ? "border-destructive" : ""}
+                  >
+                    <option value="">Select designation</option>
+                    {designationOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.designation && (
+                    <p className="text-sm text-destructive mt-1">{errors.designation}</p>
+                  )}
+                </>
               )}
             </div>
           </div>

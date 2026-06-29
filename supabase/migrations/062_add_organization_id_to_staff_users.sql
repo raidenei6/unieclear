@@ -1,0 +1,2 @@
+-- This migration is no longer needed as we're using a separate office_sub_users table
+-- The organization_id will be stored in office_sub_users table instead

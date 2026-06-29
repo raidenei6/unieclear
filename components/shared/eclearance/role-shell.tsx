@@ -10,6 +10,7 @@ interface RoleShellProps {
   userName?: string;
   campus?: string;
   designation?: string;
+  organization?: string;
   onSignOut: () => Promise<void>;
   children: React.ReactNode;
   /** Clearance history for student role */
@@ -24,6 +25,7 @@ export function RoleShell({
   userName,
   campus,
   designation,
+  organization,
   onSignOut,
   children,
   clearances,
@@ -48,6 +50,7 @@ export function RoleShell({
         userName={userName}
         campus={campus}
         designation={designation}
+        organization={organization}
         onMenuClick={() => setMobileOpen(true)}
         clearances={clearances}
         currentClearanceId={currentClearanceId}

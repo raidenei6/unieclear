@@ -2,15 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession, ROLES } from "@/lib/auth";
-import { createAdminUser } from "@/lib/data/admin-users";
+import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
 import { logServerError } from "@/lib/logging";
-import { CreateUserSchema } from "@/lib/validators/user";
-import type { CreateUserInput, CreateUserResult } from "@/types/eclearance";
-import { ZodError } from "zod";
+import { z } from "zod";
+import bcrypt from "bcrypt";
+
+const CreateOfficeSubUserSchema = z.object({
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
+  middleName: z.string().optional(),
+  email: z.string().email("Invalid email format"),
+  ismisId: z.string().min(1, "ISMIS ID is required"),
+  password: z.string().min(8, "Password must be at least 8 characters").max(20, "Password must be at most 20 characters"),
+  designationId: z.number().optional(),
+  organizationId: z.number().optional(),
+  isCountersigner: z.boolean().default(false),
+});
 
 export async function createOfficeSubUser(
-  data: CreateUserInput & { isCountersigner?: boolean }
-): Promise<CreateUserResult> {
+  data: z.infer<typeof CreateOfficeSubUserSchema>
+): Promise<{ message: string }> {
   const session = await getSession();
   
   if (!session || session.role !== ROLES.OFFICE) {
@@ -20,42 +31,62 @@ export async function createOfficeSubUser(
   const campusScope = session.campus;
   const officeScope = session.office;
 
+  if (!campusScope || !officeScope) {
+    throw new Error("Campus and office must be assigned");
+  }
+
   try {
-    const validated = CreateUserSchema.parse({
-      ...data,
-      campus: campusScope ?? data.campus,
-      office: officeScope ?? data.office,
-      role: "office", // Sub-users for offices are always office role
-    });
+    const validated = CreateOfficeSubUserSchema.parse(data);
 
-    // Create the sub-user with office role
-    const result = await createAdminUser({ ...validated, roles: [validated.role] }, campusScope);
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const supabase = createAdminClient();
+    
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
 
-    // If marked as countersigner, assign them as countersigner for the office
-    if (data.isCountersigner && result.ismisId) {
-      const { createAdminClient } = await import("@/lib/supabase/admin");
-      const supabase = createAdminClient();
+    const campusId = CAMPUS_ID_BY_NAME[campusScope];
+    if (!campusId) {
+      throw new Error(`Campus "${campusScope}" not found.`);
+    }
+
+    // For student organization office, automatically use ADVISER FOR ORG designation
+    let designationId = validated.designationId;
+    if (officeScope === "student_organization" && validated.organizationId) {
+      const { data: designationData } = await supabase
+        .from("designations")
+        .select("designation_id")
+        .eq("designation_key", "adviser_for_org")
+        .single();
       
-      if (supabase) {
-        // Get the office_id for the current office
-        const { data: officeData } = await supabase
-          .from("clearance_offices")
-          .select("office_id")
-          .eq("office_key", officeScope)
-          .limit(1)
-          .single();
-
-        if (officeData) {
-          // Add to office_countersigners table
-          await supabase
-            .from("office_countersigners")
-            .insert({
-              office_id: officeData.office_id,
-              staff_ismis_id: Number(result.ismisId),
-              assigned_by: session.uid || '',
-            });
-        }
+      if (designationData) {
+        designationId = designationData.designation_id;
       }
+    }
+
+    // Hash the password before storing
+    const hashedPassword = await bcrypt.hash(validated.password, 10);
+
+    // Insert into office_sub_users table
+    const { error: insertError } = await supabase
+      .from("office_sub_users")
+      .insert({
+        campus_id: campusId,
+        office_key: officeScope,
+        organization_id: validated.organizationId || null,
+        first_name: validated.firstName,
+        last_name: validated.lastName,
+        middle_name: validated.middleName || null,
+        email: validated.email,
+        ismis_id: validated.ismisId,
+        password: hashedPassword,
+        designation_id: designationId || null,
+        is_countersigner: validated.isCountersigner,
+        created_by: session.uid || '',
+      });
+
+    if (insertError) {
+      throw new Error(`Failed to create sub-user: ${insertError.message}`);
     }
 
     revalidatePath("/office/users");
@@ -63,10 +94,8 @@ export async function createOfficeSubUser(
 
     return { message: "Sub-user created successfully." };
   } catch (error) {
-    if (error instanceof ZodError) {
-      // Extract first validation error message
+    if (error instanceof z.ZodError) {
       const firstError = error.issues[0];
-      const fieldPath = firstError.path.join(".");
       throw new Error(`${firstError.message}`);
     }
     logServerError("office.users.createSubUser", error);
@@ -74,7 +103,7 @@ export async function createOfficeSubUser(
   }
 }
 
-export async function deleteOfficeSubUser(userId: number): Promise<{ message: string }> {
+export async function deleteOfficeSubUser(subUserId: number): Promise<{ message: string }> {
   const session = await getSession();
   
   if (!session || session.role !== ROLES.OFFICE) {
@@ -84,11 +113,34 @@ export async function deleteOfficeSubUser(userId: number): Promise<{ message: st
   const campusScope = session.campus;
   const officeScope = session.office;
 
+  if (!campusScope || !officeScope) {
+    throw new Error("Campus and office must be assigned");
+  }
+
   try {
-    const { deleteAdminUser } = await import("@/lib/data/admin-users");
+    const { createAdminClient } = await import("@/lib/supabase/admin");
+    const supabase = createAdminClient();
     
-    // Delete the sub-user (they have office role)
-    await deleteAdminUser(userId, "office", campusScope);
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    const campusId = CAMPUS_ID_BY_NAME[campusScope];
+    if (!campusId) {
+      throw new Error(`Campus "${campusScope}" not found.`);
+    }
+
+    // Delete from office_sub_users table
+    const { error: deleteError } = await supabase
+      .from("office_sub_users")
+      .delete()
+      .eq("sub_user_id", subUserId)
+      .eq("campus_id", campusId)
+      .eq("office_key", officeScope);
+
+    if (deleteError) {
+      throw new Error(`Failed to delete sub-user: ${deleteError.message}`);
+    }
     
     revalidatePath("/office/users");
     revalidatePath("/office/dashboard");

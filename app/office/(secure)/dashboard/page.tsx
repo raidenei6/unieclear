@@ -10,12 +10,14 @@ import {
   clearAllStudents,
   unclearAllStudents,
   checkStudentClearableBySDS,
+  assignSubUserToStudent,
 } from "@/lib/actions/office-evaluation-actions";
 import {
   listOfficeEvaluationsDirect,
   listClearanceTypesDirect,
   listOfficeClearanceTypesDirect,
   listOfficeClearancesDirect,
+  listOfficeSubUsersDirect,
 } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -71,6 +73,15 @@ export default async function OfficeDashboardPage({
     session?.office ?? ""
   );
 
+  // Fetch sub-users for this office (for Student Organization assignment)
+  const subUsers = session?.office === "student_organization"
+    ? await listOfficeSubUsersDirect(
+        { q: "", status: "Active" },
+        session?.campus ?? "",
+        session?.office ?? ""
+      )
+    : [];
+
   return (
     <OfficeDashboardView
       students={data.students}
@@ -89,6 +100,8 @@ export default async function OfficeDashboardPage({
       onClearAll={clearAllStudents}
       onUnclearAll={unclearAllStudents}
       onCheckClearableBySDS={checkStudentClearableBySDS}
+      onAssignSubUser={assignSubUserToStudent}
+      subUsers={subUsers}
     />
   );
 }

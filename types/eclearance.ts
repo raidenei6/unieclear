@@ -31,6 +31,9 @@ export type OfficeClearanceStatus = {
   remarks: string;
   clearedDate: string | null;
   headName?: string;
+  countersignStatus?: "pending" | "countersigned" | "not_cleared";
+  flaggedAt?: string | null;
+  flaggedRemarks?: string | null;
 };
 
 export type OfficeRequirement = {
@@ -107,6 +110,7 @@ export type AdminUser = {
   department?: string;
   rank?: string;
   designation?: string;
+  organization?: string;
   isCountersigner?: boolean;
 };
 
@@ -137,6 +141,12 @@ export type EvaluationStudent = {
   status: string;
   remarks?: string;
   clearanceType?: string;
+  assignedSubUserId?: number | null;
+  subUserApprovedAt?: string | null;
+  subUserApprovedBy?: string | null;
+  subUserApprovalRemarks?: string | null;
+  assignedSubUserName?: string | null;
+  assignedSubUserOrganization?: string | null;
 };
 
 export type ClearanceType = string;

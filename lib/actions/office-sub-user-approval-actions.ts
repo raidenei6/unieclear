@@ -1,0 +1,342 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getOfficeSubUserSession } from "@/lib/actions/office-sub-user-auth";
+import { getSession } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { logServerError } from "@/lib/logging";
+import { z } from "zod";
+
+const ApproveStudentSchema = z.object({
+  statusId: z.number(),
+  approved: z.boolean(),
+  remarks: z.string().optional(),
+});
+
+export async function approveStudentClearance(
+  data: z.infer<typeof ApproveStudentSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = ApproveStudentSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Verify this sub-user is assigned to this student clearance status
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("assigned_sub_user_id, executive_board_approved_at")
+      .eq("id", validated.statusId)
+      .single();
+
+    if (statusError || !statusRecord) {
+      throw new Error("Student clearance status not found");
+    }
+
+    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
+      throw new Error("You are not assigned to this student's clearance");
+    }
+
+    // Check if executive board has approved (if assigned)
+    if (statusRecord.executive_board_approved_at === null && validated.approved) {
+      throw new Error("Cannot approve student: Executive Board must approve first");
+    }
+
+    // Update the approval status
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
+        sub_user_approved_by: null, // Sub-users may not have UUID user records
+        sub_user_approval_remarks: validated.remarks || null,
+      })
+      .eq("id", validated.statusId);
+
+    if (updateError) {
+      throw new Error(`Failed to update approval: ${updateError.message}`);
+    }
+
+    revalidatePath("/office-sub-user/dashboard");
+
+    return { 
+      message: validated.approved 
+        ? "Student clearance approved successfully" 
+        : "Student approval revoked successfully" 
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("officeSubUser.approveStudent", error);
+    throw error;
+  }
+}
+
+const AssignToExecutiveBoardSchema = z.object({
+  statusId: z.number(),
+  assign: z.boolean(),
+});
+
+export async function assignToExecutiveBoard(
+  data: z.infer<typeof AssignToExecutiveBoardSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = AssignToExecutiveBoardSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Verify this sub-user is assigned to this student clearance status
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("assigned_sub_user_id")
+      .eq("id", validated.statusId)
+      .single();
+
+    if (statusError || !statusRecord) {
+      throw new Error("Student clearance status not found");
+    }
+
+    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
+      throw new Error("You are not assigned to this student's clearance");
+    }
+
+    // Update the executive board assignment
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        executive_board_assigned_at: validated.assign ? new Date().toISOString() : null,
+        executive_board_assigned_by: null, // Sub-users don't have UUIDs, set to null
+        // Reset executive board approval when reassigning
+        executive_board_approved_at: null,
+        executive_board_approved_by: null,
+        executive_board_approval_remarks: null,
+      })
+      .eq("id", validated.statusId);
+
+    if (updateError) {
+      throw new Error(`Failed to update assignment: ${updateError.message}`);
+    }
+
+    revalidatePath("/office-sub-user/dashboard");
+
+    return { 
+      message: validated.assign 
+        ? "Student assigned to Executive Board successfully" 
+        : "Student unassigned from Executive Board successfully" 
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("officeSubUser.assignToExecutiveBoard", error);
+    throw error;
+  }
+}
+
+export async function listAssignedStudents(
+  campus: string
+): Promise<Array<{
+  id: number;
+  studentId: string;
+  name: string;
+  course: string;
+  year: string;
+  statusId: number;
+  approvedAt: string | null;
+  remarks: string | null;
+  executiveBoardAssignedAt: string | null;
+  executiveBoardApprovedAt: string | null;
+  executiveBoardApprovalRemarks: string | null;
+}>> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Database is not configured.");
+  }
+
+  try {
+    // Get all student clearance statuses assigned to this sub-user
+    const { data: statuses, error: statusesError } = await supabase
+      .from("student_clearance_statuses")
+      .select(`
+        id,
+        assigned_sub_user_id,
+        sub_user_approved_at,
+        sub_user_approval_remarks,
+        executive_board_assigned_at,
+        executive_board_approved_at,
+        executive_board_approval_remarks,
+        student_clearances (
+          school_id,
+          clearances (
+            school_year,
+            semester,
+            clearance_type
+          )
+        )
+      `)
+      .eq("assigned_sub_user_id", session.subUserId);
+
+    if (statusesError) {
+      throw new Error(`Failed to fetch assigned students: ${statusesError.message}`);
+    }
+
+    if (!statuses || statuses.length === 0) {
+      return [];
+    }
+
+    // Get student details
+    const schoolIds = statuses.map((s: any) => s.student_clearances?.school_id).filter(Boolean);
+    const { data: students, error: studentsError } = await supabase
+      .from("students")
+      .select("school_id, first_name, last_name, course, year_level")
+      .in("school_id", schoolIds);
+
+    if (studentsError) {
+      throw new Error(`Failed to fetch student details: ${studentsError.message}`);
+    }
+
+    const studentMap = new Map(
+      (students ?? []).map((s: any) => [
+        s.school_id,
+        {
+          name: `${s.first_name} ${s.last_name}`,
+          course: s.course,
+          year: s.year_level,
+        },
+      ])
+    );
+
+    return statuses.map((s: any) => {
+      const student = studentMap.get(s.student_clearances?.school_id);
+      return {
+        id: s.id,
+        studentId: String(s.student_clearances?.school_id),
+        name: student?.name || "Unknown",
+        course: student?.course || "—",
+        year: student?.year || "—",
+        statusId: s.id,
+        approvedAt: s.sub_user_approved_at,
+        remarks: s.sub_user_approval_remarks,
+        executiveBoardAssignedAt: s.executive_board_assigned_at,
+        executiveBoardApprovedAt: s.executive_board_approved_at,
+        executiveBoardApprovalRemarks: s.executive_board_approval_remarks,
+      };
+    });
+  } catch (error) {
+    logServerError("officeSubUser.listAssignedStudents", error);
+    throw error;
+  }
+}
+
+export async function getOfficeSubUserAssignment(
+  officeId: number,
+  schoolYear?: string,
+  semester?: string
+): Promise<{
+  assignedSubUserId: number | null;
+  subUserName: string | null;
+  subUserOrganization: string | null;
+  subUserApprovedAt: string | null;
+  subUserApprovalRemarks: string | null;
+  executiveBoardAssignedAt: string | null;
+  executiveBoardApprovedAt: string | null;
+  executiveBoardApprovalRemarks: string | null;
+} | null> {
+  const session = await getSession();
+  if (!session) {
+    throw new Error("Not authenticated");
+  }
+
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Database is not configured.");
+  }
+
+  try {
+    // Build the query
+    let query = supabase
+      .from("student_clearance_statuses")
+      .select(`
+        assigned_sub_user_id,
+        sub_user_approved_at,
+        sub_user_approval_remarks,
+        executive_board_assigned_at,
+        executive_board_approved_at,
+        executive_board_approval_remarks,
+        office_sub_users (
+          sub_user_id,
+          first_name,
+          last_name,
+          organization_id,
+          organizations (organization_code)
+        ),
+        student_clearances!inner (
+          school_id,
+          clearances!inner (
+            school_year,
+            semester
+          )
+        )
+      `)
+      .eq("office_id", officeId)
+      .eq("student_clearances.school_id", session.userId);
+
+    // Filter by school year and semester if provided
+    if (schoolYear && semester) {
+      query = query.eq("student_clearances.clearances.school_year", schoolYear)
+                  .eq("student_clearances.clearances.semester", semester);
+    }
+
+    const { data: status, error: statusError } = await query.maybeSingle();
+
+    if (statusError) {
+      throw new Error(`Failed to fetch assignment: ${statusError.message}`);
+    }
+
+    if (!status) {
+      return null;
+    }
+
+    const subUser = (status as any).office_sub_users?.[0];
+    const organization = subUser?.organizations?.[0];
+
+    return {
+      assignedSubUserId: status.assigned_sub_user_id,
+      subUserName: subUser ? `${subUser.first_name} ${subUser.last_name}` : null,
+      subUserOrganization: organization?.organization_code || null,
+      subUserApprovedAt: status.sub_user_approved_at,
+      subUserApprovalRemarks: status.sub_user_approval_remarks,
+      executiveBoardAssignedAt: status.executive_board_assigned_at,
+      executiveBoardApprovedAt: status.executive_board_approved_at,
+      executiveBoardApprovalRemarks: status.executive_board_approval_remarks,
+    };
+  } catch (error) {
+    logServerError("officeSubUser.getAssignment", error);
+    throw error;
+  }
+}

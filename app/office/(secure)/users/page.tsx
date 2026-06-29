@@ -1,7 +1,7 @@
 import { getSession, ROLES } from "@/lib/auth";
 import { listOfficeSubUsersDirect } from "@/lib/supabase/queries";
 import { createOfficeSubUser, deleteOfficeSubUser } from "@/lib/actions/office-user-actions";
-import { listDesignationsDirect } from "@/lib/supabase/queries";
+import { listDesignationsDirect, listOrganizationsDirect } from "@/lib/supabase/queries";
 import { OfficeUsersPageView } from "./_components/office-users-page-view";
 
 export default async function OfficeUsersPage({
@@ -17,7 +17,11 @@ export default async function OfficeUsersPage({
   const assignedOffice = session.office;
   const params = await searchParams;
 
-  const [users, designations] = await Promise.all([
+  if (!assignedCampus || !assignedOffice) {
+    throw new Error("Campus and office must be assigned");
+  }
+
+  const [users, designations, organizations] = await Promise.all([
     listOfficeSubUsersDirect(
       {
         q: params.q ?? undefined,
@@ -27,14 +31,25 @@ export default async function OfficeUsersPage({
       assignedOffice
     ),
     listDesignationsDirect(),
+    assignedOffice === "student_organization" ? listOrganizationsDirect(assignedCampus) : Promise.resolve([]),
   ]);
 
+  const isStudentOrgOffice = assignedOffice === "student_organization";
+  
   const designationOptions = designations
     .filter((d) => d.is_active)
     .map((d) => ({ 
       value: String(d.designation_id), 
       label: d.display_name,
       key: d.designation_key 
+    }));
+
+  const organizationOptions = organizations
+    .filter((o) => o.isActive)
+    .map((o) => ({
+      value: String(o.id),
+      label: o.title,
+      code: o.organizationCode
     }));
 
   return (
@@ -45,6 +60,8 @@ export default async function OfficeUsersPage({
       onDeleteSubUser={deleteOfficeSubUser}
       onCreateSubUser={createOfficeSubUser}
       designationOptions={designationOptions}
+      organizationOptions={organizationOptions}
+      isStudentOrgOffice={isStudentOrgOffice}
     />
   );
 }

@@ -18,6 +18,15 @@ export type DepartmentRow = {
   sortOrder: number;
 };
 
+export type OrganizationRow = {
+  id: number;
+  organizationCode: string;
+  title: string;
+  description: string | null;
+  isActive: boolean;
+  sortOrder: number;
+};
+
 export type SavedTemplate = {
   id: number;
   name: string;
@@ -225,32 +234,18 @@ export async function listOfficeSubUsersDirect(
   }
 
   const campusId = CAMPUS_ID_BY_NAME[campusScope];
-
-  // Fetch users from the users table for the specific office
-  let usersQuery = supabase
-    .from("users")
-    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, rei_sub_department, department_id, postgraduate_education_id, campus_id, systems, created_at")
-    .eq("campus_id", campusId)
-    .eq("office", officeScope);
-
-  const { data: usersData } = await usersQuery;
-
-  // Fetch countersigner assignments for this office
-  const { data: officeData } = await supabase
-    .from("clearance_offices")
-    .select("office_id")
-    .eq("office_key", officeScope)
-    .limit(1)
-    .single();
-
-  let countersignerIsmisIds: number[] = [];
-  if (officeData) {
-    const { data: countersigners } = await supabase
-      .from("office_countersigners")
-      .select("staff_ismis_id")
-      .eq("office_id", officeData.office_id);
-    countersignerIsmisIds = (countersigners || []).map(c => c.staff_ismis_id);
+  if (!campusId) {
+    throw new Error(`Campus "${campusScope}" not found.`);
   }
+
+  // Fetch sub-users from the office_sub_users table for the specific office
+  let query = supabase
+    .from("office_sub_users")
+    .select("sub_user_id, campus_id, office_key, organization_id, first_name, middle_name, last_name, email, ismis_id, designation_id, is_countersigner, is_active, created_at")
+    .eq("campus_id", campusId)
+    .eq("office_key", officeScope);
+
+  const { data: subUsersData } = await query;
 
   // Fetch campus names for mapping
   const { data: campuses } = await supabase.from("campuses").select("id, name");
@@ -264,51 +259,36 @@ export async function listOfficeSubUsersDirect(
   const { data: designations } = await supabase.from("designations").select("designation_id, display_name");
   const designationMap = new Map((designations ?? []).map((d) => [d.designation_id, d.display_name]));
 
-  // Fetch department names for mapping
-  const { data: departments } = await supabase.from("departments").select("id, title");
-  const departmentMap = new Map((departments ?? []).map((d) => [d.id, d.title]));
-
-  // Fetch postgraduate education titles for mapping
-  const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
-  const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
-
-  // Import REI_SUB_DEPARTMENTS for mapping
-  const { REI_SUB_DEPARTMENTS } = await import("@/lib/constants");
-  const reiSubDepartmentMap = new Map(REI_SUB_DEPARTMENTS.map((d) => [d.value, d.label]));
+  // Fetch organization names for mapping
+  const { data: organizations } = await supabase.from("organizations").select("organization_id, title");
+  const organizationMap = new Map((organizations ?? []).map((o) => [o.organization_id, o.title]));
 
   const users: AdminUser[] = [];
 
-  // Convert users to AdminUser
-  if (usersData) {
-    usersData.forEach((user) => {
-      const officeTitle = user.office ? officeTitleMap.get(user.office) : undefined;
-      const designationName = user.designation_id ? designationMap.get(user.designation_id) : undefined;
-      const departmentName = user.department_id ? departmentMap.get(user.department_id) : undefined;
-      const postgraduateTitle = user.postgraduate_education_id
-        ? postgraduateTitleMap.get(user.postgraduate_education_id)
-        : undefined;
-      const reiSubDepartment = user.rei_sub_department ? reiSubDepartmentMap.get(user.rei_sub_department) : undefined;
+  // Convert sub-users to AdminUser
+  if (subUsersData) {
+    subUsersData.forEach((subUser) => {
+      const officeTitle = officeTitleMap.get(subUser.office_key);
+      const designationName = subUser.designation_id ? designationMap.get(subUser.designation_id) : undefined;
+      const organizationName = subUser.organization_id ? organizationMap.get(subUser.organization_id) : undefined;
       
-      const middleName = user.middle_name ? ` (${user.middle_name})` : "";
-      const fullName = `${user.last_name}, ${user.first_name}${middleName}`;
+      const middleName = subUser.middle_name ? ` (${subUser.middle_name})` : "";
+      const fullName = `${subUser.last_name}, ${subUser.first_name}${middleName}`;
 
       users.push({
-        id: user.ismis_id || 0,
+        id: subUser.sub_user_id,
         name: fullName,
-        role: user.role,
-        roles: [user.role],
-        campus: campusMap.get(user.campus_id) ?? "Unknown",
-        status: user.is_active ? "Active" : "Inactive",
-        ismisId: String(user.ismis_id),
-        email: user.email,
-        office: user.office,
+        role: "office",
+        roles: ["office"],
+        campus: campusMap.get(subUser.campus_id) ?? "Unknown",
+        status: subUser.is_active ? "Active" : "Inactive",
+        ismisId: subUser.ismis_id,
+        email: subUser.email,
+        office: subUser.office_key,
         officeTitle: officeTitle ?? undefined,
-        reiSubDepartment: reiSubDepartment ?? undefined,
         designation: designationName ?? undefined,
-        department: departmentName ?? undefined,
-        postgraduateTitle: postgraduateTitle ?? undefined,
-        systemAccess: user.systems || [],
-        isCountersigner: countersignerIsmisIds.includes(user.ismis_id || 0),
+        organization: organizationName ?? undefined,
+        isCountersigner: subUser.is_countersigner,
       });
     });
   }
@@ -324,7 +304,6 @@ export async function listOfficeSubUsersDirect(
     result = result.filter(
       (u) =>
         u.name.toLowerCase().includes(q) ||
-        (u.studentId && u.studentId.toLowerCase().includes(q)) ||
         (u.ismisId && u.ismisId.toLowerCase().includes(q)) ||
         (u.email && u.email.toLowerCase().includes(q))
     );
@@ -335,6 +314,56 @@ export async function listOfficeSubUsersDirect(
   }
 
   return result;
+}
+
+export async function listExecutiveBoardDirect(subUserId: number): Promise<
+  Array<{
+    id: number;
+    position: string;
+    name: string;
+    email: string;
+    ismisId: string;
+    isActive: boolean;
+  }>
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  // Get the organization_id from the sub-user
+  const { data: subUser } = await supabase
+    .from("office_sub_users")
+    .select("organization_id")
+    .eq("sub_user_id", subUserId)
+    .single();
+
+  if (!subUser || !subUser.organization_id) {
+    return [];
+  }
+
+  // Fetch executive board members for the organization
+  const { data: boardMembers } = await supabase
+    .from("executive_board")
+    .select("board_member_id, position, first_name, last_name, middle_name, email, ismis_id, is_active")
+    .eq("organization_id", subUser.organization_id)
+    .order("position", { ascending: true });
+
+  const members = (boardMembers || []).map((member) => {
+    const middleName = member.middle_name ? ` (${member.middle_name})` : "";
+    const fullName = `${member.last_name}, ${member.first_name}${middleName}`;
+
+    return {
+      id: member.board_member_id,
+      position: member.position,
+      name: fullName,
+      email: member.email,
+      ismisId: member.ismis_id,
+      isActive: member.is_active,
+    };
+  });
+
+  return members;
 }
 
 export async function listStudentsDirect(
@@ -1698,8 +1727,50 @@ export async function listOfficeEvaluationsDirect(
   // separately and join in JS, which works regardless of the schema cache state.
   const { data: statuses, error: statusesError } = await supabase
     .from("student_clearance_statuses")
-    .select("*")
+    .select("*, assigned_sub_user_id, sub_user_approved_at, sub_user_approved_by, sub_user_approval_remarks")
     .eq("office_id", office.office_id);
+
+  // Get assigned sub-users for Student Organization office
+  const assignedSubUserIds = (statuses ?? [])
+    .map((s: any) => s.assigned_sub_user_id)
+    .filter((v: any) => v != null);
+
+  const { data: subUsers, error: subUsersError } = assignedSubUserIds.length
+    ? await supabase
+        .from("office_sub_users")
+        .select("sub_user_id, first_name, last_name, organization_id")
+        .in("sub_user_id", assignedSubUserIds)
+    : { data: [], error: null };
+
+  // Get organization names
+  const organizationIds = (subUsers ?? [])
+    .map((su: any) => su.organization_id)
+    .filter((v: any) => v != null);
+
+  const { data: organizations, error: orgsError } = organizationIds.length
+    ? await supabase
+        .from("organizations")
+        .select("organization_id, organization_code")
+        .in("organization_id", organizationIds)
+    : { data: [], error: null };
+
+  // Create maps for quick lookup
+  const subUserMap = new Map(
+    (subUsers ?? []).map((su: any) => [
+      su.sub_user_id,
+      {
+        name: `${su.first_name} ${su.last_name}`,
+        organizationId: su.organization_id,
+      },
+    ])
+  );
+
+  const orgMap = new Map(
+    (organizations ?? []).map((org: any) => [
+      org.organization_id,
+      org.organization_code,
+    ])
+  );
 
   if (statusesError) {
     throw new Error(`Failed to fetch statuses: ${statusesError.message}`);
@@ -1793,6 +1864,11 @@ export async function listOfficeEvaluationsDirect(
       if (!clearanceStudentData || !clearanceStudentData.student) return null;
       const student = clearanceStudentData.student;
       const holdRemarks = heldMap.get(status.id);
+      
+      // Get sub-user name and organization
+      const subUserData = status.assigned_sub_user_id ? subUserMap.get(status.assigned_sub_user_id) : null;
+      const orgCode = subUserData?.organizationId ? orgMap.get(subUserData.organizationId) : null;
+
       return {
         id: Number(status.id),
         studentId: String(student.school_id),
@@ -1805,6 +1881,12 @@ export async function listOfficeEvaluationsDirect(
         countersignStatus: status.countersign_status,
         countersignedAt: status.countersigned_at,
         countersignRemarks: status.countersign_remarks,
+        assignedSubUserId: status.assigned_sub_user_id,
+        subUserApprovedAt: status.sub_user_approved_at,
+        subUserApprovedBy: status.sub_user_approved_by,
+        subUserApprovalRemarks: status.sub_user_approval_remarks,
+        assignedSubUserName: subUserData?.name || null,
+        assignedSubUserOrganization: orgCode || null,
       };
     })
     .filter((s: any): s is NonNullable<typeof s> => s !== null);
@@ -2440,6 +2522,17 @@ export async function getStudentClearanceDirect(
     // Get statuses for this student clearance
     const statuses = (allStatuses ?? []).filter((s: any) => s.student_clearance_id === sc.student_clearance_id);
 
+    // Get all countersigners for these offices in a single query
+    const officeIds = filteredOffices.map((co: any) => co.office_id);
+    const { data: allCountersigners } = await supabase
+      .from("office_countersigners")
+      .select("office_id")
+      .in("office_id", officeIds);
+    
+    const officesWithCountersigners = new Set(
+      (allCountersigners ?? []).map((c: any) => c.office_id)
+    );
+
     const offices = filteredOffices.map((co: any) => {
       const status = statuses.find((s: any) => s.office_id === co.office_id);
       // Convert database status to display format
@@ -2457,17 +2550,29 @@ export async function getStudentClearanceDirect(
       }
       const clearedDate = statusUpper === "Cleared" ? (status?.cleared_at ?? null) : null;
       
-      // Add countersign information
+      // Add countersign information - only if office has countersigners assigned
       let countersignStatus: "pending" | "countersigned" | "not_cleared" | undefined = undefined;
       let countersignedAt: string | null = null;
       let countersignRemarks: string | null = null;
-      
-      if (status?.countersign_status) {
+
+      const hasCountersigners = officesWithCountersigners.has(co.office_id);
+
+      // Only include countersign status if office has countersigners
+      if (hasCountersigners && status?.countersign_status) {
         countersignStatus = status.countersign_status;
         countersignedAt = status.countersigned_at;
         countersignRemarks = status.countersign_remarks;
       }
-      
+
+      // Add flag information
+      let flaggedAt: string | null = null;
+      let flaggedRemarks: string | null = null;
+
+      if (status?.flagged_at) {
+        flaggedAt = status.flagged_at;
+        flaggedRemarks = status.flagged_remarks;
+      }
+
       return {
         id: Number(co.office_id),
         name: co.office_name,
@@ -2478,6 +2583,8 @@ export async function getStudentClearanceDirect(
         countersignStatus,
         countersignedAt,
         countersignRemarks,
+        flaggedAt,
+        flaggedRemarks,
       };
     });
 
@@ -2700,6 +2807,40 @@ export async function listDepartmentsDirect(campusName: string): Promise<
   }));
 }
 
+/** Campus-scoped organizations list (dynamic organization management). */
+export async function listOrganizationsDirect(campusName: string): Promise<
+  { id: number; organizationCode: string; title: string; description: string | null; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("organization_id, organization_code, title, description, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch organizations: ${error.message}`);
+  }
+
+  return (data ?? []).map((o: any) => ({
+    id: Number(o.organization_id),
+    organizationCode: o.organization_code,
+    title: o.title,
+    description: o.description,
+    isActive: o.is_active,
+    sortOrder: o.sort_order ?? 0,
+  }));
+}
+
 /** Campus-scoped ranks list (dynamic rank management). */
 export async function listRanksDirect(campusName: string): Promise<
   { id: number; rankKey: string; title: string; isActive: boolean; sortOrder: number }[]
@@ -2727,6 +2868,39 @@ export async function listRanksDirect(campusName: string): Promise<
   return (data ?? []).map((r: any) => ({
     id: Number(r.rank_id),
     rankKey: r.rank_key,
+    title: r.title,
+    isActive: r.is_active,
+    sortOrder: r.sort_order ?? 0,
+  }));
+}
+
+/** Campus-scoped positions list (dynamic position management). */
+export async function listPositionsDirect(campusName: string): Promise<
+  { id: number; positionKey: string; title: string; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("positions")
+    .select("position_id, position_key, title, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch positions: ${error.message}`);
+  }
+
+  return (data ?? []).map((r: any) => ({
+    id: Number(r.position_id),
+    positionKey: r.position_key,
     title: r.title,
     isActive: r.is_active,
     sortOrder: r.sort_order ?? 0,

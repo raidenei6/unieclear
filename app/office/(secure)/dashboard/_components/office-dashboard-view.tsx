@@ -58,6 +58,8 @@ interface OfficeDashboardViewProps {
   onClearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onUnclearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onCheckClearableBySDS: (evaluationId: number) => Promise<{ clearable: boolean; pendingOffices?: string[] }>;
+  onAssignSubUser?: (evaluationId: number, subUserId: number | null) => Promise<{ message: string }>;
+  subUsers?: Array<{ id: number; name: string; organization?: string }>;
 }
 
 export function OfficeDashboardView({
@@ -77,6 +79,8 @@ export function OfficeDashboardView({
   onClearAll,
   onUnclearAll,
   onCheckClearableBySDS,
+  onAssignSubUser,
+  subUsers,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -171,6 +175,8 @@ export function OfficeDashboardView({
   const itemsPerPage = 7;
   const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
   const [isCheckingClearable, setIsCheckingClearable] = useState(false);
+  const [assigningStudent, setAssigningStudent] = useState<EvaluationStudent | null>(null);
+  const [selectedSubUserId, setSelectedSubUserId] = useState<number | null>(null);
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -340,7 +346,7 @@ export function OfficeDashboardView({
         } else {
           newStatus = "cleared";
         }
-        
+
         await onSaveEvaluation(
           selectedStudent.id,
           newStatus,
@@ -358,6 +364,45 @@ export function OfficeDashboardView({
         setFormError(
           err instanceof Error ? err.message : "Failed to save evaluation."
         );
+      }
+    });
+  };
+
+  const handleAssignSubUser = (student: EvaluationStudent) => {
+    setAssigningStudent(student);
+    setSelectedSubUserId(null);
+  };
+
+  const handleSaveSubUserAssignment = () => {
+    if (!assigningStudent || !onAssignSubUser) return;
+
+    startSaveTransition(async () => {
+      try {
+        // If assigning to "All Students" (id: -1), assign all filtered students
+        if (assigningStudent.id === -1) {
+          // Get the selected sub-user's organization
+          const selectedSubUser = subUsers?.find(su => su.id === selectedSubUserId);
+          const organization = selectedSubUser?.organization;
+
+          // Filter students based on course-organization mapping
+          let studentsToAssign = filtered;
+          if (organization === 'YTAB') {
+            // Only assign BSCS students to YTAB sub-users
+            studentsToAssign = filtered.filter(s => s.course === 'BSCS');
+          }
+
+          for (const student of studentsToAssign) {
+            await onAssignSubUser(student.id, selectedSubUserId);
+          }
+        } else {
+          await onAssignSubUser(assigningStudent.id, selectedSubUserId);
+        }
+        setAssigningStudent(null);
+        setSelectedSubUserId(null);
+        alert("Successfully assigned sub-user");
+        window.location.reload();
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "Failed to assign sub-user");
       }
     });
   };
@@ -563,6 +608,17 @@ export function OfficeDashboardView({
               )}
             </div>
             <div className="flex items-center gap-3">
+              {officeKey === "student_organization" && onAssignSubUser && subUsers && subUsers.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setAssigningStudent({ id: -1, studentId: "", name: "All Students", course: "", year: "", status: "pending", clearanceType: "", remarks: "" } as any)}
+                  disabled={isSaving}
+                  className="px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 border border-blue-300 rounded-lg"
+                >
+                  Assign Sub User
+                </Button>
+              )}
               {canEdit && clearance && filtered.length > 0 && (
                 <Button
                   variant="outline"
@@ -643,6 +699,7 @@ export function OfficeDashboardView({
                   <TableHead>Year Level</TableHead>
                   <TableHead>Clearance Type</TableHead>
                   <TableHead>Status</TableHead>
+                  {officeKey === "student_organization" && <TableHead>Sub-User Approval</TableHead>}
                   {canEdit && (
                     <TableHead className="text-right">Actions</TableHead>
                   )}
@@ -651,7 +708,7 @@ export function OfficeDashboardView({
               <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 7 : 6} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? (officeKey === "student_organization" ? 8 : 7) : (officeKey === "student_organization" ? 7 : 6)} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -688,18 +745,58 @@ export function OfficeDashboardView({
                           {student.status === "hold" ? "Hold" : student.status === "cleared" ? "Cleared" : "Not Cleared"}
                         </Badge>
                       </TableCell>
+                      {officeKey === "student_organization" && (
+                        <TableCell>
+                          {student.assignedSubUserId ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                {student.subUserApprovedAt ? (
+                                  <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
+                                    Approved
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
+                                    Pending
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs text-gray-600">
+                                {student.assignedSubUserName}
+                                {student.assignedSubUserOrganization && (
+                                  <span className="ml-1 text-gray-500">({student.assignedSubUserOrganization})</span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
+                              Not Assigned
+                            </span>
+                          )}
+                        </TableCell>
+                      )}
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             {/* Only show clear button if: not SDS office, or SDS office and student is clearable */}
+                            {/* For Student Organization, also check if sub-user has approved */}
                             {officeKey !== "student_development_services" || clearableStatuses[student.id] !== false ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleQuickClear(student)}
-                                disabled={student.id < 0 || isHistorical || isCheckingClearable}
+                                disabled={
+                                  student.id < 0 ||
+                                  isHistorical ||
+                                  isCheckingClearable ||
+                                  (officeKey === "student_organization" && !!student.assignedSubUserId && !student.subUserApprovedAt) ||
+                                  false
+                                }
                                 className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
-                                title="Clear student"
+                                title={
+                                  officeKey === "student_organization" && student.assignedSubUserId && !student.subUserApprovedAt
+                                    ? "Student cannot be cleared yet - sub-user must approve first"
+                                    : "Clear student"
+                                }
                               >
                                 <Check className="h-5 w-5" />
                               </Button>
@@ -883,6 +980,71 @@ export function OfficeDashboardView({
               </div>
             </CardContent>
           </Card>
+        </div>
+      )}
+
+      {assigningStudent && onAssignSubUser && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-lg">
+            <CardHeader>
+              <CardTitle>Assign Sub-User</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {assigningStudent.studentId} — {assigningStudent.name}
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <label className="block text-sm mb-2">Select Sub-User</label>
+                <select
+                  className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                  value={selectedSubUserId ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setSelectedSubUserId(value ? Number(value) : null);
+                  }}
+                >
+                  <option value="">-- Unassign --</option>
+                  {subUsers?.map((subUser) => (
+                    <option key={subUser.id} value={subUser.id}>
+                      {subUser.name} {subUser.organization ? `(${subUser.organization})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-3">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setAssigningStudent(null);
+                    setSelectedSubUserId(null);
+                  }}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSaveSubUserAssignment}
+                  disabled={isSaving}
+                  className="flex-1"
+                >
+                  {isSaving ? "Assigning..." : "Confirm"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {isSaving && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-lg p-8 flex flex-col items-center">
+            <img
+              src="/imgs/bisu-logo2.png"
+              alt="Loading..."
+              className="w-20 h-20 border-4 border-[#4b1d8f] rounded-full animate-spin"
+            />
+            <p className="mt-4 text-sm font-medium text-gray-600">Assigning sub-user...</p>
+          </div>
         </div>
       )}
     </div>

@@ -20,6 +20,7 @@ const UpdateEvaluationSchema = z.object({
 // that student's internal clearance has already cleared them. We recognize it
 // by its office_key for reliable identification.
 const SDS_OFFICE_KEY = "student_development_services";
+const STUDENT_ORGANIZATION_OFFICE_KEY = "student_organization";
 
 type SdsGate =
   | { applies: false }
@@ -28,6 +29,10 @@ type SdsGate =
 type CountersignGate =
   | { applies: false }
   | { applies: true; blocked: boolean; countersignStatus: string };
+
+type SubUserApprovalGate =
+  | { applies: false }
+  | { applies: true; blocked: boolean; approvalStatus: string };
 
 /**
  * Evaluate the countersign gate for a single student clearance status.
@@ -72,6 +77,57 @@ async function evaluateCountersignGate(
     applies: true,
     blocked: isBlocked,
     countersignStatus: statusRecord.countersign_status || "pending",
+  };
+}
+
+/**
+ * Evaluate the sub-user approval gate for Student Organization office.
+ * Returns `applies: false` when the gate is irrelevant (not student org office or no sub-user assigned).
+ * Otherwise reports whether clearing is blocked and the current approval status.
+ */
+async function evaluateSubUserApprovalGate(
+  supabase: ReturnType<typeof createAdminClient>,
+  statusId: number,
+  officeId: number
+): Promise<SubUserApprovalGate> {
+  if (!supabase) {
+    return { applies: false };
+  }
+
+  // Check if this is the Student Organization office
+  const { data: office } = await supabase
+    .from("offices")
+    .select("office_key")
+    .eq("office_id", officeId)
+    .maybeSingle();
+
+  if (office?.office_key !== STUDENT_ORGANIZATION_OFFICE_KEY) {
+    // Not student org office, gate doesn't apply
+    return { applies: false };
+  }
+
+  // Get the assigned sub-user and approval status for this student clearance status
+  const { data: statusRecord, error: statusError } = await supabase
+    .from("student_clearance_statuses")
+    .select("assigned_sub_user_id, sub_user_approved_at")
+    .eq("id", statusId)
+    .maybeSingle();
+
+  if (statusError || !statusRecord) {
+    return { applies: false };
+  }
+
+  // If no sub-user is assigned, gate doesn't apply (fallback to office approval)
+  if (!statusRecord.assigned_sub_user_id) {
+    return { applies: false };
+  }
+
+  // Gate applies - check if sub-user has approved
+  const isBlocked = statusRecord.sub_user_approved_at === null;
+  return {
+    applies: true,
+    blocked: isBlocked,
+    approvalStatus: isBlocked ? "pending" : "approved",
   };
 }
 
@@ -303,6 +359,20 @@ export async function saveOfficeEvaluation(
       if (countersignGate.applies && countersignGate.blocked) {
         throw new Error(
           `This student cannot be cleared yet. A countersigner must approve this clearance first. Current countersign status: ${countersignGate.countersignStatus}.`
+        );
+      }
+    }
+
+    // Sub-user approval gate: for Student Organization office, the assigned sub-user must approve before clearing
+    if (validated.status === "cleared") {
+      const subUserApprovalGate = await evaluateSubUserApprovalGate(
+        supabase,
+        validated.evaluationId,
+        statusRecord.office_id
+      );
+      if (subUserApprovalGate.applies && subUserApprovalGate.blocked) {
+        throw new Error(
+          `This student cannot be cleared yet. The assigned sub-user must approve this clearance first. Current approval status: ${subUserApprovalGate.approvalStatus}.`
         );
       }
     }
@@ -720,5 +790,90 @@ export async function checkStudentClearableBySDS(
     logServerError("office.evaluations.checkClearable", error);
     // On error, default to clearable to avoid blocking UI
     return { clearable: true };
+  }
+}
+
+export async function assignSubUserToStudent(
+  evaluationId: number,
+  subUserId: number | null
+): Promise<{ message: string }> {
+  const session = await getSession();
+  
+  if (!session || session.role !== ROLES.OFFICE) {
+    throw new Error("Forbidden: Only office users can assign sub-users");
+  }
+
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  try {
+    // Get the student clearance status record
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id, office_id")
+      .eq("id", evaluationId)
+      .single();
+
+    if (statusError || !statusRecord) {
+      throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
+    }
+
+    // Get the office_key from clearance_offices
+    const { data: clearanceOffice, error: clearanceOfficeError } = await supabase
+      .from("clearance_offices")
+      .select("office_key")
+      .eq("office_id", statusRecord.office_id)
+      .maybeSingle();
+
+    if (clearanceOfficeError) {
+      throw new Error(`Failed to find clearance office: ${clearanceOfficeError.message}`);
+    }
+
+    // Verify this is the Student Organization office
+    const officeKey = clearanceOffice?.office_key;
+    if (!officeKey || officeKey !== STUDENT_ORGANIZATION_OFFICE_KEY) {
+      throw new Error(`Sub-user assignment is only available for Student Organization office. Current office: ${officeKey || 'not found'}`);
+    }
+
+    // If subUserId is provided, verify it exists and is active
+    if (subUserId !== null) {
+      const { data: subUser, error: subUserError } = await supabase
+        .from("office_sub_users")
+        .select("sub_user_id, is_active")
+        .eq("sub_user_id", subUserId)
+        .maybeSingle();
+
+      if (subUserError || !subUser) {
+        throw new Error("Sub-user not found");
+      }
+
+      if (!subUser.is_active) {
+        throw new Error("Cannot assign an inactive sub-user");
+      }
+    }
+
+    // Update the assignment
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        assigned_sub_user_id: subUserId,
+        sub_user_approved_at: null, // Reset approval when reassigning
+        sub_user_approved_by: null,
+        sub_user_approval_remarks: null,
+      })
+      .eq("id", evaluationId);
+
+    if (updateError) {
+      throw new Error(`Failed to assign sub-user: ${updateError.message}`);
+    }
+
+    revalidatePath("/office/dashboard");
+
+    return { message: subUserId ? "Sub-user assigned successfully" : "Sub-user assignment removed" };
+  } catch (error) {
+    logServerError("office.evaluations.assignSubUser", error);
+    throw error;
   }
 }

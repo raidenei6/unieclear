@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -12,7 +13,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { Pagination } from "@/components/shared/eclearance/Pagination";
 import type { StudentClearanceData } from "@/types/eclearance";
-import { CheckCircle, Clock, Download, FileQuestion, XCircle } from "lucide-react";
+import { CheckCircle, Clock, Download, FileQuestion, XCircle, ChevronRight } from "lucide-react";
 
 interface StudentDashboardViewProps {
   data: StudentClearanceData;
@@ -71,6 +72,7 @@ function formatDate(dateString: string | null | undefined): string {
 export function StudentDashboardView({ data, schoolYear, semester }: StudentDashboardViewProps) {
   const { studentInfo, clearanceData, offices, allClearances, latestPeriodClearances, officesByClearance, clearanceDataByClearance } = data;
   const [isPending, startTransition] = useTransition();
+  const router = useRouter();
 
   // Filter clearances for display based on provided params
   const displayClearances = (() => {
@@ -285,11 +287,16 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
                     <TableHead>Status</TableHead>
                     <TableHead>Remarks</TableHead>
                     <TableHead>Date Cleared</TableHead>
+                    <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedOffices.map((office) => (
-                    <TableRow key={office.id}>
+                    <TableRow
+                      key={office.id}
+                      className="cursor-pointer hover:bg-gray-50"
+                      onClick={() => router.push(`/student/dashboard/office/${office.id}?schoolYear=${currentClearanceData.schoolYear}&semester=${currentClearanceData.semester}`)}
+                    >
                       <TableCell className="font-medium">{office.name}</TableCell>
                       <TableCell>{office.headName || "-"}</TableCell>
                       <TableCell>{renderStatusBadge(office.status, office.countersignStatus)}</TableCell>
@@ -298,6 +305,9 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
                       </TableCell>
                       <TableCell>
                         {formatDate(office.clearedDate)}
+                      </TableCell>
+                      <TableCell>
+                        <ChevronRight className="w-4 h-4 text-gray-400" />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -308,10 +318,17 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
             {/* Mobile: stacked cards */}
             <ul className="md:hidden divide-y divide-gray-200">
               {paginatedOffices.map((office) => (
-                <li key={office.id} className="p-4">
+                <li
+                  key={office.id}
+                  className="p-4 cursor-pointer hover:bg-gray-50"
+                  onClick={() => router.push(`/student/dashboard/office/${office.id}?schoolYear=${currentClearanceData.schoolYear}&semester=${currentClearanceData.semester}`)}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-semibold text-[#271900] text-sm">{office.name}</p>
-                    {renderStatusBadge(office.status, office.countersignStatus)}
+                    <div className="flex items-center gap-2">
+                      {renderStatusBadge(office.status, office.countersignStatus)}
+                      <ChevronRight className="w-4 h-4 text-gray-400" />
+                    </div>
                   </div>
                   <dl className="mt-2 space-y-1 text-xs">
                     <div className="flex gap-2">

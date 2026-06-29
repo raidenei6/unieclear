@@ -13,6 +13,7 @@ interface RoleHeaderProps {
   userName?: string;
   campus?: string;
   designation?: string;
+  organization?: string;
   /** Opens the mobile sidebar drawer. */
   onMenuClick?: () => void;
   /** Clearance history for student role */
@@ -35,7 +36,7 @@ function usePageTitle(role: Role): string {
   return match?.label ?? ROLE_LABELS[role];
 }
 
-export function RoleHeader({ role, userName, campus, designation, onMenuClick, clearances, currentClearanceId, availablePeriods, currentSchoolYear, currentSemester }: RoleHeaderProps) {
+export function RoleHeader({ role, userName, campus, designation, organization, onMenuClick, clearances, currentClearanceId, availablePeriods, currentSchoolYear, currentSemester }: RoleHeaderProps) {
   const title = usePageTitle(role);
   const router = useRouter();
   const [showClearanceDropdown, setShowClearanceDropdown] = React.useState(false);
@@ -134,7 +135,7 @@ export function RoleHeader({ role, userName, campus, designation, onMenuClick, c
             </p>
             <p className="text-xs text-[#4a4452]">
               {designation || ROLE_LABELS[role]}
-              {campus ? ` · ${campus}` : ""}
+              {organization ? ` · ${organization}` : campus ? ` · ${campus}` : ""}
             </p>
           </div>
           <div className="w-10 h-10 rounded-full bg-[#4B1D8F] flex items-center justify-center overflow-hidden border border-[#7b7483] shrink-0">
