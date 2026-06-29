@@ -23,7 +23,6 @@ export function createRoleLayout(role: Role) {
     let clearances: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }> | undefined;
     let currentClearanceId: number | undefined;
     let availablePeriods: Array<{ id: number; schoolYear: string; semester: string }> | undefined;
-    let isCountersigner = false;
 
     if (role === ROLES.STUDENT && session?.uid && session?.campus) {
       try {
@@ -41,25 +40,6 @@ export function createRoleLayout(role: Role) {
         clearances = officeClearances;
         // Get current clearance ID from the first clearance in the list
         currentClearanceId = clearances && clearances.length > 0 ? clearances[0].clearanceId : undefined;
-
-        // Check if user is assigned as a countersigner
-        const supabase = createAdminClient();
-        if (supabase) {
-          const { data: userData } = await supabase
-            .from("users")
-            .select("ismis_id")
-            .eq("auth_user_id", session.uid)
-            .maybeSingle();
-
-          if (userData?.ismis_id) {
-            const { data: countersignerAssignments } = await supabase
-              .from("office_countersigners")
-              .select("id")
-              .eq("staff_ismis_id", userData.ismis_id)
-              .limit(1);
-            isCountersigner = (countersignerAssignments?.length ?? 0) > 0;
-          }
-        }
       } catch (error) {
         // If fetching fails, just continue without clearance data
        console.warn("Failed to fetch office clearance data:", error);
@@ -82,7 +62,6 @@ export function createRoleLayout(role: Role) {
         clearances={clearances}
         currentClearanceId={currentClearanceId}
         availablePeriods={availablePeriods}
-        isCountersigner={isCountersigner}
       >
         {children}
       </RoleShell>

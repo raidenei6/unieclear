@@ -48,14 +48,6 @@ export function StudentClearanceDetails({
     }
   };
 
-  const getCountersignBadgeVariant = (status?: string) => {
-    switch (status) {
-      case "countersigned": return "cleared";
-      case "pending": return "pending";
-      case "not_cleared": return "not-cleared";
-      default: return "pending";
-    }
-  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -217,9 +209,6 @@ export function StudentClearanceDetails({
                 <TableHead>Status</TableHead>
                 <TableHead>Date Cleared</TableHead>
                 <TableHead>Remarks</TableHead>
-                <TableHead>Countersign Status</TableHead>
-                <TableHead>Countersigned By</TableHead>
-                <TableHead>Countersigned At</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -239,25 +228,6 @@ export function StudentClearanceDetails({
                   </TableCell>
                   <TableCell className="max-w-xs truncate">
                     {os.remarks || "-"}
-                  </TableCell>
-                  <TableCell>
-                    {os.countersignStatus ? (
-                      <Badge variant={getCountersignBadgeVariant(os.countersignStatus)}>
-                        {os.countersignStatus === "countersigned" ? "Countersigned" :
-                         os.countersignStatus === "not_cleared" ? "Not Cleared" :
-                         "Pending"}
-                      </Badge>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {os.countersignedBy || "-"}
-                  </TableCell>
-                  <TableCell>
-                    {os.countersignedAt
-                      ? new Date(os.countersignedAt).toLocaleDateString()
-                      : "-"}
                   </TableCell>
                 </TableRow>
               ))}

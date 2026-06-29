@@ -192,29 +192,146 @@ export async function listAdminUsersDirect(
         u.name.toLowerCase().includes(q) ||
         (u.studentId && u.studentId.toLowerCase().includes(q)) ||
         (u.ismisId && u.ismisId.toLowerCase().includes(q)) ||
-        u.role.toLowerCase().includes(q)
+        (u.email && u.email.toLowerCase().includes(q))
     );
   }
 
-  if (filters.role && filters.role !== "all") {
-    const roleLower = filters.role.toLowerCase();
-    result = result.filter((u) => {
-      const userRole = u.role.toLowerCase();
-      // For office staff, check if it contains "office"
-      if (roleLower === "office") {
-        return userRole.includes("office");
-      }
-      // For other roles, check exact match or includes
-      return userRole.includes(roleLower);
-    });
+  if (filters.role) {
+    result = result.filter((u) => u.role === filters.role);
   }
 
-  if (filters.campus && filters.campus !== "all") {
+  if (filters.campus) {
     result = result.filter((u) => u.campus === filters.campus);
   }
 
-  if (filters.status && filters.status !== "all") {
-    result = result.filter((u) => u.status.toLowerCase() === filters.status!.toLowerCase());
+  if (filters.status) {
+    result = result.filter((u) => u.status === filters.status);
+  }
+
+  return result;
+}
+
+export async function listOfficeSubUsersDirect(
+  filters: {
+    q?: string;
+    status?: string;
+  },
+  campusScope: string,
+  officeScope: string
+): Promise<AdminUser[]> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusScope];
+
+  // Fetch users from the users table for the specific office
+  let usersQuery = supabase
+    .from("users")
+    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, rei_sub_department, department_id, postgraduate_education_id, campus_id, systems, created_at")
+    .eq("campus_id", campusId)
+    .eq("office", officeScope);
+
+  const { data: usersData } = await usersQuery;
+
+  // Fetch countersigner assignments for this office
+  const { data: officeData } = await supabase
+    .from("clearance_offices")
+    .select("office_id")
+    .eq("office_key", officeScope)
+    .limit(1)
+    .single();
+
+  let countersignerIsmisIds: number[] = [];
+  if (officeData) {
+    const { data: countersigners } = await supabase
+      .from("office_countersigners")
+      .select("staff_ismis_id")
+      .eq("office_id", officeData.office_id);
+    countersignerIsmisIds = (countersigners || []).map(c => c.staff_ismis_id);
+  }
+
+  // Fetch campus names for mapping
+  const { data: campuses } = await supabase.from("campuses").select("id, name");
+  const campusMap = new Map((campuses ?? []).map((c) => [c.id, c.name]));
+
+  // Fetch office titles for mapping
+  const { data: offices } = await supabase.from("offices").select("office_key, title");
+  const officeTitleMap = new Map((offices ?? []).map((o) => [o.office_key, o.title]));
+
+  // Fetch designation names for mapping
+  const { data: designations } = await supabase.from("designations").select("designation_id, display_name");
+  const designationMap = new Map((designations ?? []).map((d) => [d.designation_id, d.display_name]));
+
+  // Fetch department names for mapping
+  const { data: departments } = await supabase.from("departments").select("id, title");
+  const departmentMap = new Map((departments ?? []).map((d) => [d.id, d.title]));
+
+  // Fetch postgraduate education titles for mapping
+  const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
+  const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
+
+  // Import REI_SUB_DEPARTMENTS for mapping
+  const { REI_SUB_DEPARTMENTS } = await import("@/lib/constants");
+  const reiSubDepartmentMap = new Map(REI_SUB_DEPARTMENTS.map((d) => [d.value, d.label]));
+
+  const users: AdminUser[] = [];
+
+  // Convert users to AdminUser
+  if (usersData) {
+    usersData.forEach((user) => {
+      const officeTitle = user.office ? officeTitleMap.get(user.office) : undefined;
+      const designationName = user.designation_id ? designationMap.get(user.designation_id) : undefined;
+      const departmentName = user.department_id ? departmentMap.get(user.department_id) : undefined;
+      const postgraduateTitle = user.postgraduate_education_id
+        ? postgraduateTitleMap.get(user.postgraduate_education_id)
+        : undefined;
+      const reiSubDepartment = user.rei_sub_department ? reiSubDepartmentMap.get(user.rei_sub_department) : undefined;
+      
+      const middleName = user.middle_name ? ` (${user.middle_name})` : "";
+      const fullName = `${user.last_name}, ${user.first_name}${middleName}`;
+
+      users.push({
+        id: user.ismis_id || 0,
+        name: fullName,
+        role: user.role,
+        roles: [user.role],
+        campus: campusMap.get(user.campus_id) ?? "Unknown",
+        status: user.is_active ? "Active" : "Inactive",
+        ismisId: String(user.ismis_id),
+        email: user.email,
+        office: user.office,
+        officeTitle: officeTitle ?? undefined,
+        reiSubDepartment: reiSubDepartment ?? undefined,
+        designation: designationName ?? undefined,
+        department: departmentName ?? undefined,
+        postgraduateTitle: postgraduateTitle ?? undefined,
+        systemAccess: user.systems || [],
+        isCountersigner: countersignerIsmisIds.includes(user.ismis_id || 0),
+      });
+    });
+  }
+
+  // Sort users by lastname ascending
+  users.sort((a, b) => a.name.localeCompare(b.name));
+
+  // Apply filters
+  let result = users;
+
+  const q = filters.q?.trim().toLowerCase();
+  if (q) {
+    result = result.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        (u.studentId && u.studentId.toLowerCase().includes(q)) ||
+        (u.ismisId && u.ismisId.toLowerCase().includes(q)) ||
+        (u.email && u.email.toLowerCase().includes(q))
+    );
+  }
+
+  if (filters.status) {
+    result = result.filter((u) => u.status === filters.status);
   }
 
   return result;

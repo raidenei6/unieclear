@@ -221,14 +221,6 @@ export function MonitoringView({
     }
   };
 
-  const getCountersignBadgeVariant = (status?: string) => {
-    switch (status) {
-      case "countersigned": return "cleared";
-      case "pending": return "pending";
-      case "not_cleared": return "not-cleared";
-      default: return "pending";
-    }
-  };
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -498,7 +490,6 @@ export function MonitoringView({
                   <TableHead className="text-center">Cleared</TableHead>
                   <TableHead className="text-center">Pending</TableHead>
                   <TableHead className="text-center">Issues</TableHead>
-                  <TableHead className="text-center">Countersign</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead></TableHead>
                 </TableRow>
@@ -514,12 +505,6 @@ export function MonitoringView({
                       : student.notCleared > 0
                         ? "Issues"
                         : "In Progress";
-
-                  // Calculate countersign statistics
-                  const countersignPending = student.officeStatuses.filter(os => os.countersignStatus === "pending").length;
-                  const countersigned = student.officeStatuses.filter(os => os.countersignStatus === "countersigned").length;
-                  const countersignNotCleared = student.officeStatuses.filter(os => os.countersignStatus === "not_cleared").length;
-                  const totalCountersign = student.officeStatuses.filter(os => os.countersignStatus).length;
 
                   return (
                     <TableRow
@@ -560,20 +545,6 @@ export function MonitoringView({
                         <span className="inline-flex items-center justify-center w-8 h-8 bg-error/10 text-error rounded text-sm font-medium">
                           {student.notCleared}
                         </span>
-                      </TableCell>
-                      <TableCell className="text-center">
-                        {totalCountersign > 0 ? (
-                          <div className="flex items-center justify-center gap-1">
-                            <span className="inline-flex items-center justify-center w-8 h-8 bg-success/10 text-success rounded text-sm font-medium">
-                              {countersigned}
-                            </span>
-                            <span className="inline-flex items-center justify-center w-8 h-8 bg-pending/10 text-pending rounded text-sm font-medium">
-                              {countersignPending}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground text-sm">—</span>
-                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant={getStatusBadgeVariant(overallStatus)}>

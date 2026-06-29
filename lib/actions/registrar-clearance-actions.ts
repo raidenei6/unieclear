@@ -339,31 +339,12 @@ export async function getClearanceById(clearanceId: number): Promise<ClearanceCy
 
     console.log("Clearance offices:", clearanceOffices);
 
-    // Fetch countersigners for each office in this clearance
-    const officeIds = clearanceOffices?.map((o: any) => o.office_id) || [];
-    const { data: countersigners, error: countersignersError } = await supabase
-      .from("office_countersigners")
-      .select("office_id, staff_ismis_id")
-      .in("office_id", officeIds);
-
-    if (countersignersError) {
-      console.warn("Failed to fetch countersigners:", countersignersError);
-    }
-
-    // Group countersigners by office_id
-    const countersignersByOffice = new Map<number, number[]>();
-    countersigners?.forEach((c: any) => {
-      const existing = countersignersByOffice.get(c.office_id) || [];
-      countersignersByOffice.set(c.office_id, [...existing, c.staff_ismis_id]);
-    });
-
     // Map database column names to TypeScript interface
     const mappedRoles = clearanceOffices?.map((office: any) => ({
       officeKey: office.office_key,
       title: office.office_name,
       headName: office.head_name || "",
       sortOrder: office.sort_order || 0,
-      countersignerIsmisIds: countersignersByOffice.get(office.office_id) || [],
     })) || [];
 
     console.log("Mapped roles:", mappedRoles);
@@ -543,41 +524,6 @@ export async function createClearanceCycle(
 
     if (officesError) {
       throw new Error(`Failed to create office slots: ${officesError.message}`);
-    }
-
-    // Assign countersigners to offices if provided
-    if (createdOffices && createdOffices.length > 0) {
-      const countersignerInserts: Array<{
-        office_id: number;
-        staff_ismis_id: number;
-        assigned_by: string;
-      }> = [];
-
-      for (let i = 0; i < validated.roles.length; i++) {
-        const role = validated.roles[i] as ClearanceRoleLine;
-        const office = createdOffices[i];
-        
-        if (role.countersignerIsmisIds && role.countersignerIsmisIds.length > 0) {
-          const session = await getSession();
-          for (const countersignerIsmisId of role.countersignerIsmisIds) {
-            countersignerInserts.push({
-              office_id: office.office_id,
-              staff_ismis_id: countersignerIsmisId,
-              assigned_by: session?.uid || '',
-            });
-          }
-        }
-      }
-
-      if (countersignerInserts.length > 0) {
-        const { error: countersignersError } = await supabase
-          .from("office_countersigners")
-          .insert(countersignerInserts);
-
-        if (countersignersError) {
-          throw new Error(`Failed to assign countersigners: ${countersignersError.message}`);
-        }
-      }
     }
 
     // Create student clearance records
@@ -787,51 +733,6 @@ export async function updateClearanceCycle(
 
       if (officesError) {
         throw new Error(`Failed to update office slots: ${officesError.message}`);
-      }
-
-      // Delete existing countersigner assignments for this clearance
-      const { error: deleteCountersignersError } = await supabase
-        .from("office_countersigners")
-        .delete()
-        .in("office_id", (createdOffices ?? []).map((o) => o.office_id));
-
-      if (deleteCountersignersError) {
-        throw new Error(`Failed to delete existing countersigners: ${deleteCountersignersError.message}`);
-      }
-
-      // Assign countersigners to offices if provided
-      if (createdOffices && createdOffices.length > 0) {
-        const countersignerInserts: Array<{
-          office_id: number;
-          staff_ismis_id: number;
-          assigned_by: string;
-        }> = [];
-
-        for (let i = 0; i < validated.roles.length; i++) {
-          const role = validated.roles[i] as ClearanceRoleLine;
-          const office = createdOffices[i];
-          
-          if (role.countersignerIsmisIds && role.countersignerIsmisIds.length > 0) {
-            const session = await getSession();
-            for (const countersignerIsmisId of role.countersignerIsmisIds) {
-              countersignerInserts.push({
-                office_id: office.office_id,
-                staff_ismis_id: countersignerIsmisId,
-                assigned_by: session?.uid || '',
-              });
-            }
-          }
-        }
-
-        if (countersignerInserts.length > 0) {
-          const { error: countersignersError } = await supabase
-            .from("office_countersigners")
-            .insert(countersignerInserts);
-
-          if (countersignersError) {
-            throw new Error(`Failed to assign countersigners: ${countersignersError.message}`);
-          }
-        }
       }
 
       // Get all student clearances for this clearance

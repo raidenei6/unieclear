@@ -31,15 +31,6 @@ export type OfficeClearanceStatus = {
   remarks: string;
   clearedDate: string | null;
   headName?: string;
-  /** Countersign workflow fields */
-  countersignStatus?: "pending" | "countersigned" | "not_cleared";
-  countersignedAt?: string | null;
-  countersignedBy?: string | null;
-  countersignRemarks?: string | null;
-  /** Whether the current user is a countersigner for this office */
-  isCountersigner?: boolean;
-  /** Whether countersign is required for this office */
-  requiresCountersign?: boolean;
 };
 
 export type OfficeRequirement = {
@@ -116,6 +107,7 @@ export type AdminUser = {
   department?: string;
   rank?: string;
   designation?: string;
+  isCountersigner?: boolean;
 };
 
 export type AdminDashboardStats = {
@@ -164,7 +156,6 @@ export type ClearanceRoleLine = {
   officeKey: string; // stable join key for account-linking
   title: string; // displayed title (may differ per type)
   headName?: string; // current head's name (optional; account overrides display)
-  countersignerIsmisIds?: number[]; // ISMIS IDs of assigned countersigners for this office
 };
 
 export type CreateClearanceInput = {
@@ -246,11 +237,6 @@ export type OfficeStatusDetail = {
   status: "Cleared" | "Pending" | "Not Cleared" | "Hold";
   clearedAt?: string;
   remarks?: string;
-  /** Countersign workflow fields */
-  countersignStatus?: "pending" | "countersigned" | "not_cleared";
-  countersignedAt?: string;
-  countersignedBy?: string;
-  countersignRemarks?: string;
 };
 
 export type CreateUserInput = {
