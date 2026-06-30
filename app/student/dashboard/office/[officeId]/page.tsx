@@ -40,9 +40,10 @@ export default function OfficeDetailPage() {
       setData(clearanceData);
 
       // Fetch sub-user assignment if officeId is provided
+      let assignment = null;
       if (officeId) {
         try {
-          const assignment = await getOfficeSubUserAssignment(parseInt(officeId), schoolYear || undefined, semester || undefined);
+          assignment = await getOfficeSubUserAssignment(parseInt(officeId), schoolYear || undefined, semester || undefined);
           setSubUserAssignment(assignment);
         } catch (err) {
           // Sub-user assignment might not exist for this office, that's okay
@@ -50,9 +51,10 @@ export default function OfficeDetailPage() {
         }
       }
 
-      // Fetch executive board requirements
+      // Fetch executive board requirements filtered by organization
       try {
-        const requirements = await getActiveExecutiveBoardRequirements();
+        const organizationId = assignment?.subUserOrganizationId;
+        const requirements = await getActiveExecutiveBoardRequirements(organizationId);
         setExecutiveBoardRequirements(requirements);
       } catch (err) {
         console.log("Failed to fetch executive board requirements");

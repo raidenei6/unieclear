@@ -13,13 +13,16 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
+import { StudentGovernmentPositionModal } from "./student-government-position-modal";
 
 interface CreateOfficeSubUserPageViewProps {
   assignedCampus: string;
   assignedOffice: string;
   designationOptions: Array<{ value: string; label: string; key: string }>;
   organizationOptions?: Array<{ value: string; label: string; code: string }>;
+  positionOptions?: Array<{ value: string; label: string; key: string }>;
   isStudentOrgOffice?: boolean;
+  isStudentGovernmentOffice?: boolean;
   onCreateSubUser: (data: any) => Promise<any>;
 }
 
@@ -28,7 +31,9 @@ export function CreateOfficeSubUserPageView({
   assignedOffice,
   designationOptions,
   organizationOptions = [],
+  positionOptions = [],
   isStudentOrgOffice = false,
+  isStudentGovernmentOffice = false,
   onCreateSubUser,
 }: CreateOfficeSubUserPageViewProps) {
   const router = useRouter();
@@ -41,10 +46,12 @@ export function CreateOfficeSubUserPageView({
     ismisId: "",
     designation: "",
     organizationId: "",
+    positionId: "",
     password: "",
     isCountersigner: false,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isPositionModalOpen, setIsPositionModalOpen] = useState(false);
 
   const handleChange = (field: string, value: string | boolean) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -75,9 +82,13 @@ export function CreateOfficeSubUserPageView({
       if (!formData.organizationId) {
         newErrors.organizationId = "Organization is required";
       }
+    } else if (isStudentGovernmentOffice) {
+      if (!formData.positionId) {
+        newErrors.positionId = "Position is required";
+      }
     } else {
       if (!formData.designation) {
-        newErrors.designation = "Designation is required";
+        newErrors.designation = "Position is required";
       }
     }
     if (!formData.password) {
@@ -107,12 +118,13 @@ export function CreateOfficeSubUserPageView({
           middleName: formData.middleName || undefined,
           email: formData.email,
           ismisId: formData.ismisId,
-          designationId: isStudentOrgOffice ? undefined : (formData.designation ? Number(formData.designation) : undefined),
+          designationId: isStudentOrgOffice || positionOptions.length > 0 ? undefined : (formData.designation ? Number(formData.designation) : undefined),
           organizationId: isStudentOrgOffice ? (formData.organizationId ? Number(formData.organizationId) : undefined) : undefined,
+          positionId: positionOptions.length > 0 ? (formData.positionId ? Number(formData.positionId) : undefined) : undefined,
           password: formData.password,
           isCountersigner: formData.isCountersigner,
         });
-        
+
         router.push("/office/users");
       } catch (error) {
         console.error("Failed to create sub-user:", error);
@@ -272,17 +284,36 @@ export function CreateOfficeSubUserPageView({
                       <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
                     )}
                   </>
+                ) : isStudentGovernmentOffice ? (
+                  <>
+                    <label className="block text-sm font-medium mb-2">
+                      Position in this unit only Student Government <span className="text-destructive">*</span>
+                    </label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsPositionModalOpen(true)}
+                      className={errors.positionId ? "border-destructive" : "w-full justify-start"}
+                    >
+                      {formData.positionId
+                        ? positionOptions.find((p) => p.value === formData.positionId)?.label || "Select position"
+                        : "Select position"}
+                    </Button>
+                    {errors.positionId && (
+                      <p className="text-sm text-destructive mt-1">{errors.positionId}</p>
+                    )}
+                  </>
                 ) : (
                   <>
                     <label className="block text-sm font-medium mb-2">
-                      Designation <span className="text-destructive">*</span>
+                      Position <span className="text-destructive">*</span>
                     </label>
                     <Select
                       value={formData.designation}
                       onChange={(e) => handleChange("designation", e.target.value)}
                       className={errors.designation ? "border-destructive" : ""}
                     >
-                      <option value="">Select designation</option>
+                      <option value="">Select position</option>
                       {designationOptions.map((option) => (
                         <option key={option.value} value={option.value}>
                           {option.label}
@@ -322,6 +353,18 @@ export function CreateOfficeSubUserPageView({
           </form>
         </CardContent>
       </Card>
+
+      {isStudentGovernmentOffice && (
+        <StudentGovernmentPositionModal
+          isOpen={isPositionModalOpen}
+          onClose={() => setIsPositionModalOpen(false)}
+          positionOptions={positionOptions}
+          selectedPosition={formData.positionId}
+          onSelectPosition={(value) => handleChange("positionId", value)}
+          onConfirm={() => setIsPositionModalOpen(false)}
+          error={errors.positionId}
+        />
+      )}
     </div>
   );
 }

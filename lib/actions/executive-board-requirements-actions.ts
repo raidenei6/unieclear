@@ -323,7 +323,7 @@ export async function listExecutiveBoardRequirements(): Promise<Array<{
   }
 }
 
-export async function getActiveExecutiveBoardRequirements(): Promise<Array<{
+export async function getActiveExecutiveBoardRequirements(organizationId?: number): Promise<Array<{
   id: number;
   title: string;
   description: string | null;
@@ -335,11 +335,17 @@ export async function getActiveExecutiveBoardRequirements(): Promise<Array<{
   }
 
   try {
-    // Get all active requirements (no auth required for students to view)
-    const { data: requirements, error: requirementsError } = await supabase
+    // Get active requirements filtered by organization if provided
+    let query = supabase
       .from("executive_board_requirements")
       .select("id, title, description, created_at")
-      .eq("is_active", true)
+      .eq("is_active", true);
+
+    if (organizationId) {
+      query = query.eq("organization_id", organizationId);
+    }
+
+    const { data: requirements, error: requirementsError } = await query
       .order("created_at", { ascending: false });
 
     if (requirementsError) {

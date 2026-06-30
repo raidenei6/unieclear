@@ -73,8 +73,8 @@ export default async function OfficeDashboardPage({
     session?.office ?? ""
   );
 
-  // Fetch sub-users for this office (for Student Organization assignment)
-  const subUsers = session?.office === "student_organization"
+  // Fetch sub-users for this office (for Student Organization and Student Government assignment)
+  const subUsers = session?.office === "student_organization" || session?.office?.toLowerCase()?.includes("student_government") || session?.office === "ssg"
     ? await listOfficeSubUsersDirect(
         { q: "", status: "Active" },
         session?.campus ?? "",

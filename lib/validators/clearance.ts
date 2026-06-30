@@ -12,6 +12,7 @@ const clearanceRoleField = z.object({
   officeKey: z.string().min(1, "Role key is required"),
   title: z.string().min(1, "Role title is required"),
   headName: z.string().optional(),
+  designationId: z.number().optional(),
   countersignerIsmisIds: z.array(z.number()).optional(),
 });
 
@@ -26,18 +27,19 @@ export const CreateClearanceSchema = z
     rosterSemester: z.string().optional(), // Optional: use this roster period's semester for loading students
   })
   .superRefine((data, ctx) => {
-    // The clearance_offices unique(clearance_id, office_key) constraint rejects
-    // duplicate office keys; surface it as a friendly validation error.
+    // Check for duplicate roles based on officeKey + designationId combination
+    // This allows multiple roles in the same office with different designations
     const seen = new Set<string>();
     data.roles.forEach((role, index) => {
-      if (seen.has(role.officeKey)) {
+      const key = `${role.officeKey}-${role.designationId || ''}`;
+      if (seen.has(key)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Duplicate role "${role.title}". Each role can appear once.`,
+          message: `Duplicate role "${role.title}". Each role can appear once per designation.`,
           path: ["roles", index, "officeKey"],
         });
       }
-      seen.add(role.officeKey);
+      seen.add(key);
     });
   });
 
@@ -51,19 +53,20 @@ export const UpdateClearanceSchema = z
     roles: z.array(clearanceRoleField).min(1, "Add at least one role").optional(),
   })
   .superRefine((data, ctx) => {
-    // The clearance_offices unique(clearance_id, office_key) constraint rejects
-    // duplicate office keys; surface it as a friendly validation error.
+    // Check for duplicate roles based on officeKey + designationId combination
+    // This allows multiple roles in the same office with different designations
     if (data.roles) {
       const seen = new Set<string>();
       data.roles.forEach((role, index) => {
-        if (seen.has(role.officeKey)) {
+        const key = `${role.officeKey}-${role.designationId || ''}`;
+        if (seen.has(key)) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
-            message: `Duplicate role "${role.title}". Each role can appear once.`,
+            message: `Duplicate role "${role.title}". Each role can appear once per designation.`,
             path: ["roles", index, "officeKey"],
           });
         }
-        seen.add(role.officeKey);
+        seen.add(key);
       });
     }
   });

@@ -15,12 +15,30 @@ export default async function OfficeSubUserLayout({
     redirect("/office-sub-user/login");
   }
 
+  // Format office key to be more readable
+  const formatOfficeName = (office: string) => {
+    if (!office) return "Office Sub-User";
+    return office
+      .split('_')
+      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+      .join(' ');
+  };
+
+  // Format designation to include position for student government
+  const formatDesignation = () => {
+    const officeName = formatOfficeName(session.office);
+    if (session.position) {
+      return `${session.position} · ${officeName}`;
+    }
+    return officeName;
+  };
+
   return (
     <RoleShell
       role={ROLES.OFFICE_SUB_USER}
       userName={session.name}
       campus={session.campus}
-      designation={session.designation || "Office Sub-User"}
+      designation={formatDesignation()}
       organization={session.organization}
       onSignOut={logoutOfficeSubUser}
       clearances={undefined}

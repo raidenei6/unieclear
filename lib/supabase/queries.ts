@@ -241,7 +241,7 @@ export async function listOfficeSubUsersDirect(
   // Fetch sub-users from the office_sub_users table for the specific office
   let query = supabase
     .from("office_sub_users")
-    .select("sub_user_id, campus_id, office_key, organization_id, first_name, middle_name, last_name, email, ismis_id, designation_id, is_countersigner, is_active, created_at")
+    .select("sub_user_id, campus_id, office_key, organization_id, first_name, middle_name, last_name, email, ismis_id, designation_id, is_countersigner, is_active, created_at, position_id")
     .eq("campus_id", campusId)
     .eq("office_key", officeScope);
 
@@ -263,6 +263,10 @@ export async function listOfficeSubUsersDirect(
   const { data: organizations } = await supabase.from("organizations").select("organization_id, title");
   const organizationMap = new Map((organizations ?? []).map((o) => [o.organization_id, o.title]));
 
+  // Fetch position names for mapping
+  const { data: positions } = await supabase.from("positions").select("position_id, title");
+  const positionMap = new Map((positions ?? []).map((p) => [p.position_id, p.title]));
+
   const users: AdminUser[] = [];
 
   // Convert sub-users to AdminUser
@@ -271,7 +275,8 @@ export async function listOfficeSubUsersDirect(
       const officeTitle = officeTitleMap.get(subUser.office_key);
       const designationName = subUser.designation_id ? designationMap.get(subUser.designation_id) : undefined;
       const organizationName = subUser.organization_id ? organizationMap.get(subUser.organization_id) : undefined;
-      
+      const positionName = subUser.position_id ? positionMap.get(subUser.position_id) : undefined;
+
       const middleName = subUser.middle_name ? ` (${subUser.middle_name})` : "";
       const fullName = `${subUser.last_name}, ${subUser.first_name}${middleName}`;
 
@@ -288,6 +293,7 @@ export async function listOfficeSubUsersDirect(
         officeTitle: officeTitle ?? undefined,
         designation: designationName ?? undefined,
         organization: organizationName ?? undefined,
+        position: positionName ?? undefined,
         isCountersigner: subUser.is_countersigner,
       });
     });
@@ -673,6 +679,45 @@ export async function listDesignationsDirect() {
   }
 
   return designations ?? [];
+}
+
+export async function listUsersWithSystemAccessDirect(system: string) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: users, error } = await supabase
+    .from("users")
+    .select("user_id, username, first_name, last_name, email, office, systems")
+    .eq("is_active", true)
+    .contains("systems", [system]);
+
+  if (error) {
+    throw new Error(`Failed to fetch users with system access: ${error.message}`);
+  }
+
+  return users ?? [];
+}
+
+export async function listUsersByOfficeAndDesignationDirect(office: string, designationId: number) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: users, error } = await supabase
+    .from("users")
+    .select("user_id, username, first_name, last_name, email, office, designation_id")
+    .eq("is_active", true)
+    .eq("office", office)
+    .eq("designation_id", designationId);
+
+  if (error) {
+    throw new Error(`Failed to fetch users by office and designation: ${error.message}`);
+  }
+
+  return users ?? [];
 }
 
 export async function listClearancesByCampusDirect(campusName: string) {
@@ -1730,15 +1775,24 @@ export async function listOfficeEvaluationsDirect(
     .select("*, assigned_sub_user_id, sub_user_approved_at, sub_user_approved_by, sub_user_approval_remarks")
     .eq("office_id", office.office_id);
 
-  // Get assigned sub-users for Student Organization office
-  const assignedSubUserIds = (statuses ?? [])
-    .map((s: any) => s.assigned_sub_user_id)
+  // Get sub-user assignments from student_sub_user_assignments table
+  const assignmentStatusIds = (statuses ?? []).map((s: any) => s.id);
+  const { data: assignments, error: assignmentsError } = assignmentStatusIds.length
+    ? await supabase
+        .from("student_sub_user_assignments")
+        .select("assignment_id, student_clearance_status_id, sub_user_id, position_id, approval_order, approved_at, approved_by, approval_remarks")
+        .in("student_clearance_status_id", assignmentStatusIds)
+    : { data: [], error: null };
+
+  // Get assigned sub-users from assignments
+  const assignedSubUserIds = (assignments ?? [])
+    .map((a: any) => a.sub_user_id)
     .filter((v: any) => v != null);
 
   const { data: subUsers, error: subUsersError } = assignedSubUserIds.length
     ? await supabase
         .from("office_sub_users")
-        .select("sub_user_id, first_name, last_name, organization_id")
+        .select("sub_user_id, first_name, last_name, organization_id, position_id")
         .in("sub_user_id", assignedSubUserIds)
     : { data: [], error: null };
 
@@ -1754,6 +1808,18 @@ export async function listOfficeEvaluationsDirect(
         .in("organization_id", organizationIds)
     : { data: [], error: null };
 
+  // Get position names
+  const positionIds = (subUsers ?? [])
+    .map((su: any) => su.position_id)
+    .filter((v: any) => v != null);
+
+  const { data: positions, error: positionsError } = positionIds.length
+    ? await supabase
+        .from("positions")
+        .select("position_id, title")
+        .in("position_id", positionIds)
+    : { data: [], error: null };
+
   // Create maps for quick lookup
   const subUserMap = new Map(
     (subUsers ?? []).map((su: any) => [
@@ -1761,6 +1827,7 @@ export async function listOfficeEvaluationsDirect(
       {
         name: `${su.first_name} ${su.last_name}`,
         organizationId: su.organization_id,
+        positionId: su.position_id,
       },
     ])
   );
@@ -1771,6 +1838,21 @@ export async function listOfficeEvaluationsDirect(
       org.organization_code,
     ])
   );
+
+  const positionMap = new Map(
+    (positions ?? []).map((pos: any) => [
+      pos.position_id,
+      pos.title,
+    ])
+  );
+
+  // Group assignments by status_id
+  const assignmentsByStatus = new Map<number, any[]>();
+  (assignments ?? []).forEach((a: any) => {
+    const list = assignmentsByStatus.get(a.student_clearance_status_id) || [];
+    list.push(a);
+    assignmentsByStatus.set(a.student_clearance_status_id, list);
+  });
 
   if (statusesError) {
     throw new Error(`Failed to fetch statuses: ${statusesError.message}`);
@@ -1843,11 +1925,11 @@ export async function listOfficeEvaluationsDirect(
   );
 
   // Get held students for this office
-  const statusIds = (statuses ?? []).map((s: any) => s.id);
+  const heldStatusIds = (statuses ?? []).map((s: any) => s.id);
   const { data: heldStudents, error: heldError } = await supabase
     .from("held_students")
     .select("student_clearance_status_id, remarks")
-    .in("student_clearance_status_id", statusIds)
+    .in("student_clearance_status_id", heldStatusIds)
     .is("released_at", null);
 
   if (heldError) {
@@ -1864,10 +1946,32 @@ export async function listOfficeEvaluationsDirect(
       if (!clearanceStudentData || !clearanceStudentData.student) return null;
       const student = clearanceStudentData.student;
       const holdRemarks = heldMap.get(status.id);
-      
-      // Get sub-user name and organization
+
+      // Get sub-user assignments for this status
+      const statusAssignments = assignmentsByStatus.get(status.id) || [];
+      const subUserAssignments = statusAssignments
+        .map((assignment: any) => {
+          const subUserData = subUserMap.get(assignment.sub_user_id);
+          if (!subUserData) return null;
+          const positionTitle = assignment.position_id ? positionMap.get(assignment.position_id) : null;
+          return {
+            subUserId: assignment.sub_user_id,
+            subUserName: subUserData.name,
+            positionId: assignment.position_id,
+            positionTitle: positionTitle || '',
+            approvalOrder: assignment.approval_order,
+            approvedAt: assignment.approved_at,
+            approvedBy: assignment.approved_by,
+            approvalRemarks: assignment.approval_remarks,
+          };
+        })
+        .filter((a: any): a is NonNullable<typeof a> => a !== null)
+        .sort((a: any, b: any) => a.approvalOrder - b.approvalOrder);
+
+      // Get sub-user name and organization/position (legacy single assignment)
       const subUserData = status.assigned_sub_user_id ? subUserMap.get(status.assigned_sub_user_id) : null;
       const orgCode = subUserData?.organizationId ? orgMap.get(subUserData.organizationId) : null;
+      const positionTitle = subUserData?.positionId ? positionMap.get(subUserData.positionId) : null;
 
       return {
         id: Number(status.id),
@@ -1887,6 +1991,8 @@ export async function listOfficeEvaluationsDirect(
         subUserApprovalRemarks: status.sub_user_approval_remarks,
         assignedSubUserName: subUserData?.name || null,
         assignedSubUserOrganization: orgCode || null,
+        assignedSubUserPosition: positionTitle || null,
+        subUserAssignments: subUserAssignments.length > 0 ? subUserAssignments : undefined,
       };
     })
     .filter((s: any): s is NonNullable<typeof s> => s !== null);
@@ -2253,8 +2359,7 @@ export async function getStudentClearanceDirect(
         const latestEnrolled = enrolledClearances[0];
         filteredClearances = allClearances?.filter((c: any) => 
           c.school_year === latestEnrolled.school_year && 
-          c.semester === latestEnrolled.semester &&
-          c.clearance_type === latestEnrolled.clearance_type
+          c.semester === latestEnrolled.semester
         ) ?? [];
       }
     }
@@ -2435,6 +2540,21 @@ export async function getStudentClearanceDirect(
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
   }
 
+  // Fetch offices table to get organization_id mapping
+  const { data: officesData, error: officesError } = await supabase
+    .from("offices")
+    .select("office_id, office_key, organization_id")
+    .eq("campus_id", campusId);
+
+  if (officesError) {
+    throw new Error(`Failed to fetch offices: ${officesError.message}`);
+  }
+
+  // Create a map of office_key to organization_id
+  const officeOrgMap = new Map(
+    (officesData ?? []).map((o: any) => [o.office_key, o.organization_id])
+  );
+
   // Get active staff users for this campus to filter offices
   const { data: activeStaff, error: activeStaffError } = await supabase
     .from("users")
@@ -2585,6 +2705,8 @@ export async function getStudentClearanceDirect(
         countersignRemarks,
         flaggedAt,
         flaggedRemarks,
+        organizationId: officeOrgMap.get(co.office_key),
+        key: co.office_key,
       };
     });
 
@@ -3113,7 +3235,7 @@ export async function getSavedTemplateDirect(
       .single(),
     supabase
       .from("saved_template_roles")
-      .select("office_key, title, sort_order")
+      .select("office_key, title, head_name, designation_id, sort_order")
       .eq("template_id", templateId)
       .order("sort_order", { ascending: true }),
   ]);
@@ -3138,7 +3260,8 @@ export async function getSavedTemplateDirect(
   const roles: ClearanceRoleLine[] = (rolesData.data ?? []).map((r: any) => ({
     officeKey: r.office_key,
     title: r.title,
-    headName: "",
+    headName: r.head_name || "",
+    designationId: r.designation_id || undefined,
   }));
 
   return { template, roles };
@@ -3185,6 +3308,8 @@ export async function saveClearanceTemplateDirect(
     template_id: templateId,
     office_key: role.officeKey,
     title: role.title,
+    head_name: role.headName || null,
+    designation_id: role.designationId || null,
     sort_order: index,
   }));
 

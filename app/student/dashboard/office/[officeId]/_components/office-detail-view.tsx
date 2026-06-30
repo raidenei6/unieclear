@@ -264,8 +264,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                   </>
                 )}
 
-                {/* Step 3: Executive Board Assignment */}
-                {subUserAssignment?.executiveBoardAssignedAt && (
+                {/* Step 3: Executive Board Assignment - Only for Student Organization */}
+                {office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
                   <>
                     <div className="flex items-center gap-3">
                       <ArrowRight className="w-4 h-4 text-gray-300" />
@@ -279,8 +279,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                       <div className="flex-1">
                         <p className="text-sm font-medium text-gray-800">Executive Board Assignment</p>
                         <p className="text-xs text-gray-600">
-                          {subUserAssignment?.executiveBoardAssignedAt 
-                            ? `Assigned on ${formatDate(subUserAssignment.executiveBoardAssignedAt)}` 
+                          {subUserAssignment?.executiveBoardAssignedAt
+                            ? `Assigned on ${formatDate(subUserAssignment.executiveBoardAssignedAt)}`
                             : 'Not assigned'}
                         </p>
                       </div>
@@ -288,8 +288,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                   </>
                 )}
 
-                {/* Step 4: Executive Board Approval */}
-                {subUserAssignment?.executiveBoardAssignedAt && (
+                {/* Step 4: Executive Board Approval - Only for Student Organization */}
+                {office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
                   <>
                     <div className="flex items-center gap-3">
                       <ArrowRight className="w-4 h-4 text-gray-300" />
@@ -303,8 +303,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                       <div className="flex-1">
                         <p className="text-sm font-medium text-gray-800">Executive Board Approval</p>
                         <p className="text-xs text-gray-600">
-                          {subUserAssignment?.executiveBoardApprovedAt 
-                            ? `Approved on ${formatDate(subUserAssignment.executiveBoardApprovedAt)}` 
+                          {subUserAssignment?.executiveBoardApprovedAt
+                            ? `Approved on ${formatDate(subUserAssignment.executiveBoardApprovedAt)}`
                             : 'Pending approval'}
                         </p>
                       </div>
@@ -359,8 +359,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
           )}
 
-          {/* Executive Board Requirements */}
-          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && (
+          {/* Executive Board Requirements - Only for Student Organization when executive is assigned */}
+          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
             <div className="mt-6 p-4 bg-purple-50 rounded-lg border border-purple-200">
               <h4 className="font-semibold text-purple-800 text-sm mb-3 flex items-center gap-2">
                 <FileText className="w-4 h-4" />
@@ -379,8 +379,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
           )}
 
-          {/* Flag Status */}
-          {office.flaggedAt && (
+          {/* Flag Status - Only for Student Organization */}
+          {office.key === "student_organization" && office.flaggedAt && (
             <div className="mt-6 p-4 bg-orange-50 rounded-lg border border-orange-200">
               <h4 className="font-semibold text-orange-800 text-sm mb-2 flex items-center gap-2">
                 <Flag className="w-4 h-4" />

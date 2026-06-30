@@ -18,6 +18,7 @@ import {
   getSavedTemplateDirect,
   saveClearanceTemplateDirect,
   deleteSavedTemplateDirect,
+  listUsersByOfficeAndDesignationDirect,
 } from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
@@ -513,6 +514,7 @@ export async function createClearanceCycle(
         office_key: role.officeKey,
         office_name: role.title,
         head_name: role.headName?.trim() || null,
+        designation_id: role.designationId || null,
         sort_order: index,
       };
     });
@@ -722,6 +724,7 @@ export async function updateClearanceCycle(
           office_key: role.officeKey,
           office_name: role.title,
           head_name: role.headName?.trim() || null,
+          designation_id: role.designationId || null,
           sort_order: index,
         };
       });
@@ -926,6 +929,25 @@ export async function deleteClearanceCycle(clearanceId: number): Promise<void> {
     revalidateClearancePaths();
   } catch (error) {
     logServerError("registrar.clearances.delete", error);
+    throw error;
+  }
+}
+
+export async function getUsersByOfficeAndDesignation(
+  office: string,
+  designationId: number
+): Promise<Array<{ userId: string; firstName: string; lastName: string; email: string }>> {
+  const campus = await requireRegistrarCampus();
+  try {
+    const users = await listUsersByOfficeAndDesignationDirect(office, designationId);
+    return users.map((u) => ({
+      userId: u.user_id,
+      firstName: u.first_name,
+      lastName: u.last_name,
+      email: u.email,
+    }));
+  } catch (error) {
+    logServerError("registrar.clearances.getUsersByOfficeAndDesignation", error);
     throw error;
   }
 }

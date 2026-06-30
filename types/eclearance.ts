@@ -34,6 +34,8 @@ export type OfficeClearanceStatus = {
   countersignStatus?: "pending" | "countersigned" | "not_cleared";
   flaggedAt?: string | null;
   flaggedRemarks?: string | null;
+  organizationId?: number;
+  key?: string;
 };
 
 export type OfficeRequirement = {
@@ -111,6 +113,7 @@ export type AdminUser = {
   rank?: string;
   designation?: string;
   organization?: string;
+  position?: string;
   isCountersigner?: boolean;
 };
 
@@ -147,6 +150,17 @@ export type EvaluationStudent = {
   subUserApprovalRemarks?: string | null;
   assignedSubUserName?: string | null;
   assignedSubUserOrganization?: string | null;
+  assignedSubUserPosition?: string | null;
+  subUserAssignments?: Array<{
+    subUserId: number;
+    subUserName: string;
+    positionId: number;
+    positionTitle: string;
+    approvalOrder: number;
+    approvedAt?: string | null;
+    approvedBy?: string | null;
+    approvalRemarks?: string | null;
+  }>;
 };
 
 export type ClearanceType = string;
@@ -166,6 +180,7 @@ export type ClearanceRoleLine = {
   officeKey: string; // stable join key for account-linking
   title: string; // displayed title (may differ per type)
   headName?: string; // current head's name (optional; account overrides display)
+  designationId?: number; // optional designation ID
 };
 
 export type CreateClearanceInput = {

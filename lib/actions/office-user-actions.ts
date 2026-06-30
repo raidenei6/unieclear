@@ -16,6 +16,7 @@ const CreateOfficeSubUserSchema = z.object({
   password: z.string().min(8, "Password must be at least 8 characters").max(20, "Password must be at most 20 characters"),
   designationId: z.number().optional(),
   organizationId: z.number().optional(),
+  positionId: z.number().optional(),
   isCountersigner: z.boolean().default(false),
 });
 
@@ -58,10 +59,16 @@ export async function createOfficeSubUser(
         .select("designation_id")
         .eq("designation_key", "adviser_for_org")
         .single();
-      
+
       if (designationData) {
         designationId = designationData.designation_id;
       }
+    }
+
+    // For student government office, use position_id instead of designation_id
+    let positionId = validated.positionId;
+    if (officeScope === "student_government" || officeScope === "ssg") {
+      designationId = undefined; // Clear designation_id for student government
     }
 
     // Hash the password before storing
@@ -81,6 +88,7 @@ export async function createOfficeSubUser(
         ismis_id: validated.ismisId,
         password: hashedPassword,
         designation_id: designationId || null,
+        position_id: positionId || null,
         is_countersigner: validated.isCountersigner,
         created_by: session.uid || '',
       });

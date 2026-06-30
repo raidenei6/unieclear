@@ -12,7 +12,7 @@ import {
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
-import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
+import { EditableSelect } from "@/components/shared/eclearance/EditableSelect";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 
@@ -28,6 +28,7 @@ interface CreateClearanceViewProps {
   rosterPeriods: RosterPeriod[];
   officesWithHeads: { officeKey: string; title: string; headName: string }[];
   clearanceTypes: { type_id: number; type_name: string; description: string | null }[];
+  designations: { designation_id: number; designation_key: string; display_name: string; description: string | null; is_active: boolean }[];
   existingClearance: ClearanceCycle | null;
   onCreateClearance: (data: {
     schoolYear: string;
@@ -57,6 +58,7 @@ interface CreateClearanceViewProps {
   onGetSavedTemplate: (templateId: number) => Promise<{ template: { id: number; name: string; clearanceType: string }; roles: ClearanceRoleLine[] }>;
   onSaveTemplate: (name: string, clearanceType: string, roles: ClearanceRoleLine[]) => Promise<{ templateId: number }>;
   onDeleteTemplate: (templateId: number) => Promise<void>;
+  onGetUsersByOfficeAndDesignation: (office: string, designationId: number) => Promise<Array<{ userId: string; firstName: string; lastName: string; email: string }>>;
 }
 
 export function CreateClearanceView({
@@ -64,6 +66,7 @@ export function CreateClearanceView({
   rosterPeriods,
   officesWithHeads,
   clearanceTypes,
+  designations,
   existingClearance,
   onCreateClearance,
   onUpdateClearance,
@@ -73,6 +76,7 @@ export function CreateClearanceView({
   onGetSavedTemplate,
   onSaveTemplate,
   onDeleteTemplate,
+  onGetUsersByOfficeAndDesignation,
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -104,6 +108,8 @@ export function CreateClearanceView({
   const [showSaveDialog, setShowSaveDialog] = useState<{ sectionId: string } | null>(null);
   const [templateName, setTemplateName] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [pendingHeadNameFetch, setPendingHeadNameFetch] = useState<{ sectionId: string; index: number; officeKey: string; designationId: number } | null>(null);
+  const [usersByRole, setUsersByRole] = useState<Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>>>({});
 
   console.log("CreateClearanceView - initialized clearanceSections:", clearanceSections);
 
@@ -119,11 +125,13 @@ export function CreateClearanceView({
               roles: template.map((t: any) => {
                 const officeKey = t.officeKey;
                 const title = t.title;
-                const officeWithHead = officesWithHeads.find((o) => o.officeKey === officeKey);
+                const headName = t.headName || "";
+                const designationId = t.designationId;
                 return {
                   officeKey,
                   title,
-                  headName: officeWithHead?.headName ?? "",
+                  headName,
+                  designationId,
                 };
               }),
             };
@@ -146,7 +154,7 @@ export function CreateClearanceView({
         if (section.id === sectionId) {
           return {
             ...section,
-            roles: [...section.roles, { officeKey: "", title: "", headName: "" }],
+            roles: [...section.roles, { officeKey: "", title: "", headName: "", designationId: undefined }],
           };
         }
         return section;
@@ -168,20 +176,23 @@ export function CreateClearanceView({
     );
   };
 
-  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[]) => {
+  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[] | number | undefined) => {
     setClearanceSections((prev) =>
       prev.map((section) => {
         if (section.id === sectionId) {
           const updatedRoles = section.roles.map((r, i) => {
             if (i === index) {
               const updated = { ...r, [field]: value };
-              // If office key is changed, auto-populate head name
+              // If office key is changed, auto-populate title
               if (field === "officeKey" && typeof value === "string") {
                 const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
                 if (officeWithHead) {
-                  updated.headName = officeWithHead.headName;
                   updated.title = officeWithHead.title;
                 }
+              }
+              // If designation is changed, trigger head name fetch
+              if (field === "designationId" && typeof value === "number" && r.officeKey) {
+                setPendingHeadNameFetch({ sectionId, index, officeKey: r.officeKey, designationId: value });
               }
               return updated;
             }
@@ -264,6 +275,13 @@ export function CreateClearanceView({
           return section;
         })
       );
+
+      // Trigger user fetching for roles with designation and office
+      result.roles.forEach((role, index) => {
+        if (role.designationId && role.officeKey) {
+          setPendingHeadNameFetch({ sectionId, index, officeKey: role.officeKey, designationId: role.designationId });
+        }
+      });
     } catch (error) {
       console.error("Failed to load saved template:", error);
     }
@@ -405,6 +423,42 @@ export function CreateClearanceView({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Auto-populate head name when designation changes
+  useEffect(() => {
+    if (pendingHeadNameFetch) {
+      const { sectionId, index, officeKey, designationId } = pendingHeadNameFetch;
+      onGetUsersByOfficeAndDesignation(officeKey, designationId).then((users) => {
+        const roleKey = `${sectionId}-${index}`;
+        setUsersByRole((prev) => ({
+          ...prev,
+          [roleKey]: users,
+        }));
+
+        // If only one user is found, automatically select them
+        if (users.length === 1) {
+          setClearanceSections((prev) =>
+            prev.map((s) => {
+              if (s.id === sectionId) {
+                return {
+                  ...s,
+                  roles: s.roles.map((r, i) => {
+                    if (i === index) {
+                      return { ...r, headName: `${users[0].lastName}, ${users[0].firstName}` };
+                    }
+                    return r;
+                  }),
+                };
+              }
+              return s;
+            })
+          );
+        }
+        setPendingHeadNameFetch(null);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingHeadNameFetch]);
 
   return (
     <div className="p-8">
@@ -583,7 +637,7 @@ export function CreateClearanceView({
 
                       <div className="flex-1 space-y-2">
                         <div>
-                          <label className="block text-xs mb-1">Role / office title</label>
+                          <label className="block text-xs mb-1">Unit</label>
                           <Input
                             value={role.title}
                             onChange={(e) => handleRoleChange(section.id, index, "title", e.target.value)}
@@ -593,26 +647,68 @@ export function CreateClearanceView({
                         </div>
                         <div>
                           <label className="block text-xs mb-1">Office</label>
-                          <CustomSelect
+                          <EditableSelect
                             value={role.officeKey}
                             onChange={(value) => handleRoleChange(section.id, index, "officeKey", value)}
                             options={officesWithHeads.map((o) => ({
                               value: o.officeKey,
                               label: o.title,
                             }))}
-                            placeholder="Select office..."
+                            placeholder="Select or type office..."
                             maxVisibleOptions={8}
                             className="max-w-md"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs mb-1">Head name (optional)</label>
-                          <Input
-                            value={role.headName}
-                            onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
-                            placeholder="e.g. Juan dela Cruz"
+                          <label className="block text-xs mb-1">Designation</label>
+                          <Select
+                            value={role.designationId?.toString() ?? ""}
+                            onChange={(e) => handleRoleChange(section.id, index, "designationId", e.target.value ? parseInt(e.target.value) : undefined)}
                             className="max-w-md"
-                          />
+                          >
+                            <option value="">Select designation...</option>
+                            {designations.map((d) => (
+                              <option key={d.designation_id} value={d.designation_id.toString()}>
+                                {d.display_name}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div>
+                          <label className="block text-xs mb-1">Head name (optional)</label>
+                          {role.designationId && role.officeKey && usersByRole[`${section.id}-${index}`] !== undefined ? (
+                            usersByRole[`${section.id}-${index}`].length > 0 ? (
+                              <Select
+                                value={role.headName ?? ""}
+                                onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
+                                className="max-w-md"
+                              >
+                                <option value="">Select user...</option>
+                                {usersByRole[`${section.id}-${index}`].map((user) => (
+                                  <option key={user.userId} value={`${user.lastName}, ${user.firstName}`}>
+                                    {user.lastName}, {user.firstName}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : (
+                              <div>
+                                <Input
+                                  value={role.headName}
+                                  onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
+                                  placeholder="No users found with this office and designation. Enter name manually..."
+                                  className="max-w-md"
+                                />
+                                <p className="text-xs text-muted-foreground mt-1">No users found matching the selected office and designation</p>
+                              </div>
+                            )
+                          ) : (
+                            <Input
+                              value={role.headName}
+                              onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
+                              placeholder="e.g. Juan dela Cruz"
+                              className="max-w-md"
+                            />
+                          )}
                         </div>
                       </div>
 

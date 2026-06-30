@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { DEV_SESSION_COOKIE } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
@@ -72,6 +73,17 @@ export async function loginOfficeSubUser(
       designationName = designation?.display_name;
     }
 
+    // Get position name if applicable (for student government)
+    let positionName = undefined;
+    if (subUser.position_id) {
+      const { data: position } = await supabase
+        .from("positions")
+        .select("title")
+        .eq("position_id", subUser.position_id)
+        .single();
+      positionName = position?.title;
+    }
+
     // Create session payload
     const sessionPayload = {
       uid: `sub_user_${subUser.sub_user_id}`,
@@ -84,6 +96,7 @@ export async function loginOfficeSubUser(
       email: subUser.email,
       designation: designationName,
       organization: organizationName,
+      position: positionName,
       subUserId: subUser.sub_user_id,
       isCountersigner: subUser.is_countersigner,
     };
@@ -97,8 +110,6 @@ export async function loginOfficeSubUser(
       path: "/",
       maxAge: 60 * 60 * 24 * 7, // 7 days
     });
-
-    return { success: true, message: "Login successful", user: sessionPayload };
   } catch (error) {
     if (error instanceof z.ZodError) {
       const firstError = error.issues[0];
@@ -107,6 +118,8 @@ export async function loginOfficeSubUser(
     console.error("Office sub-user login error:", error);
     return { success: false, message: "An error occurred during login" };
   }
+
+  redirect("/office-sub-user/dashboard");
 }
 
 export async function getOfficeSubUserSession() {

@@ -9,8 +9,9 @@ import {
   getSavedTemplate,
   saveClearanceTemplate,
   deleteSavedTemplate,
+  getUsersByOfficeAndDesignation,
 } from "@/lib/actions/registrar-clearance-actions";
-import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect } from "@/lib/supabase/queries";
+import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import { CreateClearanceView } from "./_components/create-clearance-view";
 
 export default async function CreateClearancePage({
@@ -26,6 +27,7 @@ export default async function CreateClearancePage({
   const rosterPeriods = campus ? await listRosterPeriodsByCampusDirect(campus) : [];
   const officesWithHeads = campus ? await listOfficesWithHeadsDirect(campus) : [];
   const clearanceTypes = await listClearanceTypesDirect();
+  const designations = await listDesignationsDirect();
 
   // If clearanceId is provided, fetch the existing clearance data
   let existingClearance = null;
@@ -40,6 +42,7 @@ export default async function CreateClearancePage({
       rosterPeriods={rosterPeriods}
       officesWithHeads={officesWithHeads}
       clearanceTypes={clearanceTypes}
+      designations={designations}
       existingClearance={existingClearance}
       onCreateClearance={createClearanceCycle}
       onUpdateClearance={updateClearanceCycle}
@@ -49,6 +52,7 @@ export default async function CreateClearancePage({
       onGetSavedTemplate={getSavedTemplate}
       onSaveTemplate={saveClearanceTemplate}
       onDeleteTemplate={deleteSavedTemplate}
+      onGetUsersByOfficeAndDesignation={getUsersByOfficeAndDesignation}
     />
   );
 }

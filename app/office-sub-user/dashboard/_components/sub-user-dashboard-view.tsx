@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/shared/eclearance/Table";
 import { approveStudentClearance, assignToExecutiveBoard } from "@/lib/actions/office-sub-user-approval-actions";
+import { approveStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
 
 interface AssignedStudent {
   id: number;
@@ -32,6 +33,7 @@ interface AssignedStudent {
   executiveBoardAssignedAt: string | null;
   executiveBoardApprovedAt: string | null;
   executiveBoardApprovalRemarks: string | null;
+  assignmentId: number | null;
 }
 
 interface SubUserDashboardViewProps {
@@ -49,6 +51,7 @@ export function SubUserDashboardView({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved">("all");
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
+  const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -73,11 +76,17 @@ export function SubUserDashboardView({
 
     startTransition(async () => {
       try {
-        await approveStudentClearance({
-          statusId: selectedStudent.statusId,
-          approved: true,
-          remarks: remarks.trim() || undefined,
-        });
+        // Use new multi-level approval action if assignmentId exists (student_government)
+        if (selectedStudent.assignmentId) {
+          await approveStudentBySubUser(selectedStudent.assignmentId, remarks.trim() || undefined);
+        } else {
+          // Use legacy single assignment action for other offices
+          await approveStudentClearance({
+            statusId: selectedStudent.statusId,
+            approved: true,
+            remarks: remarks.trim() || undefined,
+          });
+        }
         setSelectedStudent(null);
         setRemarks("");
         window.location.reload();
@@ -167,10 +176,17 @@ export function SubUserDashboardView({
             </select>
             <Button
               variant="outline"
-              onClick={() => setShowBulkAssignModal(true)}
+              onClick={() => {
+                // Determine if we should assign or unassign based on filtered students
+                const hasAssignedStudents = filtered.some(s => s.executiveBoardAssignedAt);
+                setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
+                setShowBulkAssignModal(true);
+              }}
               className="ml-auto"
             >
-              Assign to Executive Board
+              {filtered.some(s => s.executiveBoardAssignedAt) 
+                ? "Un-Assign to Executive Board" 
+                : "Assign to Executive Board"}
             </Button>
           </div>
 
@@ -343,16 +359,24 @@ export function SubUserDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle>Assign to Executive Board</CardTitle>
+              <CardTitle>
+                {bulkAssignAction === "assign" ? "Assign to Executive Board" : "Un-Assign to Executive Board"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    This will assign {filtered.length} student(s) to the Executive Board for review.
+                    {bulkAssignAction === "assign"
+                      ? `This will assign ${filtered.length} student(s) to the Executive Board for review.`
+                      : `This will un-assign ${filtered.length} student(s) from the Executive Board.`
+                    }
                   </p>
                   <p className="text-sm text-muted-foreground mt-2">
-                    The Executive Board will need to approve these students before you can approve their clearance.
+                    {bulkAssignAction === "assign"
+                      ? "The Executive Board will need to approve these students before you can approve their clearance."
+                      : "These students will no longer require Executive Board approval."
+                    }
                   </p>
                 </div>
                 <div className="flex gap-3 pt-4">
@@ -363,20 +387,22 @@ export function SubUserDashboardView({
                           for (const student of filtered) {
                             await assignToExecutiveBoard({
                               statusId: student.statusId,
-                              assign: true,
+                              assign: bulkAssignAction === "assign",
                             });
                           }
                           setShowBulkAssignModal(false);
                           window.location.reload();
                         } catch (error) {
-                          alert(error instanceof Error ? error.message : "Failed to assign students to Executive Board");
+                          alert(error instanceof Error ? error.message : `Failed to ${bulkAssignAction} students to Executive Board`);
                         }
                       });
                     }}
                     disabled={isPending}
                     className="flex-1"
                   >
-                    {isPending ? "Assigning..." : "Confirm"}
+                    {isPending 
+                      ? (bulkAssignAction === "assign" ? "Assigning..." : "Un-Assigning...") 
+                      : "Confirm"}
                   </Button>
                   <Button
                     variant="outline"

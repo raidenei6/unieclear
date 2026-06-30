@@ -798,7 +798,7 @@ export async function assignSubUserToStudent(
   subUserId: number | null
 ): Promise<{ message: string }> {
   const session = await getSession();
-  
+
   if (!session || session.role !== ROLES.OFFICE) {
     throw new Error("Forbidden: Only office users can assign sub-users");
   }
@@ -831,17 +831,75 @@ export async function assignSubUserToStudent(
       throw new Error(`Failed to find clearance office: ${clearanceOfficeError.message}`);
     }
 
-    // Verify this is the Student Organization office
+    // Verify this is Student Organization or Student Government office
     const officeKey = clearanceOffice?.office_key;
-    if (!officeKey || officeKey !== STUDENT_ORGANIZATION_OFFICE_KEY) {
-      throw new Error(`Sub-user assignment is only available for Student Organization office. Current office: ${officeKey || 'not found'}`);
+    const isStudentOrg = officeKey === STUDENT_ORGANIZATION_OFFICE_KEY;
+    const isStudentGov = officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg";
+
+    if (!officeKey || (!isStudentOrg && !isStudentGov)) {
+      throw new Error(`Sub-user assignment is only available for Student Organization and Student Government offices. Current office: ${officeKey || 'not found'}`);
     }
 
-    // If subUserId is provided, verify it exists and is active
-    if (subUserId !== null) {
+    // For Student Organization: use legacy single assignment
+    if (isStudentOrg) {
+      // If subUserId is provided, verify it exists and is active
+      if (subUserId !== null) {
+        const { data: subUser, error: subUserError } = await supabase
+          .from("office_sub_users")
+          .select("sub_user_id, is_active")
+          .eq("sub_user_id", subUserId)
+          .maybeSingle();
+
+        if (subUserError || !subUser) {
+          throw new Error("Sub-user not found");
+        }
+
+        if (!subUser.is_active) {
+          throw new Error("Cannot assign an inactive sub-user");
+        }
+      }
+
+      // Update the assignment
+      const { error: updateError } = await supabase
+        .from("student_clearance_statuses")
+        .update({
+          assigned_sub_user_id: subUserId,
+          sub_user_approved_at: null, // Reset approval when reassigning
+          sub_user_approved_by: null,
+          sub_user_approval_remarks: null,
+        })
+        .eq("id", evaluationId);
+
+      if (updateError) {
+        throw new Error(`Failed to assign sub-user: ${updateError.message}`);
+      }
+
+      revalidatePath("/office/dashboard");
+
+      return { message: subUserId ? "Sub-user assigned successfully" : "Sub-user assignment removed" };
+    }
+
+    // For Student Government: use multi-level assignments
+    if (isStudentGov) {
+      // If subUserId is null, remove all assignments for this student
+      if (subUserId === null) {
+        const { error: deleteError } = await supabase
+          .from("student_sub_user_assignments")
+          .delete()
+          .eq("student_clearance_status_id", evaluationId);
+
+        if (deleteError) {
+          throw new Error(`Failed to remove sub-user assignments: ${deleteError.message}`);
+        }
+
+        revalidatePath("/office/dashboard");
+        return { message: "Sub-user assignments removed" };
+      }
+
+      // Get sub-user details including position
       const { data: subUser, error: subUserError } = await supabase
         .from("office_sub_users")
-        .select("sub_user_id, is_active")
+        .select("sub_user_id, is_active, position_id")
         .eq("sub_user_id", subUserId)
         .maybeSingle();
 
@@ -852,26 +910,54 @@ export async function assignSubUserToStudent(
       if (!subUser.is_active) {
         throw new Error("Cannot assign an inactive sub-user");
       }
+
+      if (!subUser.position_id) {
+        throw new Error("Sub-user must have a position assigned");
+      }
+
+      // Get position details for approval order
+      const { data: position, error: positionError } = await supabase
+        .from("positions")
+        .select("position_id, title, sort_order")
+        .eq("position_id", subUser.position_id)
+        .maybeSingle();
+
+      if (positionError || !position) {
+        throw new Error("Position not found");
+      }
+
+      // Check if this sub-user is already assigned
+      const { data: existingAssignment, error: existingError } = await supabase
+        .from("student_sub_user_assignments")
+        .select("assignment_id")
+        .eq("student_clearance_status_id", evaluationId)
+        .eq("sub_user_id", subUserId)
+        .maybeSingle();
+
+      if (existingAssignment) {
+        // Already assigned, no action needed
+        return { message: "Sub-user already assigned" };
+      }
+
+      // Insert new assignment
+      const { error: insertError } = await supabase
+        .from("student_sub_user_assignments")
+        .insert({
+          student_clearance_status_id: evaluationId,
+          sub_user_id: subUserId,
+          position_id: subUser.position_id,
+          approval_order: position.sort_order,
+        });
+
+      if (insertError) {
+        throw new Error(`Failed to assign sub-user: ${insertError.message}`);
+      }
+
+      revalidatePath("/office/dashboard");
+      return { message: "Sub-user assigned successfully" };
     }
 
-    // Update the assignment
-    const { error: updateError } = await supabase
-      .from("student_clearance_statuses")
-      .update({
-        assigned_sub_user_id: subUserId,
-        sub_user_approved_at: null, // Reset approval when reassigning
-        sub_user_approved_by: null,
-        sub_user_approval_remarks: null,
-      })
-      .eq("id", evaluationId);
-
-    if (updateError) {
-      throw new Error(`Failed to assign sub-user: ${updateError.message}`);
-    }
-
-    revalidatePath("/office/dashboard");
-
-    return { message: subUserId ? "Sub-user assigned successfully" : "Sub-user assignment removed" };
+    throw new Error("Invalid office type for sub-user assignment");
   } catch (error) {
     logServerError("office.evaluations.assignSubUser", error);
     throw error;

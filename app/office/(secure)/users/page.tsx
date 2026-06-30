@@ -1,7 +1,7 @@
 import { getSession, ROLES } from "@/lib/auth";
 import { listOfficeSubUsersDirect } from "@/lib/supabase/queries";
 import { createOfficeSubUser, deleteOfficeSubUser } from "@/lib/actions/office-user-actions";
-import { listDesignationsDirect, listOrganizationsDirect } from "@/lib/supabase/queries";
+import { listDesignationsDirect, listOrganizationsDirect, listPositionsDirect } from "@/lib/supabase/queries";
 import { OfficeUsersPageView } from "./_components/office-users-page-view";
 
 export default async function OfficeUsersPage({
@@ -21,7 +21,7 @@ export default async function OfficeUsersPage({
     throw new Error("Campus and office must be assigned");
   }
 
-  const [users, designations, organizations] = await Promise.all([
+  const [users, designations, organizations, positions] = await Promise.all([
     listOfficeSubUsersDirect(
       {
         q: params.q ?? undefined,
@@ -32,9 +32,11 @@ export default async function OfficeUsersPage({
     ),
     listDesignationsDirect(),
     assignedOffice === "student_organization" ? listOrganizationsDirect(assignedCampus) : Promise.resolve([]),
+    assignedOffice?.toLowerCase()?.includes("student_government") || assignedOffice?.toLowerCase() === "ssg" ? listPositionsDirect(assignedCampus) : Promise.resolve([]),
   ]);
 
   const isStudentOrgOffice = assignedOffice === "student_organization";
+  const isStudentGovernmentOffice = assignedOffice?.toLowerCase()?.includes("student_government") || assignedOffice?.toLowerCase() === "ssg";
   
   const designationOptions = designations
     .filter((d) => d.is_active)
@@ -52,6 +54,14 @@ export default async function OfficeUsersPage({
       code: o.organizationCode
     }));
 
+  const positionOptions = positions
+    .filter((p) => p.isActive)
+    .map((p) => ({
+      value: String(p.id),
+      label: p.title,
+      key: p.positionKey
+    }));
+
   return (
     <OfficeUsersPageView
       initialUsers={users}
@@ -61,7 +71,9 @@ export default async function OfficeUsersPage({
       onCreateSubUser={createOfficeSubUser}
       designationOptions={designationOptions}
       organizationOptions={organizationOptions}
+      positionOptions={positionOptions}
       isStudentOrgOffice={isStudentOrgOffice}
+      isStudentGovernmentOffice={isStudentGovernmentOffice}
     />
   );
 }

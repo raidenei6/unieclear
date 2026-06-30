@@ -23,13 +23,11 @@ export function OfficeSubUserLoginForm() {
 
   useEffect(() => {
     if (state && typeof state === "object") {
-      if (state.success) {
-        router.push("/office-sub-user/dashboard");
-      } else {
+      if (!state.success) {
         setErrorMessage(state.message);
       }
     }
-  }, [state, router]);
+  }, [state]);
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">

@@ -32,7 +32,9 @@ interface OfficeUsersPageViewProps {
   onCreateSubUser: (data: any) => Promise<any>;
   designationOptions: Array<{ value: string; label: string; key: string }>;
   organizationOptions?: Array<{ value: string; label: string; code: string }>;
+  positionOptions?: Array<{ value: string; label: string; key: string }>;
   isStudentOrgOffice?: boolean;
+  isStudentGovernmentOffice?: boolean;
 }
 
 export function OfficeUsersPageView({
@@ -43,7 +45,9 @@ export function OfficeUsersPageView({
   onCreateSubUser,
   designationOptions,
   organizationOptions = [],
+  positionOptions = [],
   isStudentOrgOffice = false,
+  isStudentGovernmentOffice = false,
 }: OfficeUsersPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -58,6 +62,7 @@ export function OfficeUsersPageView({
     ismisId: "",
     designation: "",
     organizationId: "",
+    positionId: "",
     password: "",
     isCountersigner: false,
   });
@@ -117,6 +122,10 @@ export function OfficeUsersPageView({
       if (!formData.organizationId) {
         newErrors.organizationId = "Organization is required";
       }
+    } else if (isStudentGovernmentOffice) {
+      if (!formData.positionId) {
+        newErrors.positionId = "Position is required";
+      }
     } else {
       if (!formData.designation) {
         newErrors.designation = "Designation is required";
@@ -149,8 +158,9 @@ export function OfficeUsersPageView({
           middleName: formData.middleName || undefined,
           email: formData.email,
           ismisId: formData.ismisId,
-          designationId: isStudentOrgOffice ? undefined : (formData.designation ? Number(formData.designation) : undefined),
+          designationId: isStudentOrgOffice || isStudentGovernmentOffice ? undefined : (formData.designation ? Number(formData.designation) : undefined),
           organizationId: isStudentOrgOffice ? (formData.organizationId ? Number(formData.organizationId) : undefined) : undefined,
+          positionId: isStudentGovernmentOffice ? (formData.positionId ? Number(formData.positionId) : undefined) : undefined,
           password: formData.password,
           isCountersigner: formData.isCountersigner,
         });
@@ -164,6 +174,7 @@ export function OfficeUsersPageView({
           ismisId: "",
           designation: "",
           organizationId: "",
+          positionId: "",
           password: "",
           isCountersigner: false,
         });
@@ -243,6 +254,7 @@ export function OfficeUsersPageView({
                     <TableHead>Email</TableHead>
                     <TableHead>ISMIS ID</TableHead>
                     <TableHead>Role</TableHead>
+                    <TableHead>Position/Organization</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Countersigner</TableHead>
                     <TableHead>Actions</TableHead>
@@ -256,6 +268,13 @@ export function OfficeUsersPageView({
                       <TableCell className="font-mono">{user.ismisId || "-"}</TableCell>
                       <TableCell>
                         <Badge variant="default">{user.role}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        {isStudentGovernmentOffice ? (
+                          <span className="text-sm">{user.position || "-"}</span>
+                        ) : (
+                          <span className="text-sm">{user.organization || user.designation || "-"}</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge variant={user.status === "Active" ? "active" : "inactive"}>
@@ -414,6 +433,27 @@ export function OfficeUsersPageView({
                   </Select>
                   {errors.organizationId && (
                     <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
+                  )}
+                </>
+              ) : isStudentGovernmentOffice ? (
+                <>
+                  <label className="block text-sm font-medium mb-2">
+                    Position <span className="text-destructive">*</span>
+                  </label>
+                  <Select
+                    value={formData.positionId}
+                    onChange={(e) => handleChange("positionId", e.target.value)}
+                    className={errors.positionId ? "border-destructive" : ""}
+                  >
+                    <option value="">Select position</option>
+                    {positionOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  {errors.positionId && (
+                    <p className="text-sm text-destructive mt-1">{errors.positionId}</p>
                   )}
                 </>
               ) : (
