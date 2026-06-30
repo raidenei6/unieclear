@@ -28,7 +28,7 @@ import {
   DEFAULT_SEMESTER,
   SEMESTER_OPTIONS,
 } from "@/lib/constants";
-import { createOfficeSubUser, createOfficeSubUserAndAssign } from "@/lib/actions/office-user-actions";
+import { createOfficeSubUser, createOfficeSubUserAndAssign, unassignSubUsers } from "@/lib/actions/office-user-actions";
 import type {
   ClearanceCycle,
   EvaluationStudent,
@@ -191,6 +191,8 @@ export function OfficeDashboardView({
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
   const [showUnclearAllConfirm, setShowUnclearAllConfirm] = useState(false);
   const [showAssignSubUserModal, setShowAssignSubUserModal] = useState(false);
+  const [showUnassignConfirm, setShowUnassignConfirm] = useState(false);
+  const [unassignOrgId, setUnassignOrgId] = useState<string>("all");
   const [subUserDetails, setSubUserDetails] = useState({
     firstName: "",
     lastName: "",
@@ -662,17 +664,31 @@ export function OfficeDashboardView({
             </div>
             <div className="flex items-center gap-3">
               {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setShowAssignSubUserModal(true);
-                  }}
-                  disabled={isSaving}
-                  className="px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 border border-blue-300 rounded-lg"
-                >
-                  Assign Sub User
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setShowAssignSubUserModal(true);
+                    }}
+                    disabled={isSaving}
+                    className="px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 border border-blue-300 rounded-lg"
+                  >
+                    Assign Sub User
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      console.log("Opening unassign modal");
+                      setShowUnassignConfirm(true);
+                    }}
+                    disabled={isSaving}
+                    className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 border border-red-300 rounded-lg"
+                  >
+                    Un-Assign Sub User
+                  </Button>
+                </>
               )}
               {canEdit && clearance && filtered.length > 0 && (
                 <Button
@@ -1308,6 +1324,81 @@ export function OfficeDashboardView({
         variant="destructive"
         isSubmitting={isSaving}
       />
+
+      {/* Un-Assign Sub User Confirmation Dialog */}
+      {showUnassignConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-lg">
+            <CardHeader>
+              <CardTitle>Un-Assign Sub-Users</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">Select which organization's sub-user assignments to remove:</p>
+              <select
+                value={unassignOrgId}
+                onChange={(e) => {
+                  console.log("Selected org:", e.target.value);
+                  setUnassignOrgId(e.target.value);
+                }}
+                className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+              >
+                <option value="all">All Organizations</option>
+                {organizations?.map((org) => (
+                  <option key={org.id} value={org.id}>
+                    {org.title}
+                  </option>
+                ))}
+              </select>
+              <p className="text-sm text-muted-foreground">
+                {unassignOrgId === "all"
+                  ? `This will remove all sub-user assignments from ${filtered.length} student(s).`
+                  : `This will remove sub-user assignments from the selected organization.`}
+              </p>
+              <div className="flex gap-3 justify-end pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    console.log("Cancel clicked");
+                    setShowUnassignConfirm(false);
+                    setUnassignOrgId("all");
+                  }}
+                  disabled={isSaving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    console.log("Un-Assign clicked, org:", unassignOrgId);
+                    startSaveTransition(async () => {
+                      try {
+                        await unassignSubUsers({
+                          officeKey,
+                          organizationId: unassignOrgId,
+                          studentIds: filtered.map(s => s.id),
+                        });
+
+                        console.log("Un-assign complete, reloading");
+                        setShowUnassignConfirm(false);
+                        setUnassignOrgId("all");
+                        window.location.reload();
+                      } catch (err) {
+                        console.error("Un-assign error:", err);
+                        setFormError(
+                          err instanceof Error ? err.message : "Failed to un-assign sub-users."
+                        );
+                      }
+                    });
+                  }}
+                  disabled={isSaving}
+                >
+                  {isSaving ? "Processing..." : "Un-Assign"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

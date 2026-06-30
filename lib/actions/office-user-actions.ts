@@ -8,6 +8,7 @@ import { z } from "zod";
 import bcrypt from "bcrypt";
 import { createOfficeSubUserMagicLink, buildOfficeSubUserMagicLinkUrl } from "@/lib/magic-link";
 import { sendEmail, generateOfficeSubUserMagicLinkEmailHtml } from "@/lib/email";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const CreateOfficeSubUserSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
@@ -33,6 +34,12 @@ const CreateOfficeSubUserAndAssignSchema = z.object({
   isCountersigner: z.boolean().default(false),
   studentIds: z.array(z.number()),
   studentCourses: z.array(z.string()),
+});
+
+const UnassignSubUsersSchema = z.object({
+  officeKey: z.string(),
+  organizationId: z.string().optional(), // "all" or specific org ID
+  studentIds: z.array(z.number()),
 });
 
 export async function createOfficeSubUser(
@@ -313,6 +320,95 @@ export async function createOfficeSubUserAndAssign(
       throw new Error(`${firstError.message}`);
     }
     logServerError("office.users.createSubUserAndAssign", error);
+    throw error;
+  }
+}
+
+export async function unassignSubUsers(
+  data: z.infer<typeof UnassignSubUsersSchema>
+): Promise<{ message: string }> {
+  const session = await getSession();
+
+  if (!session || session.role !== ROLES.OFFICE) {
+    throw new Error("Forbidden: Only office users can un-assign sub-users");
+  }
+
+  try {
+    const validated = UnassignSubUsersSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Filter students based on selected organization
+    let studentsToUnassign = validated.studentIds;
+    if (validated.organizationId && validated.organizationId !== "all") {
+      const orgId = parseInt(validated.organizationId);
+      // Get sub-users for the selected organization
+      const { data: orgSubUsers } = await supabase
+        .from("office_sub_users")
+        .select("sub_user_id")
+        .eq("organization_id", orgId);
+
+      const orgSubUserIds = orgSubUsers?.map((u: any) => u.sub_user_id) || [];
+
+      // Get student clearance statuses to check assigned sub-user IDs
+      const { data: studentStatuses } = await supabase
+        .from("student_clearance_statuses")
+        .select("id, assigned_sub_user_id")
+        .in("id", validated.studentIds);
+
+      studentsToUnassign = studentStatuses
+        ?.filter((s: any) => s.assigned_sub_user_id && orgSubUserIds.includes(s.assigned_sub_user_id))
+        .map((s: any) => s.id) || [];
+    }
+
+    // Remove sub-user assignments from selected students
+    for (const studentId of studentsToUnassign) {
+      if (validated.officeKey === "student_organization") {
+        await supabase
+          .from("student_clearance_statuses")
+          .update({
+            assigned_sub_user_id: null,
+            sub_user_approved_at: null,
+            sub_user_approved_by: null,
+            sub_user_approval_remarks: null,
+            // Also remove executive board assignment
+            executive_board_assigned_at: null,
+            executive_board_approved_at: null,
+            executive_board_approval_remarks: null,
+          })
+          .eq("id", studentId);
+      } else if (validated.officeKey?.toLowerCase()?.includes("student_government") || validated.officeKey === "ssg") {
+        // For student government, remove all sub-user assignments
+        await supabase
+          .from("student_clearance_status_assignments")
+          .delete()
+          .eq("clearance_status_id", studentId);
+
+        // Also remove executive board assignment
+        await supabase
+          .from("student_clearance_statuses")
+          .update({
+            executive_board_assigned_at: null,
+            executive_board_approved_at: null,
+            executive_board_approval_remarks: null,
+          })
+          .eq("id", studentId);
+      }
+    }
+
+    revalidatePath("/office/users");
+    revalidatePath("/office/dashboard");
+
+    return { message: "Sub-users un-assigned successfully." };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("office.users.unassignSubUsers", error);
     throw error;
   }
 }
