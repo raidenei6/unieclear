@@ -15,6 +15,18 @@ export type MagicLinkRow = {
   usedAt: string | null;
 };
 
+export type ExecutiveBoardMagicLinkRow = {
+  id: string;
+  boardMemberId: number;
+  email: string;
+  token: string;
+  url: string;
+  status: 'active' | 'used' | 'expired';
+  createdAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+};
+
 export async function generateMagicLinkToken(): Promise<string> {
   return crypto.randomBytes(32).toString('hex');
 }
@@ -93,6 +105,80 @@ export async function verifyMagicLink(token: string): Promise<{
 export function buildMagicLinkUrl(token: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
   return `${baseUrl}/magic-link?token=${token}`;
+}
+
+export function buildExecutiveBoardMagicLinkUrl(token: string): string {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  return `${baseUrl}/api/executive-board/magic-link?token=${token}`;
+}
+
+export async function createExecutiveBoardMagicLink(
+  boardMemberId: number,
+  email: string
+): Promise<string> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const token = await generateMagicLinkToken();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours from now
+
+  const { error } = await supabase.from('executive_board_magic_links').insert({
+    board_member_id: boardMemberId,
+    token,
+    email,
+    expires_at: expiresAt.toISOString(),
+  });
+
+  if (error) {
+    throw new Error(`Failed to create executive board magic link: ${error.message}`);
+  }
+
+  return token;
+}
+
+export async function verifyExecutiveBoardMagicLink(token: string): Promise<{
+  boardMemberId: number;
+  email: string;
+  expired?: boolean;
+} | null> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const { data, error } = await supabase
+    .from('executive_board_magic_links')
+    .select('board_member_id, email, expires_at, used_at')
+    .eq('token', token)
+    .single();
+
+  if (error || !data) {
+    return null;
+  }
+
+  // Check if link is expired
+  if (new Date(data.expires_at) < new Date()) {
+    return {
+      boardMemberId: data.board_member_id,
+      email: data.email,
+      expired: true,
+    };
+  }
+
+  // Mark as used
+  if (!data.used_at) {
+    await supabase
+      .from('executive_board_magic_links')
+      .update({ used_at: new Date().toISOString() })
+      .eq('token', token);
+  }
+
+  return {
+    boardMemberId: data.board_member_id,
+    email: data.email,
+  };
 }
 
 /**
@@ -243,4 +329,79 @@ export async function clearMagicLinks(campus: string): Promise<number> {
   }
 
   return deleted?.length ?? 0;
+}
+
+// Office Sub-User Magic Links
+export async function createOfficeSubUserMagicLink(subUserId: number, email: string): Promise<string> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error('Supabase admin client is not configured.');
+  }
+
+  const expiresAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3 days
+
+  // Retry logic for token generation (in case of collision)
+  let token: string = '';
+  let attempts = 0;
+  const maxAttempts = 5;
+
+  while (attempts < maxAttempts) {
+    token = await generateMagicLinkToken();
+    const { error } = await supabase
+      .from("office_sub_user_magic_links")
+      .insert({
+        sub_user_id: subUserId,
+        token,
+        email,
+        expires_at: expiresAt.toISOString(),
+      });
+
+    if (!error) {
+      return token;
+    }
+
+    // If error is not a duplicate key error, throw it
+    if (!error.message.includes('duplicate key')) {
+      throw new Error(`Failed to create magic link: ${error.message}`);
+    }
+
+    attempts++;
+  }
+
+  throw new Error('Failed to create magic link after multiple attempts due to token collision');
+}
+
+export function buildOfficeSubUserMagicLinkUrl(token: string): string {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  return `${baseUrl}/api/office-sub-user/magic-link?token=${token}`;
+}
+
+export async function verifyOfficeSubUserMagicLink(token: string): Promise<{ subUserId: number; expired: boolean } | null> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    return null;
+  }
+
+  const { data: magicLink, error } = await supabase
+    .from("office_sub_user_magic_links")
+    .select("*")
+    .eq("token", token)
+    .single();
+
+  if (error || !magicLink) {
+    return null;
+  }
+
+  // Check if expired
+  if (new Date(magicLink.expires_at) < new Date()) {
+    return { subUserId: magicLink.sub_user_id, expired: true };
+  }
+
+  // Mark as used
+  await supabase
+    .from("office_sub_user_magic_links")
+    .update({ used_at: new Date().toISOString() })
+    .eq("token", token);
+
+  return { subUserId: magicLink.sub_user_id, expired: false };
 }

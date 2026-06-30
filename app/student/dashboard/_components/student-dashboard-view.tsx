@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { Pagination } from "@/components/shared/eclearance/Pagination";
+import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 import type { StudentClearanceData } from "@/types/eclearance";
 import { CheckCircle, Clock, Download, FileQuestion, XCircle, ChevronRight } from "lucide-react";
 
@@ -267,10 +268,7 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
           {/* Loading overlay for office-by-office status */}
           {isPending && (
             <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-              <div className="flex flex-col items-center gap-3">
-                <div className="w-8 h-8 border-4 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
-                <p className="text-sm text-[#4a4452] font-medium">Loading status...</p>
-              </div>
+              <BisuLoadingSpinner text="Loading status..." />
             </div>
           )}
           <CardHeader className="bg-[#4b1d8f] border-b border-[#4b1d8f]/20">

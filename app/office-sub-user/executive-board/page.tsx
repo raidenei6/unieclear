@@ -1,5 +1,5 @@
 import { getOfficeSubUserSession } from "@/lib/actions/office-sub-user-auth";
-import { createExecutiveBoardMember, deleteExecutiveBoardMember } from "@/lib/actions/executive-board-actions";
+import { createExecutiveBoardMember, updateExecutiveBoardMember, deleteExecutiveBoardMember } from "@/lib/actions/executive-board-actions";
 import { listExecutiveBoardDirect, listPositionsDirect } from "@/lib/supabase/queries";
 import { ExecutiveBoardView } from "./_components/executive-board-view";
 
@@ -22,6 +22,7 @@ export default async function ExecutiveBoardPage() {
       initialMembers={boardMembers}
       positionOptions={positions}
       onCreateMember={createExecutiveBoardMember}
+      onUpdateMember={updateExecutiveBoardMember}
       onDeleteMember={deleteExecutiveBoardMember}
     />
   );

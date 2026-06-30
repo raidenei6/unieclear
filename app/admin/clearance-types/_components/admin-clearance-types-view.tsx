@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Plus, Trash2, Edit2, Save, X } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import {
   Card,
   CardContent,
@@ -33,6 +34,7 @@ export function AdminClearanceTypesView({
   const [editTypeName, setEditTypeName] = useState("");
   const [editTypeDescription, setEditTypeDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
 
   const handleCreate = async () => {
     if (!newTypeName.trim()) {
@@ -102,14 +104,16 @@ export function AdminClearanceTypesView({
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this clearance type?")) {
-      return;
-    }
+    setShowDeleteConfirm(id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!showDeleteConfirm) return;
 
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/admin/clearance-types/${id}`, {
+        const response = await fetch(`/api/admin/clearance-types/${showDeleteConfirm}`, {
           method: "DELETE",
         });
 
@@ -118,7 +122,8 @@ export function AdminClearanceTypesView({
           throw new Error(data.message || "Failed to delete clearance type");
         }
 
-        setClearanceTypes(clearanceTypes.filter((ct) => ct.type_id !== id));
+        setClearanceTypes(clearanceTypes.filter((ct) => ct.type_id !== showDeleteConfirm));
+        setShowDeleteConfirm(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to delete clearance type");
       }
@@ -267,6 +272,17 @@ export function AdminClearanceTypesView({
           )}
         </CardContent>
       </Card>
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Clearance Type"
+        message="Are you sure you want to delete this clearance type? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

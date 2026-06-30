@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Plus, Trash2, Edit2, Save, X } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import {
   Card,
   CardContent,
@@ -36,6 +37,7 @@ export function AdminRolesView({
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
 
   const handleCreate = async () => {
     if (!newDesignationKey.trim()) {
@@ -116,14 +118,16 @@ export function AdminRolesView({
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this designation?")) {
-      return;
-    }
+    setShowDeleteConfirm(id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!showDeleteConfirm) return;
 
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/admin/designations/${id}`, {
+        const response = await fetch(`/api/admin/designations/${showDeleteConfirm}`, {
           method: "DELETE",
         });
 
@@ -132,7 +136,8 @@ export function AdminRolesView({
           throw new Error(data.message || "Failed to delete designation");
         }
 
-        setDesignations(designations.filter((d) => d.designation_id !== id));
+        setDesignations(designations.filter((d) => d.designation_id !== showDeleteConfirm));
+        setShowDeleteConfirm(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to delete designation");
       }
@@ -303,6 +308,17 @@ export function AdminRolesView({
           )}
         </CardContent>
       </Card>
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Designation"
+        message="Are you sure you want to delete this designation? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

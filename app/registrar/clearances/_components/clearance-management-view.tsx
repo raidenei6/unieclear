@@ -27,6 +27,7 @@ import {
 } from "@/components/shared/eclearance/Table";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import type {
   ClearanceCycle,
   MonitoringStudent,
@@ -103,6 +104,7 @@ export function ClearanceManagementView({
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentQuery, setStudentQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "cleared" | "missing">("all");
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<ClearanceCycle | null>(null);
 
   const openStudents = (cycle: ClearanceCycle) => {
     setViewing(cycle);
@@ -185,17 +187,17 @@ export function ClearanceManagementView({
   };
 
   const handleDelete = (cycle: ClearanceCycle) => {
-    const label = `${cycle.schoolYear} — Semester ${cycle.semester}`;
-    if (
-      !window.confirm(
-        `Delete clearance "${label}"? This removes all office evaluations for this period.`
-      )
-    ) {
-      return;
-    }
+    setShowDeleteConfirm(cycle);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!showDeleteConfirm) return;
+
+    const label = `${showDeleteConfirm.schoolYear} — Semester ${showDeleteConfirm.semester}`;
     runAction(async () => {
-      await onDeleteClearance(cycle.id);
-      setClearances((prev) => prev.filter((c) => c.id !== cycle.id));
+      await onDeleteClearance(showDeleteConfirm.id);
+      setClearances((prev) => prev.filter((c) => c.id !== showDeleteConfirm.id));
+      setShowDeleteConfirm(null);
     });
   };
 
@@ -509,6 +511,17 @@ export function ClearanceManagementView({
           </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Clearance"
+        message={`Delete clearance "${showDeleteConfirm?.schoolYear} — Semester ${showDeleteConfirm?.semester}"? This removes all office evaluations for this period.`}
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

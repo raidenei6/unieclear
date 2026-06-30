@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createAdminClient();
@@ -16,7 +16,8 @@ export async function PATCH(
 
     const body = await request.json();
     const { type_name, description } = body;
-    const typeId = parseInt(params.id);
+    const { id } = await params;
+    const typeId = parseInt(id);
 
     if (!type_name || !type_name.trim()) {
       return NextResponse.json(
@@ -69,7 +70,7 @@ export async function PATCH(
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createAdminClient();
@@ -80,7 +81,8 @@ export async function DELETE(
       );
     }
 
-    const typeId = parseInt(params.id);
+    const { id } = await params;
+    const typeId = parseInt(id);
 
     // Check if clearance type is being used in any clearances
     const { data: existingClearances } = await supabase

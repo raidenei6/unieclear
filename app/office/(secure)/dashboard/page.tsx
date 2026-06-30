@@ -18,6 +18,7 @@ import {
   listOfficeClearanceTypesDirect,
   listOfficeClearancesDirect,
   listOfficeSubUsersDirect,
+  listOrganizationsDirect,
 } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -82,6 +83,9 @@ export default async function OfficeDashboardPage({
       )
     : [];
 
+  // Fetch organizations for sub-user creation
+  const organizations = await listOrganizationsDirect(session?.campus ?? "");
+
   return (
     <OfficeDashboardView
       students={data.students}
@@ -102,6 +106,7 @@ export default async function OfficeDashboardPage({
       onCheckClearableBySDS={checkStudentClearableBySDS}
       onAssignSubUser={assignSubUserToStudent}
       subUsers={subUsers}
+      organizations={organizations}
     />
   );
 }

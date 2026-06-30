@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Plus, Trash2, Edit2, Save, X } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import {
   Card,
   CardContent,
@@ -33,6 +34,7 @@ export function AdminPostgraduateEducationView({
   const [newTitle, setNewTitle] = useState("");
   const [editTitle, setEditTitle] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
 
   const handleCreate = async () => {
     if (!newTitle.trim()) {
@@ -101,14 +103,16 @@ export function AdminPostgraduateEducationView({
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this postgraduate education title?")) {
-      return;
-    }
+    setShowDeleteConfirm(id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!showDeleteConfirm) return;
 
     setError(null);
     startTransition(async () => {
       try {
-        const response = await fetch(`/api/admin/postgraduate-education/${id}`, {
+        const response = await fetch(`/api/admin/postgraduate-education/${showDeleteConfirm}`, {
           method: "DELETE",
         });
 
@@ -117,7 +121,8 @@ export function AdminPostgraduateEducationView({
           throw new Error(data.message || "Failed to delete postgraduate education title");
         }
 
-        setPostgraduateEducationTitles(postgraduateEducationTitles.filter((pet) => pet.id !== id));
+        setPostgraduateEducationTitles(postgraduateEducationTitles.filter((pet) => pet.id !== showDeleteConfirm));
+        setShowDeleteConfirm(null);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to delete postgraduate education title");
       }
@@ -242,6 +247,17 @@ export function AdminPostgraduateEducationView({
           )}
         </CardContent>
       </Card>
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Postgraduate Education Title"
+        message="Are you sure you want to delete this postgraduate education title? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

@@ -22,6 +22,7 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import { Dialog } from "@/components/shared/eclearance/Dialog";
 import { Select } from "@/components/shared/eclearance/Select";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import type { AdminUser } from "@/types/eclearance";
 
 interface OfficeUsersPageViewProps {
@@ -67,6 +68,7 @@ export function OfficeUsersPageView({
     isCountersigner: false,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ userId: number; userName: string } | null>(null);
 
   const filteredUsers = initialUsers.filter((user) => {
     const matchesSearch =
@@ -80,17 +82,22 @@ export function OfficeUsersPageView({
   });
 
   const handleDeleteUser = (userId: number, userName: string) => {
-    if (confirm(`Are you sure you want to delete ${userName}?`)) {
-      startTransition(async () => {
-        try {
-          await onDeleteSubUser(userId);
-          router.refresh();
-        } catch (error) {
-          console.error("Failed to delete user:", error);
-          alert(error instanceof Error ? error.message : "Failed to delete user");
-        }
-      });
-    }
+    setShowDeleteConfirm({ userId, userName });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!showDeleteConfirm) return;
+
+    startTransition(async () => {
+      try {
+        await onDeleteSubUser(showDeleteConfirm.userId);
+        setShowDeleteConfirm(null);
+        router.refresh();
+      } catch (error) {
+        console.error("Failed to delete user:", error);
+        alert(error instanceof Error ? error.message : "Failed to delete user");
+      }
+    });
   };
 
   const handleChange = (field: string, value: string | boolean) => {
@@ -505,6 +512,17 @@ export function OfficeUsersPageView({
           </div>
         </form>
       </Dialog>
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Sub-User"
+        message={`Are you sure you want to delete ${showDeleteConfirm?.userName}? This action cannot be undone.`}
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

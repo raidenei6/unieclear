@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { StudentDashboardView } from "../student/dashboard/_components/student-dashboard-view";
 import type { StudentClearanceData } from "@/types/eclearance";
+import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 
 export default function MagicStudentDashboardPage() {
   const [data, setData] = useState<StudentClearanceData | null>(null);
@@ -50,8 +51,8 @@ export default function MagicStudentDashboardPage() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="max-w-md w-full bg-white p-8 rounded-lg shadow-md">
           <div className="text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mb-4"></div>
-            <h2 className="text-xl font-semibold mb-2">Loading Dashboard...</h2>
+            <BisuLoadingSpinner text="Loading Dashboard..." />
+            <h2 className="text-xl font-semibold mb-2 mt-4">Loading Dashboard...</h2>
           </div>
         </div>
       </div>

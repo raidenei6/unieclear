@@ -70,8 +70,8 @@ export const mockEvaluationStudents: EvaluationStudent[] = [
 ];
 
 export const mockMonitoringStudents: MonitoringStudent[] = [
-  { id: 1, studentId: "179513", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 5, pending: 2, notCleared: 1 },
-  { id: 2, studentId: "179514", name: "Maria Santos", course: "BSCS", year: "3rd Year", campus: "BISU Clarin", totalOffices: 8, cleared: 8, pending: 0, notCleared: 0 },
-  { id: 3, studentId: "179515", name: "Pedro Garcia", course: "BSIT", year: "4th Year", campus: "BISU Main", totalOffices: 8, cleared: 3, pending: 4, notCleared: 1 },
-  { id: 4, studentId: "179516", name: "Ana Lopez", course: "BSIS", year: "2nd Year", campus: "BISU Balilihan", totalOffices: 8, cleared: 6, pending: 2, notCleared: 0 },
+  { id: 1, studentId: "179513", name: "Juan Dela Cruz", course: "BSIT", year: "4th Year", campus: "BISU Main", clearanceId: 1, schoolYear: "2024-2025", semester: "2nd", totalOffices: 8, cleared: 5, pending: 2, notCleared: 1, officeStatuses: [] },
+  { id: 2, studentId: "179514", name: "Maria Santos", course: "BSCS", year: "3rd Year", campus: "BISU Clarin", clearanceId: 1, schoolYear: "2024-2025", semester: "2nd", totalOffices: 8, cleared: 8, pending: 0, notCleared: 0, officeStatuses: [] },
+  { id: 3, studentId: "179515", name: "Pedro Garcia", course: "BSIT", year: "4th Year", campus: "BISU Main", clearanceId: 1, schoolYear: "2024-2025", semester: "2nd", totalOffices: 8, cleared: 3, pending: 4, notCleared: 1, officeStatuses: [] },
+  { id: 4, studentId: "179516", name: "Ana Lopez", course: "BSIS", year: "2nd Year", campus: "BISU Balilihan", clearanceId: 1, schoolYear: "2024-2025", semester: "2nd", totalOffices: 8, cleared: 6, pending: 2, notCleared: 0, officeStatuses: [] },
 ];

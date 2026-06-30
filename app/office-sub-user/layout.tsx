@@ -27,10 +27,19 @@ export default async function OfficeSubUserLayout({
   // Format designation to include position for student government
   const formatDesignation = () => {
     const officeName = formatOfficeName(session.office);
-    if (session.position) {
-      return `${session.position} · ${officeName}`;
+    const designationParts = [];
+    
+    if (session.designation) {
+      designationParts.push(session.designation);
     }
-    return officeName;
+    
+    if (session.position) {
+      designationParts.push(session.position);
+    }
+    
+    designationParts.push(officeName);
+    
+    return designationParts.join(' · ');
   };
 
   return (

@@ -143,7 +143,7 @@ export async function verifyStudentOtp(formData: FormData) {
     // Get student from roster
     const { data: student, error: studentError } = await supabase
       .from("students")
-      .select("school_id, first_name, last_name, campus_id, c_admin_id")
+      .select("school_id, first_name, last_name, campus_id, c_admin_id, email, middle_name, contact_number")
       .eq("school_id", schoolIdNum)
       .eq("status", "active")
       .maybeSingle();

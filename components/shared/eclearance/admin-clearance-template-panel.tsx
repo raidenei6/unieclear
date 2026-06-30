@@ -189,7 +189,7 @@ export function AdminClearanceTemplatePanel({
                 <div>
                   <label className="block text-xs mb-1">Title Override (optional)</label>
                   <Input
-                    value={template.titleOverride}
+                    value={template.titleOverride ?? ""}
                     onChange={(e) => handleRoleChange(template.id, "titleOverride", e.target.value)}
                     placeholder="Override display title"
                   />

@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { Users, Clock, CheckCircle, Check, X, MessageSquare } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
+import { Select } from "@/components/shared/eclearance/Select";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import {
   Card,
   CardContent,
@@ -18,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/shared/eclearance/Table";
-import { approveStudentClearance, assignToExecutiveBoard } from "@/lib/actions/office-sub-user-approval-actions";
+import { approveStudentClearance, assignToExecutiveBoard, bulkAssignToExecutiveBoard } from "@/lib/actions/office-sub-user-approval-actions";
 import { approveStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
 
 interface AssignedStudent {
@@ -39,11 +41,19 @@ interface AssignedStudent {
 interface SubUserDashboardViewProps {
   assignedStudents: AssignedStudent[];
   campus: string;
+  positions: Array<{
+    id: number;
+    positionKey: string;
+    title: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>;
 }
 
 export function SubUserDashboardView({
   assignedStudents,
   campus,
+  positions,
 }: SubUserDashboardViewProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedStudent, setSelectedStudent] = useState<AssignedStudent | null>(null);
@@ -52,6 +62,18 @@ export function SubUserDashboardView({
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved">("all");
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
   const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
+  const [showBulkApproveModal, setShowBulkApproveModal] = useState(false);
+  const [bulkApproveAction, setBulkApproveAction] = useState<"approve" | "unapprove">("approve");
+  const [showRejectConfirm, setShowRejectConfirm] = useState<AssignedStudent | null>(null);
+  const [executiveDetails, setExecutiveDetails] = useState({
+    ismisId: "",
+    email: "",
+    firstName: "",
+    lastName: "",
+    middleName: "",
+    position: "",
+  });
+  const [executiveDetailsErrors, setExecutiveDetailsErrors] = useState<Record<string, string>>({});
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -97,15 +119,20 @@ export function SubUserDashboardView({
   };
 
   const handleReject = (student: AssignedStudent) => {
-    if (!confirm("Are you sure you want to revoke approval for this student?")) return;
+    setShowRejectConfirm(student);
+  };
+
+  const handleConfirmReject = () => {
+    if (!showRejectConfirm) return;
 
     startTransition(async () => {
       try {
         await approveStudentClearance({
-          statusId: student.statusId,
+          statusId: showRejectConfirm.statusId,
           approved: false,
           remarks: undefined,
         });
+        setShowRejectConfirm(null);
         window.location.reload();
       } catch (error) {
         alert(error instanceof Error ? error.message : "Failed to revoke approval");
@@ -182,11 +209,23 @@ export function SubUserDashboardView({
                 setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
                 setShowBulkAssignModal(true);
               }}
-              className="ml-auto"
             >
-              {filtered.some(s => s.executiveBoardAssignedAt) 
-                ? "Un-Assign to Executive Board" 
+              {filtered.some(s => s.executiveBoardAssignedAt)
+                ? "Un-Assign to Executive Board"
                 : "Assign to Executive Board"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                // Determine if we should approve or unapprove based on filtered students
+                const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
+                setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
+                setShowBulkApproveModal(true);
+              }}
+            >
+              {filtered.length > 0 && filtered.every(s => s.approvedAt)
+                ? "Un-Approve All"
+                : "Approve All"}
             </Button>
           </div>
 
@@ -253,7 +292,7 @@ export function SubUserDashboardView({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleApprove(student)}
-                            disabled={isPending || (student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt) || false}
+                            disabled={isPending || Boolean(student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt)}
                             className="p-2 text-green-600 hover:bg-green-50 rounded-full"
                             title={
                               student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt
@@ -354,10 +393,76 @@ export function SubUserDashboardView({
         </div>
       )}
 
+      {/* Bulk Approve/Unapprove Modal */}
+      {showBulkApproveModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>
+                {bulkApproveAction === "approve" ? "Approve All Students" : "Un-Approve All Students"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">
+                    {bulkApproveAction === "approve"
+                      ? `This will approve ${filtered.length} student(s).`
+                      : `This will revoke approval for ${filtered.length} student(s).`}
+                  </p>
+                </div>
+                <div className="flex gap-3 pt-4">
+                  <Button
+                    onClick={() => {
+                      startTransition(async () => {
+                        try {
+                          for (const student of filtered) {
+                            if (student.assignmentId) {
+                              await approveStudentBySubUser(
+                                student.assignmentId,
+                                bulkApproveAction === "approve" ? "" : undefined
+                              );
+                            } else {
+                              await approveStudentClearance({
+                                statusId: student.statusId,
+                                approved: bulkApproveAction === "approve",
+                                remarks: undefined,
+                              });
+                            }
+                          }
+                          setShowBulkApproveModal(false);
+                          window.location.reload();
+                        } catch (error) {
+                          alert(error instanceof Error ? error.message : `Failed to ${bulkApproveAction} students`);
+                        }
+                      });
+                    }}
+                    disabled={isPending}
+                    className="flex-1"
+                  >
+                    {isPending
+                      ? (bulkApproveAction === "approve" ? "Approving..." : "Un-Approving...")
+                      : "Confirm"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => setShowBulkApproveModal(false)}
+                    className="flex-1"
+                    disabled={isPending}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Bulk Assign to Executive Board Modal */}
       {showBulkAssignModal && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <Card className="max-w-md w-full">
+          <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <CardHeader>
               <CardTitle>
                 {bulkAssignAction === "assign" ? "Assign to Executive Board" : "Un-Assign to Executive Board"}
@@ -379,18 +484,154 @@ export function SubUserDashboardView({
                     }
                   </p>
                 </div>
+
+                {bulkAssignAction === "assign" && (
+                  <div className="border-t pt-4 mt-4">
+                    <h3 className="font-semibold mb-3">Executive Board Member Details</h3>
+                    <p className="text-sm text-muted-foreground mb-4">
+                      Enter the details of the executive board member who will review these students. They will receive a magic link via email to auto-login.
+                    </p>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          ISMIS ID <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          value={executiveDetails.ismisId}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, ismisId: e.target.value })}
+                          placeholder="Enter ISMIS ID"
+                          className={executiveDetailsErrors.ismisId ? "border-destructive" : ""}
+                        />
+                        {executiveDetailsErrors.ismisId && (
+                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.ismisId}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          Email <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          type="email"
+                          value={executiveDetails.email}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, email: e.target.value })}
+                          placeholder="Enter email address"
+                          className={executiveDetailsErrors.email ? "border-destructive" : ""}
+                        />
+                        {executiveDetailsErrors.email && (
+                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.email}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          First Name <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          value={executiveDetails.firstName}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, firstName: e.target.value })}
+                          placeholder="Enter first name"
+                          className={executiveDetailsErrors.firstName ? "border-destructive" : ""}
+                          style={{ textTransform: 'capitalize' }}
+                        />
+                        {executiveDetailsErrors.firstName && (
+                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.firstName}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          Last Name <span className="text-destructive">*</span>
+                        </label>
+                        <Input
+                          value={executiveDetails.lastName}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, lastName: e.target.value })}
+                          placeholder="Enter last name"
+                          className={executiveDetailsErrors.lastName ? "border-destructive" : ""}
+                          style={{ textTransform: 'capitalize' }}
+                        />
+                        {executiveDetailsErrors.lastName && (
+                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.lastName}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          Middle Name (Optional)
+                        </label>
+                        <Input
+                          value={executiveDetails.middleName}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, middleName: e.target.value })}
+                          placeholder="Enter middle name"
+                          style={{ textTransform: 'capitalize' }}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium mb-2">
+                          Position <span className="text-destructive">*</span>
+                        </label>
+                        <Select
+                          value={executiveDetails.position}
+                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, position: e.target.value })}
+                          className={executiveDetailsErrors.position ? "border-destructive" : ""}
+                        >
+                          <option value="">Select a position</option>
+                          {positions.filter(p => p.isActive).map((position) => (
+                            <option key={position.id} value={position.title}>
+                              {position.title}
+                            </option>
+                          ))}
+                        </Select>
+                        {executiveDetailsErrors.position && (
+                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.position}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex gap-3 pt-4">
                   <Button
                     onClick={() => {
+                      if (bulkAssignAction === "assign") {
+                        // Validate executive details
+                        const errors: Record<string, string> = {};
+                        if (!executiveDetails.ismisId.trim()) errors.ismisId = "ISMIS ID is required";
+                        if (!executiveDetails.email.trim()) errors.email = "Email is required";
+                        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(executiveDetails.email)) errors.email = "Invalid email format";
+                        if (!executiveDetails.firstName.trim()) errors.firstName = "First name is required";
+                        if (!executiveDetails.lastName.trim()) errors.lastName = "Last name is required";
+                        if (!executiveDetails.position.trim()) errors.position = "Position is required";
+
+                        if (Object.keys(errors).length > 0) {
+                          setExecutiveDetailsErrors(errors);
+                          return;
+                        }
+
+                        setExecutiveDetailsErrors({});
+                      }
+
                       startTransition(async () => {
                         try {
-                          for (const student of filtered) {
-                            await assignToExecutiveBoard({
-                              statusId: student.statusId,
-                              assign: bulkAssignAction === "assign",
+                          if (bulkAssignAction === "assign") {
+                            // Use bulk assign for better performance
+                            await bulkAssignToExecutiveBoard({
+                              statusIds: filtered.map(s => s.statusId),
+                              assign: true,
+                              executiveDetails: executiveDetails,
+                            });
+                          } else {
+                            // Use bulk unassign - no executive details needed
+                            await bulkAssignToExecutiveBoard({
+                              statusIds: filtered.map(s => s.statusId),
+                              assign: false,
                             });
                           }
                           setShowBulkAssignModal(false);
+                          setExecutiveDetails({
+                            ismisId: "",
+                            email: "",
+                            firstName: "",
+                            lastName: "",
+                            middleName: "",
+                            position: "",
+                          });
                           window.location.reload();
                         } catch (error) {
                           alert(error instanceof Error ? error.message : `Failed to ${bulkAssignAction} students to Executive Board`);
@@ -400,13 +641,24 @@ export function SubUserDashboardView({
                     disabled={isPending}
                     className="flex-1"
                   >
-                    {isPending 
-                      ? (bulkAssignAction === "assign" ? "Assigning..." : "Un-Assigning...") 
+                    {isPending
+                      ? (bulkAssignAction === "assign" ? "Assigning..." : "Un-Assigning...")
                       : "Confirm"}
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() => setShowBulkAssignModal(false)}
+                    onClick={() => {
+                      setShowBulkAssignModal(false);
+                      setExecutiveDetails({
+                        ismisId: "",
+                        email: "",
+                        firstName: "",
+                        lastName: "",
+                        middleName: "",
+                        position: "",
+                      });
+                      setExecutiveDetailsErrors({});
+                    }}
                     className="flex-1"
                     disabled={isPending}
                   >
@@ -418,6 +670,17 @@ export function SubUserDashboardView({
           </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        isOpen={!!showRejectConfirm}
+        onClose={() => setShowRejectConfirm(null)}
+        onConfirm={handleConfirmReject}
+        title="Revoke Approval"
+        message={`Are you sure you want to revoke approval for ${showRejectConfirm?.name}?`}
+        confirmText="Revoke"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

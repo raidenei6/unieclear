@@ -21,11 +21,14 @@ import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
+import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 import {
   DEFAULT_SCHOOL_YEAR,
   DEFAULT_SEMESTER,
   SEMESTER_OPTIONS,
 } from "@/lib/constants";
+import { createOfficeSubUser, createOfficeSubUserAndAssign } from "@/lib/actions/office-user-actions";
 import type {
   ClearanceCycle,
   EvaluationStudent,
@@ -60,6 +63,11 @@ interface OfficeDashboardViewProps {
   onCheckClearableBySDS: (evaluationId: number) => Promise<{ clearable: boolean; pendingOffices?: string[] }>;
   onAssignSubUser?: (evaluationId: number, subUserId: number | null) => Promise<{ message: string }>;
   subUsers?: Array<{ id: number; name: string; organization?: string; position?: string }>;
+  organizations?: Array<{
+    id: number;
+    title: string;
+    isActive: boolean;
+  }>;
 }
 
 export function OfficeDashboardView({
@@ -81,6 +89,7 @@ export function OfficeDashboardView({
   onCheckClearableBySDS,
   onAssignSubUser,
   subUsers,
+  organizations,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -179,6 +188,18 @@ export function OfficeDashboardView({
   const [selectedSubUserId, setSelectedSubUserId] = useState<number | null>(null);
   const [selectedSubUserIds, setSelectedSubUserIds] = useState<number[]>([]);
   const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
+  const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
+  const [showUnclearAllConfirm, setShowUnclearAllConfirm] = useState(false);
+  const [showAssignSubUserModal, setShowAssignSubUserModal] = useState(false);
+  const [subUserDetails, setSubUserDetails] = useState({
+    firstName: "",
+    lastName: "",
+    middleName: "",
+    email: "",
+    ismisId: "",
+    organizationId: "",
+  });
+  const [subUserDetailsErrors, setSubUserDetailsErrors] = useState<Record<string, string>>({});
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -615,10 +636,7 @@ export function OfficeDashboardView({
           {/* Loading overlay for student evaluations */}
           {isPending && (
             <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-              <div className="flex flex-col items-center gap-3">
-                <div className="w-8 h-8 border-4 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
-                <p className="text-sm text-[#4a4452] font-medium">Loading students...</p>
-              </div>
+              <BisuLoadingSpinner text="Loading students..." />
             </div>
           )}
           {isRosterPreview && students.length > 0 && (
@@ -643,28 +661,17 @@ export function OfficeDashboardView({
               )}
             </div>
             <div className="flex items-center gap-3">
-              {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && onAssignSubUser && subUsers && subUsers.length > 0 && (
+              {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    // Determine if we should assign or unassign based on filtered students
-                    const hasAssignedStudents = filtered.some(s => 
-                      (officeKey === "student_organization" && s.assignedSubUserId) ||
-                      ((officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && s.subUserAssignments && s.subUserAssignments.length > 0)
-                    );
-                    setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
-                    setAssigningStudent({ id: -1, studentId: "", name: "All Students", course: "", year: "", status: "pending", clearanceType: "", remarks: "" } as any);
+                    setShowAssignSubUserModal(true);
                   }}
                   disabled={isSaving}
                   className="px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 border border-blue-300 rounded-lg"
                 >
-                  {filtered.some(s => 
-                    (officeKey === "student_organization" && s.assignedSubUserId) ||
-                    ((officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && s.subUserAssignments && s.subUserAssignments.length > 0)
-                  ) 
-                    ? "Un-Assign Sub User" 
-                    : "Assign Sub User"}
+                  Assign Sub User
                 </Button>
               )}
               {canEdit && clearance && filtered.length > 0 && (
@@ -673,39 +680,9 @@ export function OfficeDashboardView({
                   size="sm"
                   onClick={async () => {
                     if (allCleared) {
-                      if (!confirm("Are you sure you want to unclear all students? This will set all students back to not cleared.")) {
-                        return;
-                      }
-                      startSaveTransition(async () => {
-                        try {
-                          await onUnclearAll(clearance.id, officeKey);
-                          setStudents((prev) =>
-                            prev.map((s) => s.status === "hold" ? s : { ...s, status: "not_cleared" })
-                          );
-                          setAllCleared(false);
-                        } catch (err) {
-                          setFormError(
-                            err instanceof Error ? err.message : "Failed to unclear all students."
-                          );
-                        }
-                      });
+                      setShowUnclearAllConfirm(true);
                     } else {
-                      if (!confirm("Are you sure you want to clear all students without hold status? This action cannot be undone.")) {
-                        return;
-                      }
-                      startSaveTransition(async () => {
-                        try {
-                          await onClearAll(clearance.id, officeKey);
-                          setStudents((prev) =>
-                            prev.map((s) => s.status === "hold" ? s : { ...s, status: "cleared" })
-                          );
-                          setAllCleared(true);
-                        } catch (err) {
-                          setFormError(
-                            err instanceof Error ? err.message : "Failed to clear all students."
-                          );
-                        }
-                      });
+                      setShowClearAllConfirm(true);
                     }
                   }}
                   disabled={isSaving}
@@ -1082,117 +1059,255 @@ export function OfficeDashboardView({
         </div>
       )}
 
-      {assigningStudent && onAssignSubUser && (
+
+      {isSaving && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <Card className="w-full max-w-lg">
+          <div className="bg-white rounded-lg p-8 flex flex-col items-center">
+            <BisuLoadingSpinner text="Assigning sub-user..." />
+          </div>
+        </div>
+      )}
+
+      {/* Assign Sub User Modal */}
+      {showAssignSubUserModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <CardHeader>
-              <CardTitle>
-                {assigningStudent.id === -1 
-                  ? (bulkAssignAction === "assign" ? "Assign Sub-User" : "Un-Assign Sub-User")
-                  : "Assign Sub-User"
-                }
-              </CardTitle>
-              <p className="text-sm text-muted-foreground">
-                {assigningStudent.studentId} — {assigningStudent.name}
-              </p>
+              <CardTitle>Assign Sub-User</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {assigningStudent.id === -1 && bulkAssignAction === "unassign" ? (
-                // Bulk unassign confirmation
-                <div>
-                  <p className="text-sm text-muted-foreground">
-                    This will un-assign sub-users from {filtered.length} student(s).
-                  </p>
-                  <p className="text-sm text-muted-foreground mt-2">
-                    These students will no longer have assigned sub-users.
-                  </p>
-                </div>
-              ) : (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? (
-                // Student Government: Multi-select for multiple positions
-                <div>
-                  <label className="block text-sm mb-2">Select Sub-Users (Governor, President, etc.)</label>
-                  <div className="space-y-2 max-h-60 overflow-y-auto">
-                    {subUsers?.map((subUser) => (
-                      <label key={subUser.id} className="flex items-center gap-2 p-2 border rounded hover:bg-gray-50 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={selectedSubUserIds?.includes(subUser.id) || false}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedSubUserIds([...(selectedSubUserIds || []), subUser.id]);
-                            } else {
-                              setSelectedSubUserIds(selectedSubUserIds?.filter(id => id !== subUser.id) || []);
-                            }
-                          }}
-                          className="w-4 h-4"
-                        />
-                        <span className="text-sm">
-                          {subUser.name} {subUser.position ? `(${subUser.position})` : ''}
-                        </span>
-                      </label>
-                    ))}
+            <CardContent>
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      First Name <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      value={subUserDetails.firstName}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, firstName: e.target.value })}
+                      placeholder="Enter first name"
+                      style={{ textTransform: 'capitalize' }}
+                      className={subUserDetailsErrors.firstName ? "border-destructive" : ""}
+                    />
+                    {subUserDetailsErrors.firstName && (
+                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.firstName}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Last Name <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      value={subUserDetails.lastName}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, lastName: e.target.value })}
+                      placeholder="Enter last name"
+                      style={{ textTransform: 'capitalize' }}
+                      className={subUserDetailsErrors.lastName ? "border-destructive" : ""}
+                    />
+                    {subUserDetailsErrors.lastName && (
+                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.lastName}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Middle Name (Optional)
+                    </label>
+                    <Input
+                      value={subUserDetails.middleName}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, middleName: e.target.value })}
+                      placeholder="Enter middle name"
+                      style={{ textTransform: 'capitalize' }}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Email <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      type="email"
+                      value={subUserDetails.email}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, email: e.target.value })}
+                      placeholder="Enter email address"
+                      className={subUserDetailsErrors.email ? "border-destructive" : ""}
+                    />
+                    {subUserDetailsErrors.email && (
+                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.email}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      ISMIS ID <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      value={subUserDetails.ismisId}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, ismisId: e.target.value })}
+                      placeholder="Enter ISMIS ID"
+                      className={subUserDetailsErrors.ismisId ? "border-destructive" : ""}
+                    />
+                    {subUserDetailsErrors.ismisId && (
+                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.ismisId}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Organization <span className="text-destructive">*</span>
+                    </label>
+                    <Select
+                      value={subUserDetails.organizationId}
+                      onChange={(e) => setSubUserDetails({ ...subUserDetails, organizationId: e.target.value })}
+                      className={subUserDetailsErrors.organizationId ? "border-destructive" : ""}
+                    >
+                      <option value="">Select organization</option>
+                      {organizations?.filter(o => o.isActive).map((org) => (
+                        <option key={org.id} value={org.id.toString()}>
+                          {org.title}
+                        </option>
+                      ))}
+                    </Select>
+                    {subUserDetailsErrors.organizationId && (
+                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.organizationId}</p>
+                    )}
                   </div>
                 </div>
-              ) : (
-                // Student Organization: Single select
-                <div>
-                  <label className="block text-sm mb-2">Select Sub-User</label>
-                  <select
-                    className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-                    value={selectedSubUserId ?? ""}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      setSelectedSubUserId(value ? Number(value) : null);
+                <div className="flex gap-3 pt-4">
+                  <Button
+                    onClick={() => {
+                      // Validate form
+                      const errors: Record<string, string> = {};
+                      if (!subUserDetails.firstName.trim()) errors.firstName = "First name is required";
+                      if (!subUserDetails.lastName.trim()) errors.lastName = "Last name is required";
+                      if (!subUserDetails.email.trim()) errors.email = "Email is required";
+                      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subUserDetails.email)) errors.email = "Invalid email format";
+                      if (!subUserDetails.ismisId.trim()) errors.ismisId = "ISMIS ID is required";
+                      if (!subUserDetails.organizationId) errors.organizationId = "Organization is required";
+
+                      if (Object.keys(errors).length > 0) {
+                        setSubUserDetailsErrors(errors);
+                        return;
+                      }
+
+                      setSubUserDetailsErrors({});
+
+                      startSaveTransition(async () => {
+                        try {
+                          // Prepare student IDs and courses
+                          const studentIds = filtered.map(s => s.id);
+                          const studentCourses = filtered.map(s => s.course);
+
+                          await createOfficeSubUserAndAssign({
+                            firstName: subUserDetails.firstName,
+                            lastName: subUserDetails.lastName,
+                            middleName: subUserDetails.middleName,
+                            email: subUserDetails.email,
+                            ismisId: subUserDetails.ismisId,
+                            password: "BisuEclearance2024", // Default password for auto-login
+                            organizationId: parseInt(subUserDetails.organizationId),
+                            isCountersigner: false,
+                            studentIds,
+                            studentCourses,
+                          });
+
+                          setShowAssignSubUserModal(false);
+                          setSubUserDetails({
+                            firstName: "",
+                            lastName: "",
+                            middleName: "",
+                            email: "",
+                            ismisId: "",
+                            organizationId: "",
+                          });
+                          window.location.reload();
+                        } catch (error) {
+                          alert(error instanceof Error ? error.message : "Failed to create sub-user");
+                        }
+                      });
                     }}
+                    disabled={isSaving}
+                    className="flex-1"
                   >
-                    <option value="">-- Unassign --</option>
-                    {subUsers?.map((subUser) => (
-                      <option key={subUser.id} value={subUser.id}>
-                        {subUser.name} {subUser.organization ? `(${subUser.organization})` : ''}
-                      </option>
-                    ))}
-                  </select>
+                    Create Sub-User & Assign Students
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowAssignSubUserModal(false);
+                      setSubUserDetails({
+                        firstName: "",
+                        lastName: "",
+                        middleName: "",
+                        email: "",
+                        ismisId: "",
+                        organizationId: "",
+                      });
+                      setSubUserDetailsErrors({});
+                    }}
+                    className="flex-1"
+                    disabled={isSaving}
+                  >
+                    Cancel
+                  </Button>
                 </div>
-              )}
-              <div className="flex gap-3">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setAssigningStudent(null);
-                    setSelectedSubUserId(null);
-                    setSelectedSubUserIds([]);
-                  }}
-                  className="flex-1"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  onClick={handleSaveSubUserAssignment}
-                  disabled={isSaving}
-                  className="flex-1"
-                >
-                  {isSaving 
-                    ? (bulkAssignAction === "assign" ? "Assigning..." : "Un-Assigning...") 
-                    : "Confirm"}
-                </Button>
               </div>
             </CardContent>
           </Card>
         </div>
       )}
 
-      {isSaving && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-8 flex flex-col items-center">
-            <img
-              src="/imgs/bisu-logo2.png"
-              alt="Loading..."
-              className="w-20 h-20 border-4 border-[#4b1d8f] rounded-full animate-spin"
-            />
-            <p className="mt-4 text-sm font-medium text-gray-600">Assigning sub-user...</p>
-          </div>
-        </div>
-      )}
+      {/* Clear All Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={showClearAllConfirm}
+        onClose={() => setShowClearAllConfirm(false)}
+        onConfirm={() => {
+          if (!clearance) return;
+          startSaveTransition(async () => {
+            try {
+              await onClearAll(clearance.id, officeKey);
+              setStudents((prev) =>
+                prev.map((s) => s.status === "hold" ? s : { ...s, status: "cleared" })
+              );
+              setAllCleared(true);
+              setShowClearAllConfirm(false);
+            } catch (err) {
+              setFormError(
+                err instanceof Error ? err.message : "Failed to clear all students."
+              );
+            }
+          });
+        }}
+        title="Clear All Students"
+        message="Are you sure you want to clear all students without hold status? This action cannot be undone."
+        confirmText="Clear All"
+        variant="primary"
+        isSubmitting={isSaving}
+      />
+
+      {/* Unclear All Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={showUnclearAllConfirm}
+        onClose={() => setShowUnclearAllConfirm(false)}
+        onConfirm={() => {
+          if (!clearance) return;
+          startSaveTransition(async () => {
+            try {
+              await onUnclearAll(clearance.id, officeKey);
+              setStudents((prev) =>
+                prev.map((s) => s.status === "hold" ? s : { ...s, status: "not_cleared" })
+              );
+              setAllCleared(false);
+              setShowUnclearAllConfirm(false);
+            } catch (err) {
+              setFormError(
+                err instanceof Error ? err.message : "Failed to unclear all students."
+              );
+            }
+          });
+        }}
+        title="Unclear All Students"
+        message="Are you sure you want to unclear all students? This will set all students back to not cleared."
+        confirmText="Unclear All"
+        variant="destructive"
+        isSubmitting={isSaving}
+      />
     </div>
   );
 }

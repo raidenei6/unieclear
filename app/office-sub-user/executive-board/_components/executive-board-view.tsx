@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Plus, Trash2, UserPlus } from "lucide-react";
+import { Plus, Trash2, UserPlus, Edit } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/shared/eclearance/Card";
 import {
   Table,
@@ -36,6 +37,7 @@ interface ExecutiveBoardViewProps {
   initialMembers: ExecutiveBoardMember[];
   positionOptions: PositionOption[];
   onCreateMember: (data: any) => Promise<{ message: string }>;
+  onUpdateMember: (id: number, data: any) => Promise<{ message: string }>;
   onDeleteMember: (id: number) => Promise<{ message: string }>;
 }
 
@@ -43,11 +45,13 @@ export function ExecutiveBoardView({
   initialMembers,
   positionOptions,
   onCreateMember,
+  onUpdateMember,
   onDeleteMember,
 }: ExecutiveBoardViewProps) {
   const [members, setMembers] = useState(initialMembers);
   const [isPending, startTransition] = useTransition();
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<ExecutiveBoardMember | null>(null);
   const [formData, setFormData] = useState({
     position: "",
     firstName: "",
@@ -58,6 +62,7 @@ export function ExecutiveBoardView({
     password: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
 
   const activePositions = positionOptions.filter((p) => p.isActive);
 
@@ -88,11 +93,12 @@ export function ExecutiveBoardView({
     if (!formData.ismisId.trim()) {
       newErrors.ismisId = "ISMIS ID is required";
     }
-    if (!formData.password.trim()) {
+    // Password is only required for new members, not when editing
+    if (!editingMember && !formData.password.trim()) {
       newErrors.password = "Password is required";
-    } else if (formData.password.length < 8) {
+    } else if (formData.password.trim() && formData.password.length < 8) {
       newErrors.password = "Password must be at least 8 characters";
-    } else if (formData.password.length > 20) {
+    } else if (formData.password.trim() && formData.password.length > 20) {
       newErrors.password = "Password must be at most 20 characters";
     }
 
@@ -109,8 +115,13 @@ export function ExecutiveBoardView({
 
     startTransition(async () => {
       try {
-        await onCreateMember(formData);
+        if (editingMember) {
+          await onUpdateMember(editingMember.id, formData);
+        } else {
+          await onCreateMember(formData);
+        }
         setIsModalOpen(false);
+        setEditingMember(null);
         setFormData({
           position: "",
           firstName: "",
@@ -123,24 +134,51 @@ export function ExecutiveBoardView({
         // Refresh the page to get updated data
         window.location.reload();
       } catch (error) {
-        console.error("Failed to create executive board member:", error);
-        alert(error instanceof Error ? error.message : "Failed to create executive board member");
+        console.error("Failed to save executive board member:", error);
+        alert(error instanceof Error ? error.message : "Failed to save executive board member");
       }
     });
   };
 
+  const handleEdit = (member: ExecutiveBoardMember) => {
+    setEditingMember(member);
+    // Parse the name to get first, last, and middle name
+    const nameParts = member.name.split(", ");
+    const lastName = nameParts[0] || "";
+    const firstNameMiddle = nameParts[1] || "";
+    const firstNameMiddleParts = firstNameMiddle.split(" ");
+    const firstName = firstNameMiddleParts[0] || "";
+    const middleName = firstNameMiddleParts.slice(1).join(" ") || "";
+
+    setFormData({
+      position: member.position,
+      firstName,
+      lastName,
+      middleName,
+      email: member.email,
+      ismisId: member.ismisId,
+      password: "",
+    });
+    setIsModalOpen(true);
+  };
+
   const handleDelete = (id: number) => {
-    if (confirm("Are you sure you want to delete this executive board member?")) {
-      startTransition(async () => {
-        try {
-          await onDeleteMember(id);
-          setMembers(members.filter((m) => m.id !== id));
-        } catch (error) {
-          console.error("Failed to delete executive board member:", error);
-          alert(error instanceof Error ? error.message : "Failed to delete executive board member");
-        }
-      });
-    }
+    setShowDeleteConfirm(id);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!showDeleteConfirm) return;
+
+    startTransition(async () => {
+      try {
+        await onDeleteMember(showDeleteConfirm);
+        setMembers(members.filter((m) => m.id !== showDeleteConfirm));
+        setShowDeleteConfirm(null);
+      } catch (error) {
+        console.error("Failed to delete executive board member:", error);
+        alert(error instanceof Error ? error.message : "Failed to delete executive board member");
+      }
+    });
   };
 
   return (
@@ -197,13 +235,22 @@ export function ExecutiveBoardView({
                       </span>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => handleDelete(member.id)}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleEdit(member)}
+                        >
+                          <Edit className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => handleDelete(member.id)}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -213,12 +260,14 @@ export function ExecutiveBoardView({
         </CardContent>
       </Card>
 
-      {/* Add Member Modal */}
+      {/* Add/Edit Member Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <CardHeader>
-              <CardTitle>Add Executive Board Member</CardTitle>
+              <CardTitle>
+                {editingMember ? "Edit Executive Board Member" : "Add Executive Board Member"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
@@ -319,13 +368,13 @@ export function ExecutiveBoardView({
 
                 <div>
                   <label className="block text-sm font-medium mb-2">
-                    Password <span className="text-destructive">*</span>
+                    Password {!editingMember && <span className="text-destructive">*</span>}
                   </label>
                   <Input
                     type="password"
                     value={formData.password}
                     onChange={(e) => handleChange("password", e.target.value)}
-                    placeholder="Enter password (8-20 characters)"
+                    placeholder={editingMember ? "Leave blank to keep current password" : "Enter password (8-20 characters)"}
                     className={errors.password ? "border-destructive" : ""}
                   />
                   {errors.password && (
@@ -335,12 +384,26 @@ export function ExecutiveBoardView({
 
                 <div className="flex items-center gap-4 pt-4">
                   <Button type="submit" disabled={isPending}>
-                    {isPending ? "Creating..." : "Create Member"}
+                    {isPending
+                      ? (editingMember ? "Updating..." : "Creating...")
+                      : (editingMember ? "Update Member" : "Create Member")}
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setIsModalOpen(false)}
+                    onClick={() => {
+                      setIsModalOpen(false);
+                      setEditingMember(null);
+                      setFormData({
+                        position: "",
+                        firstName: "",
+                        lastName: "",
+                        middleName: "",
+                        email: "",
+                        ismisId: "",
+                        password: "",
+                      });
+                    }}
                   >
                     Cancel
                   </Button>
@@ -350,6 +413,17 @@ export function ExecutiveBoardView({
           </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Executive Board Member"
+        message="Are you sure you want to delete this executive board member? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }

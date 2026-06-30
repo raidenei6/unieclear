@@ -11,7 +11,7 @@ import Link from "next/link";
 type Step = "email" | "verify" | "password";
 
 type ActionResult = {
-  error?: { _form?: string[] };
+  error?: { _form?: string[]; email?: string[]; studentId?: string[] };
   success?: boolean;
 };
 

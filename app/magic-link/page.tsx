@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/navigation';
+import { Suspense } from 'react';
+import { BisuLoadingSpinner } from '@/components/shared/eclearance/BisuLoadingSpinner';
 
-export default function MagicLinkPage() {
+function MagicLinkContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get('token');
@@ -64,8 +66,8 @@ export default function MagicLinkPage() {
       <div className="max-w-md w-full bg-white p-8 rounded-lg shadow-md">
         {status === 'loading' && (
           <div className="text-center">
-            <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mb-4"></div>
-            <h2 className="text-xl font-semibold mb-2">Verifying Magic Link...</h2>
+            <BisuLoadingSpinner text="Verifying Magic Link..." />
+            <h2 className="text-xl font-semibold mb-2 mt-4">Verifying Magic Link...</h2>
             <p className="text-gray-600">Please wait while we authenticate you.</p>
           </div>
         )}
@@ -93,5 +95,19 @@ export default function MagicLinkPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function MagicLinkPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <div className="text-center">
+          <BisuLoadingSpinner text="Loading..." />
+        </div>
+      </div>
+    }>
+      <MagicLinkContent />
+    </Suspense>
   );
 }

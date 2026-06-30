@@ -20,10 +20,12 @@ export function ExecutiveBoardLoginForm() {
   const router = useRouter();
   const [state, formAction, isPending] = useActionState(loginAction, null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSuccess, setIsSuccess] = useState(false);
 
   useEffect(() => {
     if (state && typeof state === "object") {
       if (state.success) {
+        setIsSuccess(true);
         router.push("/executive-board/dashboard");
       } else {
         setErrorMessage(state.message);
@@ -34,7 +36,7 @@ export function ExecutiveBoardLoginForm() {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        {isPending ? (
+        {isPending || isSuccess ? (
           <BisuLoadingSpinner />
         ) : (
           <>

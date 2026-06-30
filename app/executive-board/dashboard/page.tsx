@@ -7,7 +7,7 @@ export default async function ExecutiveBoardDashboard() {
   const session = await getExecutiveBoardSession();
   
   if (!session) {
-    redirect("/executive-board/login");
+    redirect("/executive-board-login");
   }
 
   const campus = session.campus || "BISU Clarin";

@@ -6,6 +6,9 @@ import { getSession } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logServerError } from "@/lib/logging";
 import { z } from "zod";
+import bcrypt from "bcrypt";
+import { createExecutiveBoardMagicLink, buildExecutiveBoardMagicLinkUrl } from "@/lib/magic-link";
+import { sendEmail, generateExecutiveBoardMagicLinkEmailHtml } from "@/lib/email";
 
 const ApproveStudentSchema = z.object({
   statusId: z.number(),
@@ -45,10 +48,8 @@ export async function approveStudentClearance(
       throw new Error("You are not assigned to this student's clearance");
     }
 
-    // Check if executive board has approved (if assigned)
-    if (statusRecord.executive_board_approved_at === null && validated.approved) {
-      throw new Error("Cannot approve student: Executive Board must approve first");
-    }
+    // Sub-users can approve regardless of executive board status
+    // Executive board approval is optional and independent
 
     // Update the approval status
     const { error: updateError } = await supabase
@@ -84,13 +85,34 @@ export async function approveStudentClearance(
 const AssignToExecutiveBoardSchema = z.object({
   statusId: z.number(),
   assign: z.boolean(),
+  executiveDetails: z.object({
+    ismisId: z.string().min(1, "ISMIS ID is required"),
+    email: z.string().email("Invalid email format"),
+    firstName: z.string().min(1, "First name is required"),
+    lastName: z.string().min(1, "Last name is required"),
+    middleName: z.string().optional(),
+    position: z.string().min(1, "Position is required"),
+  }).optional(),
+});
+
+const BulkAssignToExecutiveBoardSchema = z.object({
+  statusIds: z.array(z.number()),
+  assign: z.boolean(),
+  executiveDetails: z.object({
+    ismisId: z.string().min(1, "ISMIS ID is required"),
+    email: z.string().email("Invalid email format"),
+    firstName: z.string().min(1, "First name is required"),
+    lastName: z.string().min(1, "Last name is required"),
+    middleName: z.string().optional(),
+    position: z.string().min(1, "Position is required"),
+  }).optional(),
 });
 
 export async function assignToExecutiveBoard(
   data: z.infer<typeof AssignToExecutiveBoardSchema>
 ): Promise<{ message: string }> {
   const session = await getOfficeSubUserSession();
-  
+
   if (!session) {
     throw new Error("Forbidden: Office sub-user session required");
   }
@@ -106,16 +128,120 @@ export async function assignToExecutiveBoard(
     // Verify this sub-user is assigned to this student clearance status
     const { data: statusRecord, error: statusError } = await supabase
       .from("student_clearance_statuses")
-      .select("assigned_sub_user_id")
+      .select("assigned_sub_user_id, student_clearance_id")
       .eq("id", validated.statusId)
       .single();
 
-    if (statusError || !statusRecord) {
+    if (statusError) {
+      console.error("Error fetching student clearance status:", statusError);
+      throw new Error(`Student clearance status not found: ${statusError.message}`);
+    }
+
+    if (!statusRecord) {
       throw new Error("Student clearance status not found");
     }
 
     if (statusRecord.assigned_sub_user_id !== session.subUserId) {
       throw new Error("You are not assigned to this student's clearance");
+    }
+
+    // Get the organization_id from the session
+    const { data: subUser } = await supabase
+      .from("office_sub_users")
+      .select("organization_id")
+      .eq("sub_user_id", session.subUserId)
+      .single();
+
+    if (!subUser || !subUser.organization_id) {
+      throw new Error("Organization not found for this user");
+    }
+
+    // Get student information for email - need to join through student_clearances
+    let studentName = "Unknown Student";
+    try {
+      const { data: studentClearance } = await supabase
+        .from("student_clearances")
+        .select("student_id")
+        .eq("student_clearance_id", statusRecord.student_clearance_id)
+        .single();
+
+      if (studentClearance) {
+        const { data: student } = await supabase
+          .from("students")
+          .select("first_name, last_name")
+          .eq("school_id", studentClearance.student_id)
+          .single();
+
+        if (student) {
+          studentName = `${student.first_name} ${student.last_name}`;
+        }
+      }
+    } catch (error) {
+      console.error("Error fetching student information for email:", error);
+      // Continue without student name - email will still be sent
+    }
+
+    let executiveBoardMemberId: number | null = null;
+
+    // If assigning with executive details, create or update the executive board member
+    if (validated.assign && validated.executiveDetails) {
+      const execDetails = validated.executiveDetails;
+
+      // Check if executive already exists by organization + position
+      const { data: existingExecutive } = await supabase
+        .from("executive_board")
+        .select("board_member_id")
+        .eq("position", execDetails.position)
+        .eq("organization_id", subUser.organization_id)
+        .single();
+
+      if (existingExecutive) {
+        // Update existing executive
+        const { error: updateError } = await supabase
+          .from("executive_board")
+          .update({
+            ismis_id: execDetails.ismisId,
+            email: execDetails.email,
+            first_name: execDetails.firstName,
+            last_name: execDetails.lastName,
+            middle_name: execDetails.middleName || null,
+            is_active: true,
+          })
+          .eq("board_member_id", existingExecutive.board_member_id);
+
+        if (updateError) {
+          throw new Error(`Failed to update executive board member: ${updateError.message}`);
+        }
+
+        executiveBoardMemberId = existingExecutive.board_member_id;
+      } else {
+        // Create new executive board member with a default password
+        const defaultPassword = "BisuEclearance2024"; // Default password for auto-login
+        const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+
+        const { data: newExecutive, error: insertError } = await supabase
+          .from("executive_board")
+          .insert({
+            organization_id: subUser.organization_id,
+            ismis_id: execDetails.ismisId,
+            email: execDetails.email,
+            first_name: execDetails.firstName,
+            last_name: execDetails.lastName,
+            middle_name: execDetails.middleName || null,
+            position: execDetails.position,
+            password: hashedPassword,
+            is_active: true,
+            created_by: session.uid || '',
+          })
+          .select("board_member_id")
+          .single();
+
+        if (insertError || !newExecutive) {
+          throw new Error(`Failed to create executive board member: ${insertError?.message}`);
+        }
+
+        executiveBoardMemberId = newExecutive.board_member_id;
+      }
     }
 
     // Update the executive board assignment
@@ -135,12 +261,31 @@ export async function assignToExecutiveBoard(
       throw new Error(`Failed to update assignment: ${updateError.message}`);
     }
 
+    // If assigning, send magic link email to the specific executive
+    if (validated.assign && executiveBoardMemberId && validated.executiveDetails) {
+      try {
+        const execDetails = validated.executiveDetails;
+        const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, execDetails.email);
+        const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
+        const executiveName = `${execDetails.lastName}, ${execDetails.firstName}`;
+        const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(magicLinkUrl, executiveName, studentName);
+        await sendEmail({
+          to: execDetails.email,
+          subject: "BISU E-Clearance - Student Assigned for Executive Board Review",
+          html: emailHtml,
+        });
+      } catch (emailError) {
+        console.error("Failed to send email to executive:", emailError);
+        // Don't fail the assignment if email fails
+      }
+    }
+
     revalidatePath("/office-sub-user/dashboard");
 
-    return { 
-      message: validated.assign 
-        ? "Student assigned to Executive Board successfully" 
-        : "Student unassigned from Executive Board successfully" 
+    return {
+      message: validated.assign
+        ? "Student assigned to Executive Board successfully"
+        : "Student unassigned from Executive Board successfully"
     };
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -148,6 +293,154 @@ export async function assignToExecutiveBoard(
       throw new Error(`${firstError.message}`);
     }
     logServerError("officeSubUser.assignToExecutiveBoard", error);
+    throw error;
+  }
+}
+
+export async function bulkAssignToExecutiveBoard(
+  data: z.infer<typeof BulkAssignToExecutiveBoardSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = BulkAssignToExecutiveBoardSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Get the organization_id from the session
+    const { data: subUser } = await supabase
+      .from("office_sub_users")
+      .select("organization_id")
+      .eq("sub_user_id", session.subUserId)
+      .single();
+
+    if (!subUser || !subUser.organization_id) {
+      throw new Error("Organization not found for this user");
+    }
+
+    let executiveBoardMemberId: number | null = null;
+
+    // If assigning with executive details, create or update the executive board member (once)
+    if (validated.assign && validated.executiveDetails) {
+      const execDetails = validated.executiveDetails;
+
+      // Check if executive already exists by organization + position
+      const { data: existingExecutive } = await supabase
+        .from("executive_board")
+        .select("board_member_id")
+        .eq("position", execDetails.position)
+        .eq("organization_id", subUser.organization_id)
+        .single();
+
+      if (existingExecutive) {
+        // Update existing executive
+        const { error: updateError } = await supabase
+          .from("executive_board")
+          .update({
+            ismis_id: execDetails.ismisId,
+            email: execDetails.email,
+            first_name: execDetails.firstName,
+            last_name: execDetails.lastName,
+            middle_name: execDetails.middleName || null,
+            is_active: true,
+          })
+          .eq("board_member_id", existingExecutive.board_member_id);
+
+        if (updateError) {
+          throw new Error(`Failed to update executive board member: ${updateError.message}`);
+        }
+
+        executiveBoardMemberId = existingExecutive.board_member_id;
+      } else {
+        // Create new executive board member with a default password
+        const defaultPassword = "BisuEclearance2024"; // Default password for auto-login
+        const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+
+        const { data: newExecutive, error: insertError } = await supabase
+          .from("executive_board")
+          .insert({
+            organization_id: subUser.organization_id,
+            ismis_id: execDetails.ismisId,
+            email: execDetails.email,
+            first_name: execDetails.firstName,
+            last_name: execDetails.lastName,
+            middle_name: execDetails.middleName || null,
+            position: execDetails.position,
+            password: hashedPassword,
+            is_active: true,
+            created_by: session.uid || '',
+          })
+          .select("board_member_id")
+          .single();
+
+        if (insertError || !newExecutive) {
+          throw new Error(`Failed to create executive board member: ${insertError?.message}`);
+        }
+
+        executiveBoardMemberId = newExecutive.board_member_id;
+      }
+    }
+
+    // Bulk update the executive board assignment for all students
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        executive_board_assigned_at: validated.assign ? new Date().toISOString() : null,
+        executive_board_assigned_by: null,
+        executive_board_approved_at: null,
+        executive_board_approved_by: null,
+        executive_board_approval_remarks: null,
+      })
+      .in("id", validated.statusIds);
+
+    if (updateError) {
+      throw new Error(`Failed to update assignments: ${updateError.message}`);
+    }
+
+    // Send only one email if assigning
+    if (validated.assign && executiveBoardMemberId && validated.executiveDetails) {
+      try {
+        const execDetails = validated.executiveDetails;
+        const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, execDetails.email);
+        const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
+        const executiveName = `${execDetails.lastName}, ${execDetails.firstName}`;
+        const studentCount = validated.statusIds.length;
+        const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(
+          magicLinkUrl,
+          executiveName,
+          `${studentCount} student${studentCount > 1 ? 's' : ''}`
+        );
+        await sendEmail({
+          to: execDetails.email,
+          subject: "BISU E-Clearance - Students Assigned for Executive Board Review",
+          html: emailHtml,
+        });
+      } catch (emailError) {
+        console.error("Failed to send email to executive:", emailError);
+        // Don't fail the assignment if email fails
+      }
+    }
+
+    revalidatePath("/office-sub-user/dashboard");
+
+    return {
+      message: validated.assign
+        ? `${validated.statusIds.length} student(s) assigned to Executive Board successfully`
+        : `${validated.statusIds.length} student(s) unassigned from Executive Board successfully`
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("officeSubUser.bulkAssignToExecutiveBoard", error);
     throw error;
   }
 }

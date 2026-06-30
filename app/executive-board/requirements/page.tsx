@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { Plus, Edit, Trash2, ToggleLeft, ToggleRight } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
+import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 import {
   Card,
   CardContent,
@@ -42,6 +44,7 @@ export default function ExecutiveBoardRequirementsPage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
 
   useEffect(() => {
     fetchRequirements();
@@ -73,11 +76,16 @@ export default function ExecutiveBoardRequirementsPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this requirement?")) return;
+    setShowDeleteConfirm(id);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!showDeleteConfirm) return;
 
     try {
-      await deleteExecutiveBoardRequirement(id);
+      await deleteExecutiveBoardRequirement(showDeleteConfirm);
       await fetchRequirements();
+      setShowDeleteConfirm(null);
     } catch (error) {
       alert(error instanceof Error ? error.message : "Failed to delete requirement");
     }
@@ -140,7 +148,7 @@ export default function ExecutiveBoardRequirementsPage() {
         <CardContent className="p-0">
           {loading ? (
             <div className="text-center py-12">
-              <p className="text-muted-foreground">Loading...</p>
+              <BisuLoadingSpinner text="Loading..." />
             </div>
           ) : requirements.length === 0 ? (
             <div className="text-center py-12">
@@ -279,6 +287,17 @@ export default function ExecutiveBoardRequirementsPage() {
           </Card>
         </div>
       )}
+
+      <ConfirmationDialog
+        isOpen={!!showDeleteConfirm}
+        onClose={() => setShowDeleteConfirm(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete Requirement"
+        message="Are you sure you want to delete this requirement? This action cannot be undone."
+        confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isSubmitting}
+      />
     </div>
   );
 }

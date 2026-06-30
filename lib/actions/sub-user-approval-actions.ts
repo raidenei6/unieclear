@@ -117,9 +117,9 @@ export async function rejectStudentBySubUser(
   assignmentId: number,
   remarks: string
 ): Promise<{ message: string }> {
-  const session = await getSession();
+  const session = await getOfficeSubUserSession();
 
-  if (!session || session.role !== ROLES.OFFICE) {
+  if (!session) {
     throw new Error("Forbidden: Only office sub-users can reject students");
   }
 

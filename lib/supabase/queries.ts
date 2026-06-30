@@ -879,10 +879,14 @@ export async function listClearanceStudentsDirect(
       course: d?.course ?? "—",
       year: d?.year_level ?? "—",
       campus: campusName,
+      clearanceId,
+      schoolYear: "",
+      semester: "",
       totalOffices,
       cleared,
       pending,
       notCleared,
+      officeStatuses: [],
     };
   });
 }
@@ -3175,6 +3179,12 @@ export async function listClearanceTypeTemplateDirect(
   const officeMap = new Map(
     (officesData.data ?? []).map((o: any) => [o.office_key, o.title])
   );
+
+  return (templateData.data ?? []).map((t: any) => ({
+    officeKey: t.office_key,
+    title: t.title_override ?? officeMap.get(t.office_key) ?? "",
+    sortOrder: t.sort_order,
+  }));
 }
 
 /** List saved clearance templates for a campus */

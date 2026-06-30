@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/shared/eclearance/Table";
 import { approveStudentClearanceByExecutiveBoard, flagStudentClearanceByExecutiveBoard, bulkApproveStudentsByExecutiveBoard, bulkFlagStudentsByExecutiveBoard } from "@/lib/actions/executive-board-approval-actions";
+import { ConfirmationDialog } from "@/components/shared/eclearance/ConfirmationDialog";
 
 interface AssignedStudent {
   id: number;
@@ -48,9 +49,13 @@ export function ExecutiveBoardDashboardView({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved">("all");
   const [showBulkApproveModal, setShowBulkApproveModal] = useState(false);
+  const [bulkApproveAction, setBulkApproveAction] = useState<"approve" | "unapprove">("approve");
   const [showBulkFlagModal, setShowBulkFlagModal] = useState(false);
+  const [bulkFlagAction, setBulkFlagAction] = useState<"flag" | "unflag">("flag");
   const [flagRemarks, setFlagRemarks] = useState("");
   const [modalType, setModalType] = useState<"approve" | "flag" | null>(null);
+  const [showRejectConfirm, setShowRejectConfirm] = useState<AssignedStudent | null>(null);
+  const [showUnflagConfirm, setShowUnflagConfirm] = useState<AssignedStudent | null>(null);
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -92,15 +97,20 @@ export function ExecutiveBoardDashboardView({
   };
 
   const handleReject = (student: AssignedStudent) => {
-    if (!confirm("Are you sure you want to revoke approval for this student?")) return;
+    setShowRejectConfirm(student);
+  };
+
+  const handleConfirmReject = () => {
+    if (!showRejectConfirm) return;
 
     startTransition(async () => {
       try {
         await approveStudentClearanceByExecutiveBoard({
-          statusId: student.statusId,
+          statusId: showRejectConfirm.statusId,
           approved: false,
           remarks: undefined,
         });
+        setShowRejectConfirm(null);
         window.location.reload();
       } catch (error) {
         alert(error instanceof Error ? error.message : "Failed to revoke approval");
@@ -135,15 +145,20 @@ export function ExecutiveBoardDashboardView({
   };
 
   const handleUnflag = (student: AssignedStudent) => {
-    if (!confirm("Are you sure you want to remove the flag for this student?")) return;
+    setShowUnflagConfirm(student);
+  };
+
+  const handleConfirmUnflag = () => {
+    if (!showUnflagConfirm) return;
 
     startTransition(async () => {
       try {
         await flagStudentClearanceByExecutiveBoard({
-          statusId: student.statusId,
+          statusId: showUnflagConfirm.statusId,
           flagged: false,
           remarks: undefined,
         });
+        setShowUnflagConfirm(null);
         window.location.reload();
       } catch (error) {
         alert(error instanceof Error ? error.message : "Failed to remove flag");
@@ -152,16 +167,33 @@ export function ExecutiveBoardDashboardView({
   };
 
   const handleBulkApprove = () => {
-    const pendingStudents = filtered.filter((s) => !s.approvedAt);
-    if (pendingStudents.length === 0) {
-      alert("No pending students to approve");
-      return;
+    const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
+    if (bulkApproveAction === "approve") {
+      const pendingStudents = filtered.filter((s) => !s.approvedAt);
+      if (pendingStudents.length === 0) {
+        alert("No pending students to approve");
+        return;
+      }
     }
-    if (!confirm(`Are you sure you want to approve all ${pendingStudents.length} pending students?`)) return;
+    setShowBulkApproveModal(true);
+  };
 
+  const handleConfirmBulkApprove = () => {
     startTransition(async () => {
       try {
-        await bulkApproveStudentsByExecutiveBoard(pendingStudents.map((s) => s.statusId));
+        if (bulkApproveAction === "approve") {
+          const pendingStudents = filtered.filter((s) => !s.approvedAt);
+          await bulkApproveStudentsByExecutiveBoard(pendingStudents.map((s) => s.statusId));
+        } else {
+          const approvedStudents = filtered.filter((s) => s.approvedAt);
+          for (const student of approvedStudents) {
+            await approveStudentClearanceByExecutiveBoard({
+              statusId: student.statusId,
+              approved: false,
+              remarks: undefined,
+            });
+          }
+        }
         setShowBulkApproveModal(false);
         window.location.reload();
       } catch (error) {
@@ -175,11 +207,27 @@ export function ExecutiveBoardDashboardView({
       alert("No students to flag");
       return;
     }
-    if (!confirm(`Are you sure you want to flag all ${filtered.length} students?`)) return;
+    setShowBulkFlagModal(true);
+  };
 
+  const handleConfirmBulkFlag = () => {
     startTransition(async () => {
       try {
-        await bulkFlagStudentsByExecutiveBoard(filtered.map((s) => s.statusId), flagRemarks.trim() || undefined);
+        if (bulkFlagAction === "flag") {
+          await bulkFlagStudentsByExecutiveBoard(
+            filtered.map((s) => s.statusId),
+            flagRemarks.trim() || undefined
+          );
+        } else {
+          const flaggedStudents = filtered.filter((s) => s.flaggedAt);
+          for (const student of flaggedStudents) {
+            await flagStudentClearanceByExecutiveBoard({
+              statusId: student.statusId,
+              flagged: false,
+              remarks: undefined,
+            });
+          }
+        }
         setShowBulkFlagModal(false);
         setFlagRemarks("");
         window.location.reload();
@@ -252,17 +300,29 @@ export function ExecutiveBoardDashboardView({
             </select>
             <Button
               variant="outline"
-              onClick={() => setShowBulkApproveModal(true)}
+              onClick={() => {
+                const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
+                setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
+                setShowBulkApproveModal(true);
+              }}
               disabled={isPending}
             >
-              Approve All
+              {filtered.length > 0 && filtered.every(s => s.approvedAt)
+                ? "Un-Approve All"
+                : "Approve All"}
             </Button>
             <Button
               variant="outline"
-              onClick={() => setShowBulkFlagModal(true)}
+              onClick={() => {
+                const allFlaggedStudents = filtered.length > 0 && filtered.every(s => s.flaggedAt);
+                setBulkFlagAction(allFlaggedStudents ? "unflag" : "flag");
+                setShowBulkFlagModal(true);
+              }}
               disabled={isPending}
             >
-              Flag All
+              {filtered.length > 0 && filtered.every(s => s.flaggedAt)
+                ? "Un-Flag All"
+                : "Flag All"}
             </Button>
           </div>
 
@@ -488,20 +548,26 @@ export function ExecutiveBoardDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle>Approve All Students</CardTitle>
+              <CardTitle>
+                {bulkApproveAction === "approve" ? "Approve All Students" : "Un-Approve All Students"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  Are you sure you want to approve all {filtered.filter((s) => !s.approvedAt).length} pending students?
+                  {bulkApproveAction === "approve"
+                    ? `Are you sure you want to approve all ${filtered.filter((s) => !s.approvedAt).length} pending students?`
+                    : `Are you sure you want to revoke approval for ${filtered.filter((s) => s.approvedAt).length} students?`}
                 </p>
                 <div className="flex gap-3 pt-4">
                   <Button
-                    onClick={handleBulkApprove}
+                    onClick={handleConfirmBulkApprove}
                     disabled={isPending}
                     className="flex-1"
                   >
-                    {isPending ? "Approving..." : "Confirm"}
+                    {isPending
+                      ? (bulkApproveAction === "approve" ? "Approving..." : "Un-Approving...")
+                      : "Confirm"}
                   </Button>
                   <Button
                     variant="outline"
@@ -522,31 +588,39 @@ export function ExecutiveBoardDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle>Flag All Students</CardTitle>
+              <CardTitle>
+                {bulkFlagAction === "flag" ? "Flag All Students" : "Un-Flag All Students"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  Are you sure you want to flag all {filtered.length} students?
+                  {bulkFlagAction === "flag"
+                    ? `Are you sure you want to flag all ${filtered.length} students?`
+                    : `Are you sure you want to remove flags from ${filtered.filter((s) => s.flaggedAt).length} students?`}
                 </p>
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Flag Remarks (Optional)
-                  </label>
-                  <textarea
-                    value={flagRemarks}
-                    onChange={(e) => setFlagRemarks(e.target.value)}
-                    placeholder="Add any notes about this flag..."
-                    className="w-full border rounded-lg p-3 min-h-[100px]"
-                  />
-                </div>
+                {bulkFlagAction === "flag" && (
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Flag Remarks (Optional)
+                    </label>
+                    <textarea
+                      value={flagRemarks}
+                      onChange={(e) => setFlagRemarks(e.target.value)}
+                      placeholder="Add any notes about this flag..."
+                      className="w-full border rounded-lg p-3 min-h-[100px]"
+                    />
+                  </div>
+                )}
                 <div className="flex gap-3 pt-4">
                   <Button
-                    onClick={handleBulkFlag}
+                    onClick={handleConfirmBulkFlag}
                     disabled={isPending}
                     className="flex-1"
                   >
-                    {isPending ? "Flagging..." : "Confirm"}
+                    {isPending
+                      ? (bulkFlagAction === "flag" ? "Flagging..." : "Un-Flagging...")
+                      : "Confirm"}
                   </Button>
                   <Button
                     variant="outline"
@@ -564,6 +638,30 @@ export function ExecutiveBoardDashboardView({
           </Card>
         </div>
       )}
+
+      {/* Reject Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={!!showRejectConfirm}
+        onClose={() => setShowRejectConfirm(null)}
+        onConfirm={handleConfirmReject}
+        title="Revoke Approval"
+        message={`Are you sure you want to revoke approval for ${showRejectConfirm?.name}?`}
+        confirmText="Revoke"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
+
+      {/* Unflag Confirmation Dialog */}
+      <ConfirmationDialog
+        isOpen={!!showUnflagConfirm}
+        onClose={() => setShowUnflagConfirm(null)}
+        onConfirm={handleConfirmUnflag}
+        title="Remove Flag"
+        message={`Are you sure you want to remove the flag for ${showUnflagConfirm?.name}?`}
+        confirmText="Remove Flag"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
     </div>
   );
 }
