@@ -329,7 +329,7 @@ export function UpdateClearanceView({
         clearanceType: section.type,
         roles: section.roles,
       });
-      router.push("/registrar/dashboard");
+      router.push("/registrar/clearances");
     } catch (error) {
       setFormError(
         error instanceof Error ? error.message : "Failed to update clearance."
@@ -566,7 +566,7 @@ export function UpdateClearanceView({
                               {collegeDeanAssignments.length > 0 && (
                                 <div className="text-xs text-muted-foreground">
                                   {collegeDeanAssignments.map((assignment) => (
-                                    <div key={assignment.collegeId}>
+                                    <div key={`${assignment.collegeId}-${assignment.deanIsmisId}`}>
                                       {assignment.collegeTitle}: {assignment.deanLastName}, {assignment.deanFirstName}
                                     </div>
                                   ))}
@@ -654,7 +654,7 @@ export function UpdateClearanceView({
       <div className="mt-6 flex gap-3 justify-end">
         <Button
           variant="outline"
-          onClick={() => router.push("/registrar/dashboard")}
+          onClick={() => router.push("/registrar/clearances")}
         >
           Cancel
         </Button>

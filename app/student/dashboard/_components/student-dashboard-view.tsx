@@ -196,6 +196,7 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
               >
                 <div className="font-bold">{c.clearanceType.replace('_', ' ').toUpperCase()}</div>
                 <div className="text-sm opacity-80">{c.schoolYear} - {c.semester}</div>
+                {c.unit && <div className="text-xs opacity-60 mt-1">{c.unit}</div>}
               </button>
             ))}
           </div>
@@ -207,12 +208,13 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
           <CardContent className="py-16 flex flex-col items-center text-center gap-3">
             <FileQuestion className="w-12 h-12 text-[#7b7483]" />
             <p className="text-lg font-bold text-[#271900]">
-              No enrollment data for this semester
+              No clearance offices assigned
             </p>
             <p className="text-sm text-[#4a4452] max-w-md">
-              You&apos;re not enrolled in an active clearance right now. Once your
-              registrar opens clearance for this period, your office-by-office
-              status will appear here.
+              {displayClearances && displayClearances.length > 0
+                ? "A clearance period is open, but no offices have been assigned yet. Please wait for your registrar to configure the clearance offices."
+                : "No active clearance period is currently open. Once your registrar opens clearance for this period, your office-by-office status will appear here."
+              }
             </p>
           </CardContent>
         </Card>

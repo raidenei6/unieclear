@@ -55,6 +55,7 @@ export type StudentClearanceData = {
     name: string;
     course: string;
     year: string;
+    college?: string;
   };
   clearanceData: {
     schoolYear: string;
@@ -72,12 +73,14 @@ export type StudentClearanceData = {
     schoolYear: string;
     semester: string;
     clearanceType: ClearanceType;
+    unit?: string;
   }[];
   latestPeriodClearances?: {
     clearanceId: number;
     schoolYear: string;
     semester: string;
     clearanceType: ClearanceType;
+    unit?: string;
   }[];
   officesByClearance?: Record<number, OfficeClearanceStatus[]>;
   clearanceDataByClearance?: Record<number, {

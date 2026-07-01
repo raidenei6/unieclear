@@ -46,8 +46,6 @@ export function MonitoringView({
   const [showFilters, setShowFilters] = useState(false);
   const [selectedCourse, setSelectedCourse] = useState("");
   const [selectedYear, setSelectedYear] = useState("");
-  const [selectedStatus, setSelectedStatus] = useState("");
-  const [selectedPendingOffice, setSelectedPendingOffice] = useState("");
   const [selectedClearanceType, setSelectedClearanceType] = useState(params.get("clearanceType") || "");
   const [searchQuery, setSearchQuery] = useState(params.get("q") || "");
   const [sortBy, setSortBy] = useState<"name" | "progress" | "pending" | "lastUpdated">("progress");
@@ -93,19 +91,6 @@ export function MonitoringView({
     return Array.from(years).sort();
   }, [students]);
 
-  // Get unique offices for pending filter
-  const uniqueOffices = useMemo(() => {
-    const offices = new Set<string>();
-    students.forEach(student => {
-      student.officeStatuses.forEach(os => {
-        if (os.status === "Pending") {
-          offices.add(os.officeName);
-        }
-      });
-    });
-    return Array.from(offices).sort();
-  }, [students]);
-
   // Apply filters and sorting
   const filteredStudents = useMemo(() => {
     let filtered = [...students];
@@ -126,24 +111,6 @@ export function MonitoringView({
       filtered = filtered.filter(s => s.year === selectedYear);
     }
 
-    if (selectedStatus) {
-      if (selectedStatus === "completed") {
-        filtered = filtered.filter(s => s.cleared === s.totalOffices);
-      } else if (selectedStatus === "in-progress") {
-        filtered = filtered.filter(s => s.cleared > 0 && s.cleared < s.totalOffices && s.notCleared === 0);
-      } else if (selectedStatus === "issues") {
-        filtered = filtered.filter(s => s.notCleared > 0);
-      } else if (selectedStatus === "not-started") {
-        filtered = filtered.filter(s => s.cleared === 0);
-      }
-    }
-
-    if (selectedPendingOffice) {
-      filtered = filtered.filter(s =>
-        s.officeStatuses.some(os => os.officeName === selectedPendingOffice && os.status === "Pending")
-      );
-    }
-
     // Apply sorting
     filtered.sort((a, b) => {
       let comparison = 0;
@@ -162,7 +129,7 @@ export function MonitoringView({
     });
 
     return filtered;
-  }, [students, searchQuery, selectedCourse, selectedYear, selectedStatus, selectedPendingOffice, sortBy, sortOrder]);
+  }, [students, searchQuery, selectedCourse, selectedYear, sortBy, sortOrder]);
 
   const goToStudentDetails = (studentId: string) => {
     const urlParams = new URLSearchParams();
@@ -185,8 +152,6 @@ export function MonitoringView({
     if (searchQuery) urlParams.set("q", searchQuery);
     if (selectedCourse) urlParams.set("course", selectedCourse);
     if (selectedYear) urlParams.set("year", selectedYear);
-    if (selectedStatus) urlParams.set("status", selectedStatus);
-    if (selectedPendingOffice) urlParams.set("pendingOffice", selectedPendingOffice);
 
     startTransition(() => {
       router.replace(`/registrar/monitoring?${urlParams.toString()}`, { scroll: false });
@@ -196,8 +161,6 @@ export function MonitoringView({
   const clearFilters = () => {
     setSelectedCourse("");
     setSelectedYear("");
-    setSelectedStatus("");
-    setSelectedPendingOffice("");
     setSelectedClearanceType("");
     setSearchQuery("");
     
@@ -350,6 +313,13 @@ export function MonitoringView({
             <CardTitle>Student Clearance Status</CardTitle>
             <div className="flex items-center gap-2">
               <Button
+                variant="primary"
+                size="sm"
+                onClick={() => router.push("/registrar/clearances/create")}
+              >
+                Create Clearance
+              </Button>
+              <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setShowFilters(!showFilters)}
@@ -371,8 +341,8 @@ export function MonitoringView({
 
           {/* Expandable Filters */}
           {showFilters && (
-            <div className="mt-4 p-4 bg-muted/50 rounded-lg space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="mt-4 p-4 bg-muted/50 rounded-lg flex flex-col md:flex-row gap-4 justify-end">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-sm mb-2">Clearance Type</label>
                   <Select
@@ -401,36 +371,14 @@ export function MonitoringView({
                   <label className="block text-sm mb-2">Year Level</label>
                   <Select
                     value={selectedYear}
-                    onChange={(e) => setSelectedYear(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedYear(e.target.value);
+                      updateFilters();
+                    }}
                   >
                     <option value="">All Years</option>
                     {uniqueYears.map(year => (
                       <option key={year} value={year}>{year}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Overall Status</label>
-                  <Select
-                    value={selectedStatus}
-                    onChange={(e) => setSelectedStatus(e.target.value)}
-                  >
-                    <option value="">All Statuses</option>
-                    <option value="completed">Completed</option>
-                    <option value="in-progress">In Progress</option>
-                    <option value="issues">Issues</option>
-                    <option value="not-started">Not Started</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Pending at Office</label>
-                  <Select
-                    value={selectedPendingOffice}
-                    onChange={(e) => setSelectedPendingOffice(e.target.value)}
-                  >
-                    <option value="">All Offices</option>
-                    {uniqueOffices.map(office => (
-                      <option key={office} value={office}>{office}</option>
                     ))}
                   </Select>
                 </div>

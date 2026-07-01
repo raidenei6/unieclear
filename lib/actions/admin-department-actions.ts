@@ -10,6 +10,7 @@ export async function createDepartment(data: {
   department_key: string;
   title: string;
   sort_order?: number;
+  college_id?: number | null;
 }): Promise<void> {
   const session = await getSession();
   const campusScope = session?.campus;
@@ -34,6 +35,7 @@ export async function createDepartment(data: {
     title: data.title,
     sort_order: data.sort_order ?? 0,
     is_active: true,
+    college_id: data.college_id ?? null,
   });
 
   if (error) {
@@ -50,6 +52,7 @@ export async function updateDepartment(data: {
   title?: string;
   is_active?: boolean;
   sort_order?: number;
+  college_id?: number | null;
 }): Promise<void> {
   const session = await getSession();
   const campusScope = session?.campus;
@@ -72,6 +75,7 @@ export async function updateDepartment(data: {
   if (data.title !== undefined) updateData.title = data.title;
   if (data.is_active !== undefined) updateData.is_active = data.is_active;
   if (data.sort_order !== undefined) updateData.sort_order = data.sort_order;
+  if (data.college_id !== undefined) updateData.college_id = data.college_id;
 
   const { error } = await supabase
     .from("departments")

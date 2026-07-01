@@ -201,7 +201,11 @@ export function RegistrarDashboardView({
                       : 0;
                   const isActive = c.status === "Active";
                   return (
-                    <TableRow key={c.id}>
+                    <TableRow
+                      key={c.id}
+                      className="cursor-pointer hover:bg-gray-50"
+                      onClick={() => router.push('/registrar/clearances')}
+                    >
                       <TableCell className="font-medium">
                         {c.schoolYear}
                       </TableCell>

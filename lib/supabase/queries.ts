@@ -16,6 +16,7 @@ export type DepartmentRow = {
   title: string;
   isActive: boolean;
   sortOrder: number;
+  collegeId?: number | null;
 };
 
 export type CollegeRow = {
@@ -746,21 +747,10 @@ export async function listCollegeDeanAssignmentsDirect(campusName: string) {
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
+  // Query users table for deans with college assignments
   const { data: deans, error } = await supabase
     .from("users")
-    .select(`
-      user_id,
-      ismis_id,
-      first_name,
-      last_name,
-      email,
-      college_id,
-      colleges (
-        id,
-        college_key,
-        title
-      )
-    `)
+    .select("user_id, ismis_id, first_name, last_name, email, college_id")
     .eq("campus_id", campusId)
     .eq("office", "dean")
     .eq("is_active", true);
@@ -769,18 +759,35 @@ export async function listCollegeDeanAssignmentsDirect(campusName: string) {
     throw new Error(`Failed to fetch college dean assignments: ${error.message}`);
   }
 
+  // Get college IDs from deans
+  const collegeIds = (deans ?? [])
+    .filter((d: any) => d.college_id)
+    .map((d: any) => d.college_id);
+
+  // Query colleges table for college details
+  const { data: colleges } = await supabase
+    .from("colleges")
+    .select("id, college_key, title")
+    .eq("campus_id", campusId)
+    .in("id", collegeIds);
+
+  const collegeMap = new Map((colleges ?? []).map((c: any) => [c.id, c]));
+
   return (deans ?? [])
-    .filter((d: any) => d.college_id && d.colleges) // Only include deans with college assignments
-    .map((d: any) => ({
-      collegeId: d.college_id,
-      collegeKey: d.colleges.college_key,
-      collegeTitle: d.colleges.title,
-      deanIsmisId: d.ismis_id,
-      deanUserId: d.user_id,
-      deanFirstName: d.first_name,
-      deanLastName: d.last_name,
-      deanEmail: d.email,
-    }));
+    .filter((d: any) => d.college_id) // Only include deans with college assignments
+    .map((d: any) => {
+      const college = collegeMap.get(d.college_id);
+      return {
+        collegeId: d.college_id,
+        collegeKey: college?.college_key,
+        collegeTitle: college?.title,
+        deanIsmisId: d.ismis_id,
+        deanUserId: d.user_id,
+        deanFirstName: d.first_name,
+        deanLastName: d.last_name,
+        deanEmail: d.email,
+      };
+    });
 }
 
 export async function listClearancesByCampusDirect(campusName: string) {
@@ -1088,19 +1095,53 @@ export async function listMonitoringStudentsDirect(
     ])
   );
 
-  return (studentClearances ?? []).map((sc: any) => {
-    const statuses = sc.student_clearance_statuses ?? [];
+  // Group student clearances by school_id to deduplicate students
+  const studentClearancesMap = new Map<number, any[]>();
+  for (const sc of studentClearances ?? []) {
+    if (!studentClearancesMap.has(sc.school_id)) {
+      studentClearancesMap.set(sc.school_id, []);
+    }
+    studentClearancesMap.get(sc.school_id)!.push(sc);
+  }
+
+  // Build monitoring students with combined office statuses from all clearance types
+  const result: MonitoringStudent[] = [];
+  for (const [schoolId, scList] of studentClearancesMap.entries()) {
+    // Combine all office statuses from all clearance types for this student
+    const allStatuses: any[] = [];
+    for (const sc of scList) {
+      const statuses = sc.student_clearance_statuses ?? [];
+      allStatuses.push(...statuses);
+    }
+
+    // Deduplicate office statuses by office_id (in case same office appears in multiple clearance types)
+    const uniqueStatuses = new Map<number, any>();
+    for (const s of allStatuses) {
+      // Keep the most recent status (cleared > not_cleared > pending > hold)
+      const existing = uniqueStatuses.get(s.office_id);
+      if (!existing) {
+        uniqueStatuses.set(s.office_id, s);
+      } else {
+        // Priority: cleared > not_cleared > pending > hold
+        const priority: Record<string, number> = { cleared: 4, not_cleared: 3, pending: 2, hold: 1 };
+        if (priority[s.status] > priority[existing.status]) {
+          uniqueStatuses.set(s.office_id, s);
+        }
+      }
+    }
+
+    const statuses = Array.from(uniqueStatuses.values());
     const cleared = statuses.filter((s: any) => s.status === "cleared").length;
     const notCleared = statuses.filter((s: any) => s.status === "not_cleared").length;
     const totalOffices = statuses.length;
     const pending = totalOffices - cleared - notCleared;
-    const d = detailsById.get(sc.school_id);
+    const d = detailsById.get(schoolId);
     const name = d
       ? `${d.first_name} ${d.last_name}`.trim()
-      : `Student ${sc.school_id}`;
+      : `Student ${schoolId}`;
     
-    // Get the clearance type for this student's clearance
-    const studentClearanceType = clearanceTypeMap.get(sc.clearance_id) ?? "UNKNOWN";
+    // Use the first clearance's type (or combine if needed)
+    const studentClearanceType = clearanceTypeMap.get(scList[0].clearance_id) ?? "UNKNOWN";
 
     // Map office statuses with office details
     const officeStatuses = statuses.map((s: any) => {
@@ -1121,14 +1162,14 @@ export async function listMonitoringStudentsDirect(
       };
     });
 
-    return {
-      id: Number(sc.student_clearance_id),
-      studentId: String(sc.school_id),
+    result.push({
+      id: Number(scList[0].student_clearance_id),
+      studentId: String(schoolId),
       name,
       course: d?.course ?? "—",
       year: d?.year_level ?? "—",
       campus: campusName,
-      clearanceId: sc.clearance_id,
+      clearanceId: scList[0].clearance_id,
       schoolYear,
       semester,
       clearanceType: studentClearanceType,
@@ -1136,10 +1177,12 @@ export async function listMonitoringStudentsDirect(
       cleared,
       pending,
       notCleared,
-      lastUpdated: sc.updated_at,
+      lastUpdated: scList[0].updated_at,
       officeStatuses,
-    };
-  });
+    });
+  }
+
+  return result;
 }
 
 /**
@@ -2375,7 +2418,8 @@ export async function getStudentClearanceDirect(
   const allClearancesQuery = supabase
     .from("clearances")
     .select("*")
-    .eq("campus_id", campusId);
+    .eq("campus_id", campusId)
+    .eq("status", "open");
 
   const { data: allClearances, error: allClearancesError } = await allClearancesQuery;
 
@@ -2457,6 +2501,12 @@ export async function getStudentClearanceDirect(
   let studentClearances: any[] = [];
   if (filteredClearances && filteredClearances.length > 0) {
     const clearanceIds = filteredClearances.map((c: any) => c.clearance_id);
+    
+    console.log("=== DEBUG: Student Clearance Query ===");
+    console.log("Student school_id:", student.school_id);
+    console.log("Filtered clearances:", filteredClearances.map((c: any) => ({ id: c.clearance_id, type: c.clearance_type, year: c.school_year, sem: c.semester })));
+    console.log("Clearance IDs to check:", clearanceIds);
+    
     const { data: fetchedStudentClearances, error: scError } = await supabase
       .from("student_clearances")
       .select("*")
@@ -2466,6 +2516,9 @@ export async function getStudentClearanceDirect(
     if (scError) {
       throw new Error(`Failed to fetch student clearances: ${scError.message}`);
     }
+
+    console.log("Fetched student clearances:", fetchedStudentClearances);
+    console.log("Student clearances count:", fetchedStudentClearances?.length || 0);
 
     // Store all student clearances
     studentClearances = fetchedStudentClearances ?? [];
@@ -2569,6 +2622,7 @@ export async function getStudentClearanceDirect(
         name: `${student.first_name} ${student.last_name}`,
         course: student.course,
         year: student.year_level,
+        college: student.college,
       },
       clearanceData: {
         schoolYear: "",
@@ -2598,6 +2652,8 @@ export async function getStudentClearanceDirect(
     clearanceIdsToFetch = [clearance.clearance_id];
   }
   
+  console.log("Fetching clearance offices for clearanceIds:", clearanceIdsToFetch);
+  
   const { data: allClearanceOffices, error: coError } = await supabase
     .from("clearance_offices")
     .select("*")
@@ -2606,6 +2662,8 @@ export async function getStudentClearanceDirect(
   if (coError) {
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
   }
+
+  console.log("Fetched clearance offices:", allClearanceOffices);
 
   // Fetch offices table to get organization_id mapping
   const { data: officesData, error: officesError } = await supabase
@@ -2720,7 +2778,13 @@ export async function getStudentClearanceDirect(
       (allCountersigners ?? []).map((c: any) => c.office_id)
     );
 
-    const offices = filteredOffices.map((co: any) => {
+    const offices = filteredOffices
+      .filter((co: any) => {
+        // Only include offices that have a status record for this student
+        // This ensures students only see the dean assigned to their college
+        return statuses.some((s: any) => s.office_id === co.office_id);
+      })
+      .map((co: any) => {
       const status = statuses.find((s: any) => s.office_id === co.office_id);
       // Convert database status to display format
       let statusUpper = "Not Cleared";
@@ -2869,6 +2933,7 @@ export async function getStudentClearanceDirect(
       name: `${student.first_name} ${student.last_name}`,
       course: student.course,
       year: student.year_level,
+      college: student.college,
     },
     clearanceData,
     offices,
@@ -2879,6 +2944,7 @@ export async function getStudentClearanceDirect(
       schoolYear: c.school_year,
       semester: c.semester,
       clearanceType: c.clearance_type,
+      unit: student.college,
     })),
     // Return only clearances for the latest period (for student dashboard display)
     latestPeriodClearances: (filteredClearances ?? []).map((c: any) => ({
@@ -2886,6 +2952,7 @@ export async function getStudentClearanceDirect(
       schoolYear: c.school_year,
       semester: c.semester,
       clearanceType: c.clearance_type,
+      unit: student.college,
     })),
     // Include office data for each clearance so the UI can switch between them
     officesByClearance,
@@ -2965,7 +3032,7 @@ export async function listOfficesDirect(campusName: string): Promise<
 
 /** Campus-scoped departments list (dynamic department management). */
 export async function listDepartmentsDirect(campusName: string): Promise<
-  { id: number; departmentKey: string; title: string; isActive: boolean; sortOrder: number }[]
+  { id: number; departmentKey: string; title: string; isActive: boolean; sortOrder: number; collegeId?: number | null }[]
 > {
   const supabase = createAdminClient();
   if (!supabase) {
@@ -2979,7 +3046,7 @@ export async function listDepartmentsDirect(campusName: string): Promise<
 
   const { data, error } = await supabase
     .from("departments")
-    .select("department_id, department_key, title, is_active, sort_order")
+    .select("department_id, department_key, title, is_active, sort_order, college_id")
     .eq("campus_id", campusId)
     .order("sort_order", { ascending: true });
 
@@ -2993,6 +3060,7 @@ export async function listDepartmentsDirect(campusName: string): Promise<
     title: d.title,
     isActive: d.is_active,
     sortOrder: d.sort_order ?? 0,
+    collegeId: d.college_id ? Number(d.college_id) : null,
   }));
 }
 

@@ -679,7 +679,7 @@ export async function createClearanceCycle(
         // For dean roles, only assign if student's college matches the dean's college
         if (office.office_key === "dean" && office.college_id) {
           const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
-          if (studentCollege === deanCollegeKey) {
+          if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
             statusInserts.push({
               student_clearance_id: studentClearance.student_clearance_id,
               office_id: office.office_id,
@@ -1002,7 +1002,7 @@ export async function updateClearanceCycle(
           // For dean roles, only assign if student's college matches the dean's college
           if (office.office_key === "dean" && office.college_id) {
             const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
-            if (studentCollege === deanCollegeKey) {
+            if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
               statusInserts.push({
                 student_clearance_id: studentClearance.student_clearance_id,
                 office_id: office.office_id,
@@ -1125,6 +1125,34 @@ export async function setClearanceCycleStatus(
     };
   } catch (error) {
     logServerError("registrar.clearances.status", error);
+    throw error;
+  }
+}
+
+export async function deactivateAllClearances(): Promise<void> {
+  const campus = await requireRegistrarCampus();
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  try {
+    const campusId = await getCampusId(campus);
+
+    // Deactivate ALL clearances for this campus
+    const { error } = await supabase
+      .from("clearances")
+      .update({ status: "closed" })
+      .eq("campus_id", campusId)
+      .eq("status", "open");
+
+    if (error) {
+      throw new Error(`Failed to deactivate all clearances: ${error.message}`);
+    }
+
+    revalidateClearancePaths();
+  } catch (error) {
+    logServerError("registrar.clearances.deactivateAll", error);
     throw error;
   }
 }

@@ -1,5 +1,5 @@
 import { getSession, hasRole } from "@/lib/auth";
-import { listDepartmentsDirect } from "@/lib/supabase/queries";
+import { listDepartmentsDirect, listCollegesDirect } from "@/lib/supabase/queries";
 import { AdminDepartmentManagementView } from "./_components/admin-department-management-view";
 import {
   createDepartment,
@@ -15,10 +15,12 @@ export default async function DepartmentManagementPage() {
   }
 
   const departments = await listDepartmentsDirect(session!.campus);
+  const colleges = await listCollegesDirect(session!.campus);
 
   return (
     <AdminDepartmentManagementView
       initialDepartments={departments}
+      initialColleges={colleges}
       assignedCampus={session!.campus}
       onCreate={createDepartment}
       onUpdate={updateDepartment}

@@ -184,20 +184,6 @@ export function RoleHeader({ role, userName, campus, designation, organization, 
                         className="w-full"
                       />
                     </div>
-                    {availablePeriods && availablePeriods.some(p => p.schoolYear === inputSchoolYear && p.semester === inputSemester) && (
-                      <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
-                        <p className="text-sm text-green-800">
-                          Clearance period found for {inputSchoolYear} - Semester {inputSemester}
-                        </p>
-                      </div>
-                    )}
-                    {availablePeriods && !availablePeriods.some(p => p.schoolYear === inputSchoolYear && p.semester === inputSemester) && inputSchoolYear && inputSemester && (
-                      <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-                        <p className="text-sm text-yellow-800">
-                          No clearance period found for {inputSchoolYear} - Semester {inputSemester}
-                        </p>
-                      </div>
-                    )}
                   </>
                 ) : (
                   // Student/Office uses manual input

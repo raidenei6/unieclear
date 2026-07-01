@@ -127,6 +127,8 @@ export function CreateClearanceView({
   const [showSaveDialog, setShowSaveDialog] = useState<{ sectionId: string } | null>(null);
   const [templateName, setTemplateName] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState<{ type: string | "all"; templateId?: number; templateName?: string; templateCount?: number } | null>(null);
+  const [selectedTemplateIds, setSelectedTemplateIds] = useState<Record<string, number>>({});
   const [pendingHeadNameFetch, setPendingHeadNameFetch] = useState<{ sectionId: string; index: number; officeKey: string; designationId: number } | null>(null);
   const [usersByRole, setUsersByRole] = useState<Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>>>({});
   const [hasAutoLoadedTemplate, setHasAutoLoadedTemplate] = useState(false);
@@ -302,6 +304,7 @@ export function CreateClearanceView({
   const handleLoadSavedTemplate = async (sectionId: string, templateId: number) => {
     try {
       const result = await onGetSavedTemplate(templateId);
+      setSelectedTemplateIds((prev) => ({ ...prev, [sectionId]: templateId }));
       setClearanceSections((prev) =>
         prev.map((section) => {
           if (section.id === sectionId) {
@@ -347,12 +350,63 @@ export function CreateClearanceView({
     }
   };
 
-  const handleDeleteTemplate = async (templateId: number) => {
+  const handleDeleteTemplate = async (sectionId: string) => {
+    const selectedTemplateId = selectedTemplateIds[sectionId];
+    if (!selectedTemplateId) return;
+    
+    const template = savedTemplates.find(t => t.id === selectedTemplateId);
+    if (!template) return;
+
+    setShowDeleteConfirm({ type: sectionId, templateId: selectedTemplateId, templateName: template.name });
+  };
+
+  const handleDeleteAllTemplates = async () => {
     try {
-      await onDeleteTemplate(templateId);
-      setSavedTemplates((prev) => prev.filter((t) => t.id !== templateId));
+      // Fetch all templates across all types
+      const allTemplates = await onListSavedTemplates();
+      setShowDeleteConfirm({ type: "all", templateCount: allTemplates.length });
     } catch (error) {
-      console.error("Failed to delete template:", error);
+      console.error("Failed to fetch templates:", error);
+      setFormError(error instanceof Error ? error.message : "Failed to fetch templates");
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!showDeleteConfirm) return;
+
+    try {
+      if (showDeleteConfirm.type === "all") {
+        // Fetch all templates across all types
+        const allTemplates = await onListSavedTemplates();
+        // Delete all templates
+        for (const template of allTemplates) {
+          await onDeleteTemplate(template.id);
+        }
+        // Reload all saved templates for each section
+        clearanceSections.forEach((section) => {
+          handleLoadSavedTemplates(section.type);
+        });
+        // Clear selected template IDs
+        setSelectedTemplateIds({});
+      } else if (showDeleteConfirm.templateId) {
+        // Delete single template
+        await onDeleteTemplate(showDeleteConfirm.templateId);
+        // Clear selected template ID for this section
+        setSelectedTemplateIds((prev) => {
+          const updated = { ...prev };
+          delete updated[showDeleteConfirm.type];
+          return updated;
+        });
+        // Reload saved templates for this section's type
+        const section = clearanceSections.find(s => s.id === showDeleteConfirm.type);
+        if (section) {
+          handleLoadSavedTemplates(section.type);
+        }
+      }
+      setShowDeleteConfirm(null);
+    } catch (error) {
+      console.error("Failed to delete templates:", error);
+      setFormError(error instanceof Error ? error.message : "Failed to delete templates");
     }
   };
 
@@ -443,7 +497,7 @@ export function CreateClearanceView({
           });
         }
       }
-      router.push("/registrar/dashboard");
+      router.push("/registrar/clearances");
     } catch (error) {
       setFormError(
         error instanceof Error ? error.message : `Failed to ${isUpdateMode ? "update" : "create"} clearance.`
@@ -563,15 +617,25 @@ export function CreateClearanceView({
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold">Clearance Sections</h3>
                 {!isUpdateMode && (
-                  <Button
-                    onClick={() => handleAddClearanceSection()}
-                    disabled={clearanceSections.length >= clearanceTypes.length}
-                    variant="outline"
-                    size="sm"
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    Add Clearance Type
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      onClick={() => handleDeleteAllTemplates()}
+                      variant="destructive"
+                      size="sm"
+                    >
+                      <Trash2 className="w-4 h-4 mr-2" />
+                      Delete All Templates
+                    </Button>
+                    <Button
+                      onClick={() => handleAddClearanceSection()}
+                      disabled={clearanceSections.length >= clearanceTypes.length}
+                      variant="outline"
+                      size="sm"
+                    >
+                      <Plus className="w-4 h-4 mr-2" />
+                      Add Clearance Type
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>
@@ -631,7 +695,7 @@ export function CreateClearanceView({
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-muted-foreground">Load saved template:</span>
                       <Select
-                        value=""
+                        value={selectedTemplateIds[section.id]?.toString() || ""}
                         onChange={(e) => {
                           if (e.target.value) {
                             handleLoadSavedTemplate(section.id, parseInt(e.target.value));
@@ -646,6 +710,14 @@ export function CreateClearanceView({
                           </option>
                         ))}
                       </Select>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleDeleteTemplate(section.id)}
+                        title="Delete selected template"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -724,7 +796,7 @@ export function CreateClearanceView({
                               {collegeDeanAssignments.length > 0 && (
                                 <div className="text-xs text-muted-foreground">
                                   {collegeDeanAssignments.map((assignment) => (
-                                    <div key={assignment.collegeId}>
+                                    <div key={`${assignment.collegeId}-${assignment.deanIsmisId}`}>
                                       {assignment.collegeTitle}: {assignment.deanLastName}, {assignment.deanFirstName}
                                     </div>
                                   ))}
@@ -834,10 +906,40 @@ export function CreateClearanceView({
         </div>
       )}
 
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md">
+            <h3 className="text-lg font-semibold mb-4">
+              {showDeleteConfirm.type === "all" ? "Delete All Templates" : "Delete Template"}
+            </h3>
+            <p className="text-sm text-muted-foreground mb-6">
+              {showDeleteConfirm.type === "all"
+                ? `Delete ALL saved templates (${showDeleteConfirm.templateCount || 0} templates)? This action cannot be undone.`
+                : `Delete template "${showDeleteConfirm.templateName}"? This action cannot be undone.`
+              }
+            </p>
+            <div className="flex gap-3 justify-end">
+              <Button
+                variant="outline"
+                onClick={() => setShowDeleteConfirm(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={handleConfirmDelete}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mt-6 flex gap-3 justify-end">
         <Button
           variant="outline"
-          onClick={() => router.back()}
+          onClick={() => router.push("/registrar/clearances")}
           disabled={isCreating}
         >
           Cancel

@@ -43,6 +43,7 @@ interface ClearanceManagementViewProps {
   ) => Promise<ClearanceCycle>;
   onDeleteClearance: (clearanceId: number) => Promise<void>;
   onListStudents: (clearanceId: number) => Promise<MonitoringStudent[]>;
+  onDeactivateAllClearances: () => Promise<void>;
 }
 
 function upsertClearance(
@@ -91,6 +92,7 @@ export function ClearanceManagementView({
   onSetClearanceStatus,
   onDeleteClearance,
   onListStudents,
+  onDeactivateAllClearances,
 }: ClearanceManagementViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -105,6 +107,7 @@ export function ClearanceManagementView({
   const [studentQuery, setStudentQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "cleared" | "missing">("all");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<ClearanceCycle | null>(null);
+  const [showDeactivateAllConfirm, setShowDeactivateAllConfirm] = useState(false);
 
   const openStudents = (cycle: ClearanceCycle) => {
     setViewing(cycle);
@@ -201,6 +204,18 @@ export function ClearanceManagementView({
     });
   };
 
+  const handleDeactivateAll = () => {
+    setShowDeactivateAllConfirm(true);
+  };
+
+  const handleConfirmDeactivateAll = () => {
+    runAction(async () => {
+      await onDeactivateAllClearances();
+      setClearances((prev) => prev.map((c) => ({ ...c, status: "Inactive" })));
+      setShowDeactivateAllConfirm(false);
+    });
+  };
+
   return (
     <div className="p-8">
       <div className="mb-6">
@@ -232,7 +247,30 @@ export function ClearanceManagementView({
 
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>All Clearances</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle>All Clearances</CardTitle>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => router.push("/registrar/clearances/create")}
+                disabled={isPending}
+              >
+                Create Clearance
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={handleDeactivateAll}
+                disabled={isPending || activeCount === 0}
+              >
+                <PowerOff className="w-4 h-4 mr-2" />
+                Clear All Clearances
+              </Button>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
           {rowError && (
@@ -519,6 +557,17 @@ export function ClearanceManagementView({
         title="Delete Clearance"
         message={`Delete clearance "${showDeleteConfirm?.schoolYear} — Semester ${showDeleteConfirm?.semester}"? This removes all office evaluations for this period.`}
         confirmText="Delete"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
+
+      <ConfirmationDialog
+        isOpen={showDeactivateAllConfirm}
+        onClose={() => setShowDeactivateAllConfirm(false)}
+        onConfirm={handleConfirmDeactivateAll}
+        title="Deactivate All Clearances"
+        message="Are you sure you want to deactivate all clearances? This will close all active clearance cycles for your campus."
+        confirmText="Deactivate All"
         variant="destructive"
         isSubmitting={isPending}
       />

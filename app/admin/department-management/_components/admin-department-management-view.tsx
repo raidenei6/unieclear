@@ -23,34 +23,41 @@ import type { DepartmentRow } from "@/lib/supabase/queries";
 
 interface AdminDepartmentManagementViewProps {
   initialDepartments: DepartmentRow[];
+  initialColleges: { id: number; collegeKey: string; title: string; isActive: boolean; sortOrder: number }[];
   assignedCampus: string;
-  onCreate: (data: { department_key: string; title: string; sort_order?: number }) => Promise<void>;
-  onUpdate: (data: { department_id: number; title?: string; is_active?: boolean; sort_order?: number }) => Promise<void>;
+  onCreate: (data: { department_key: string; title: string; sort_order?: number; college_id?: number | null }) => Promise<void>;
+  onUpdate: (data: { department_id: number; title?: string; is_active?: boolean; sort_order?: number; college_id?: number | null }) => Promise<void>;
   onDelete: (data: { department_id: number }) => Promise<void>;
 }
 
 export function AdminDepartmentManagementView({
   initialDepartments,
+  initialColleges,
   assignedCampus,
   onCreate,
   onUpdate,
   onDelete,
 }: AdminDepartmentManagementViewProps) {
   const [departments, setDepartments] = useState(initialDepartments);
+  const [colleges] = useState(initialColleges);
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [createForm, setCreateForm] = useState({ department_key: "", title: "" });
-  const [editForm, setEditForm] = useState({ title: "", is_active: true });
+  const [createForm, setCreateForm] = useState({ department_key: "", title: "", college_id: "" });
+  const [editForm, setEditForm] = useState({ title: "", is_active: true, college_id: "" });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
       const maxSortOrder = departments.length > 0 ? Math.max(...departments.map((d) => d.sortOrder)) : 0;
-      await onCreate({ ...createForm, sort_order: maxSortOrder + 1 });
+      await onCreate({ 
+        ...createForm, 
+        sort_order: maxSortOrder + 1,
+        college_id: createForm.college_id ? Number(createForm.college_id) : null
+      });
       setDepartments((prev) => [
         ...prev,
         {
@@ -59,9 +66,10 @@ export function AdminDepartmentManagementView({
           title: createForm.title,
           isActive: true,
           sortOrder: maxSortOrder + 1,
+          collegeId: createForm.college_id ? Number(createForm.college_id) : null,
         },
       ]);
-      setCreateForm({ department_key: "", title: "" });
+      setCreateForm({ department_key: "", title: "", college_id: "" });
       setShowCreate(false);
     } catch (error) {
       console.error("Failed to create department:", error);
@@ -72,7 +80,11 @@ export function AdminDepartmentManagementView({
 
   const handleEdit = (department: DepartmentRow) => {
     setEditingId(department.id);
-    setEditForm({ title: department.title, is_active: department.isActive });
+    setEditForm({ 
+      title: department.title, 
+      is_active: department.isActive,
+      college_id: department.collegeId ? String(department.collegeId) : ""
+    });
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -80,11 +92,20 @@ export function AdminDepartmentManagementView({
     if (!editingId) return;
     setIsSubmitting(true);
     try {
-      await onUpdate({ department_id: editingId, ...editForm });
+      await onUpdate({ 
+        department_id: editingId, 
+        ...editForm,
+        college_id: editForm.college_id ? Number(editForm.college_id) : null
+      });
       setDepartments((prev) =>
         prev.map((d) =>
           d.id === editingId
-            ? { ...d, title: editForm.title, isActive: editForm.is_active }
+            ? { 
+                ...d, 
+                title: editForm.title, 
+                isActive: editForm.is_active,
+                collegeId: editForm.college_id ? Number(editForm.college_id) : null
+              }
             : d
         )
       );
@@ -151,6 +172,21 @@ export function AdminDepartmentManagementView({
                     required
                   />
                 </div>
+                <div>
+                  <label className="block text-sm mb-2">College (Optional)</label>
+                  <select
+                    value={createForm.college_id}
+                    onChange={(e) => setCreateForm({ ...createForm, college_id: e.target.value })}
+                    className="border rounded px-3 py-2 w-full"
+                  >
+                    <option value="">No College</option>
+                    {colleges.map((college) => (
+                      <option key={college.id} value={college.id}>
+                        {college.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="flex gap-2">
                 <Button type="submit" disabled={isSubmitting}>
@@ -168,6 +204,7 @@ export function AdminDepartmentManagementView({
               <TableRow>
                 <TableHead>Key</TableHead>
                 <TableHead>Title</TableHead>
+                <TableHead>College</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -185,6 +222,24 @@ export function AdminDepartmentManagementView({
                       />
                     ) : (
                       department.title
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {editingId === department.id ? (
+                      <select
+                        value={editForm.college_id}
+                        onChange={(e) => setEditForm({ ...editForm, college_id: e.target.value })}
+                        className="border rounded px-2 py-1"
+                      >
+                        <option value="">No College</option>
+                        {colleges.map((college) => (
+                          <option key={college.id} value={college.id}>
+                            {college.title}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      department.collegeId ? colleges.find(c => c.id === department.collegeId)?.title || "—" : "—"
                     )}
                   </TableCell>
                   <TableCell>
