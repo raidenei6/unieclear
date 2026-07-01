@@ -19,6 +19,8 @@ import {
   listOfficeClearancesDirect,
   listOfficeSubUsersDirect,
   listOrganizationsDirect,
+  listPositionsDirect,
+  listDepartmentsDirect,
 } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -52,10 +54,25 @@ export default async function OfficeDashboardPage({
     }
   }
 
-  // If no clearanceId is provided in params, use the first available office clearance
-  const clearanceId = params.clearanceId
+  // If no clearanceId is provided in params, try to find a clearance matching schoolYear and semester
+  // Only fall back to first available clearance if no parameters are provided at all
+  let clearanceId = params.clearanceId
     ? Number.parseInt(params.clearanceId, 10)
-    : (officeClearances.length > 0 ? officeClearances[0].clearanceId : undefined);
+    : undefined;
+
+  if (!clearanceId && schoolYear && semester) {
+    // Find clearance matching the provided school year and semester
+    const matchingClearance = officeClearances.find(
+      c => c.schoolYear === schoolYear && c.semester === semester
+    );
+    if (matchingClearance) {
+      clearanceId = matchingClearance.clearanceId;
+    }
+    // If no matching clearance found, keep clearanceId as undefined to show empty state
+  } else if (!clearanceId && !schoolYear && !semester && officeClearances.length > 0) {
+    // Only fall back to first available clearance if no parameters provided at all
+    clearanceId = officeClearances[0].clearanceId;
+  }
 
   const data = await listOfficeEvaluationsDirect(
     session?.campus ?? "",
@@ -74,17 +91,21 @@ export default async function OfficeDashboardPage({
     session?.office ?? ""
   );
 
-  // Fetch sub-users for this office (for Student Organization and Student Government assignment)
-  const subUsers = session?.office === "student_organization" || session?.office?.toLowerCase()?.includes("student_government") || session?.office === "ssg"
-    ? await listOfficeSubUsersDirect(
-        { q: "", status: "Active" },
-        session?.campus ?? "",
-        session?.office ?? ""
-      )
-    : [];
+  // Fetch sub-users for this office
+  const subUsers = await listOfficeSubUsersDirect(
+    { q: "", status: "Active" },
+    session?.campus ?? "",
+    session?.office ?? ""
+  );
 
-  // Fetch organizations for sub-user creation
+  // Fetch organizations for sub-user creation (for all offices)
   const organizations = await listOrganizationsDirect(session?.campus ?? "");
+
+  // Fetch positions for sub-user creation (for all offices)
+  const positions = await listPositionsDirect(session?.campus ?? "");
+
+  // Fetch departments for course selection
+  const departments = await listDepartmentsDirect(session?.campus ?? "");
 
   return (
     <OfficeDashboardView
@@ -107,6 +128,8 @@ export default async function OfficeDashboardPage({
       onAssignSubUser={assignSubUserToStudent}
       subUsers={subUsers}
       organizations={organizations}
+      positions={positions}
+      departments={departments}
     />
   );
 }

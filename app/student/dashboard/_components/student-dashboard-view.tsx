@@ -104,12 +104,18 @@ export function StudentDashboardView({ data, schoolYear, semester }: StudentDash
 
   // Use the offices and clearanceData for the currently selected clearance
   // Initialize with data from the selected clearance, not the props
-  const initialOffices = selectedClearance && officesByClearance 
-    ? officesByClearance[selectedClearance.clearanceId] || offices 
+  const initialOffices = selectedClearance && officesByClearance
+    ? officesByClearance[selectedClearance.clearanceId] || offices
     : offices;
   const initialClearanceData = selectedClearance && clearanceDataByClearance
     ? clearanceDataByClearance[selectedClearance.clearanceId] || clearanceData
     : clearanceData;
+
+  console.log("StudentDashboardView - selectedClearance:", selectedClearance);
+  console.log("StudentDashboardView - officesByClearance:", officesByClearance);
+  console.log("StudentDashboardView - initialOffices:", initialOffices);
+  console.log("StudentDashboardView - initialClearanceData:", initialClearanceData);
+  console.log("StudentDashboardView - initialClearanceData?.totalOffices:", initialClearanceData?.totalOffices);
 
   const [currentOffices, setCurrentOffices] = useState(initialOffices);
   const [currentClearanceData, setCurrentClearanceData] = useState(initialClearanceData);

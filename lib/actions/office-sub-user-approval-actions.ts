@@ -33,6 +33,31 @@ export async function approveStudentClearance(
       throw new Error("Database is not configured.");
     }
 
+    // Get current sub-user's position and office
+    const { data: subUserData, error: subUserError } = await supabase
+      .from("office_sub_users")
+      .select("position_id, office_key, campus_id")
+      .eq("sub_user_id", session.subUserId)
+      .single();
+
+    if (subUserError || !subUserData) {
+      throw new Error("Sub-user not found");
+    }
+
+    // Get position title for Student Government
+    let currentPositionTitle = null;
+    if (subUserData.position_id) {
+      const { data: positionData } = await supabase
+        .from("positions")
+        .select("title")
+        .eq("position_id", subUserData.position_id)
+        .single();
+      currentPositionTitle = positionData?.title;
+    }
+
+    const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
+    const isPresident = currentPositionTitle === "President";
+
     // Verify this sub-user is assigned to this student clearance status
     const { data: statusRecord, error: statusError } = await supabase
       .from("student_clearance_statuses")
@@ -48,21 +73,86 @@ export async function approveStudentClearance(
       throw new Error("You are not assigned to this student's clearance");
     }
 
+    // For Student Government President: check if Governor has approved first
+    if (isStudentGovernment && isPresident && validated.approved) {
+      // Get all sub-user assignments for this student
+      const { data: assignments, error: assignmentsError } = await supabase
+        .from("student_sub_user_assignments")
+        .select(`
+          sub_user_id,
+          approved_at,
+          positions!inner (
+            title
+          )
+        `)
+        .eq("student_clearance_status_id", validated.statusId);
+
+      if (assignmentsError) {
+        console.error("Error fetching assignments:", assignmentsError);
+      }
+
+      // Check if there's a Governor assignment and if they have approved
+      if (assignments && assignments.length > 0) {
+        const governorAssignment = assignments.find((assignment: any) => 
+          assignment.positions?.title === "Governor"
+        );
+
+        if (governorAssignment) {
+          // Governor exists - check if they have approved
+          if (!governorAssignment.approved_at) {
+            throw new Error("This student cannot be approved by the President yet. The Governor must approve this student first.");
+          }
+          // Governor has approved, President can proceed
+        }
+        // No Governor assignment - President can approve freely
+      }
+    }
+
     // Sub-users can approve regardless of executive board status
     // Executive board approval is optional and independent
 
-    // Update the approval status
-    const { error: updateError } = await supabase
-      .from("student_clearance_statuses")
-      .update({
-        sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
-        sub_user_approved_by: null, // Sub-users may not have UUID user records
-        sub_user_approval_remarks: validated.remarks || null,
-      })
-      .eq("id", validated.statusId);
+    // For Student Government, update the assignment record
+    if (isStudentGovernment) {
+      const { error: assignmentUpdateError } = await supabase
+        .from("student_sub_user_assignments")
+        .update({
+          approved_at: validated.approved ? new Date().toISOString() : null,
+          approval_remarks: validated.remarks || null,
+        })
+        .eq("student_clearance_status_id", validated.statusId)
+        .eq("sub_user_id", session.subUserId);
 
-    if (updateError) {
-      throw new Error(`Failed to update approval: ${updateError.message}`);
+      if (assignmentUpdateError) {
+        throw new Error(`Failed to update assignment approval: ${assignmentUpdateError.message}`);
+      }
+
+      // Also update the main status record for backward compatibility
+      const { error: statusUpdateError } = await supabase
+        .from("student_clearance_statuses")
+        .update({
+          sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
+          sub_user_approved_by: null,
+          sub_user_approval_remarks: validated.remarks || null,
+        })
+        .eq("id", validated.statusId);
+
+      if (statusUpdateError) {
+        throw new Error(`Failed to update status approval: ${statusUpdateError.message}`);
+      }
+    } else {
+      // For other offices, update the main status record only
+      const { error: updateError } = await supabase
+        .from("student_clearance_statuses")
+        .update({
+          sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
+          sub_user_approved_by: null, // Sub-users may not have UUID user records
+          sub_user_approval_remarks: validated.remarks || null,
+        })
+        .eq("id", validated.statusId);
+
+      if (updateError) {
+        throw new Error(`Failed to update approval: ${updateError.message}`);
+      }
     }
 
     revalidatePath("/office-sub-user/dashboard");
@@ -105,6 +195,7 @@ const BulkAssignToExecutiveBoardSchema = z.object({
     lastName: z.string().min(1, "Last name is required"),
     middleName: z.string().optional(),
     position: z.string().min(1, "Position is required"),
+    course: z.string().optional(),
   }).optional(),
 });
 
@@ -385,6 +476,13 @@ export async function bulkAssignToExecutiveBoard(
         }
 
         executiveBoardMemberId = newExecutive.board_member_id;
+      }
+
+      // Log course information for Governor position
+      if (execDetails.position === "Governor" && execDetails.course) {
+        console.log(`Governor assigned with course: ${execDetails.course}`);
+        // Note: Course information is logged but not stored in executive_board table
+        // Future enhancement: Add course column to executive_board table if needed
       }
     }
 

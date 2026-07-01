@@ -29,6 +29,23 @@ export async function createDepartment(data: {
     throw new Error(`Campus "${campusScope}" not found.`);
   }
 
+  // Check if department_key already exists for this campus
+  const { data: existingDept, error: checkError } = await supabase
+    .from("departments")
+    .select("department_key")
+    .eq("campus_id", campusId)
+    .eq("department_key", data.department_key)
+    .single();
+
+  if (checkError && checkError.code !== "PGRST116") {
+    logServerError("admin.departments.create.check", checkError);
+    throw new Error(`Failed to check existing department: ${checkError.message}`);
+  }
+
+  if (existingDept) {
+    throw new Error(`Department key "${data.department_key}" already exists for this campus. Please use a unique key.`);
+  }
+
   const { error } = await supabase.from("departments").insert({
     campus_id: campusId,
     department_key: data.department_key,

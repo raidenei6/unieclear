@@ -22,6 +22,7 @@ import {
 } from "@/components/shared/eclearance/Table";
 import { approveStudentClearance, assignToExecutiveBoard, bulkAssignToExecutiveBoard } from "@/lib/actions/office-sub-user-approval-actions";
 import { approveStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
+import { createGovernorByPresident } from "@/lib/actions/office-user-actions";
 
 interface AssignedStudent {
   id: number;
@@ -48,12 +49,26 @@ interface SubUserDashboardViewProps {
     isActive: boolean;
     sortOrder: number;
   }>;
+  departments?: Array<{
+    id: number;
+    departmentKey: string;
+    title: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>;
+  session?: {
+    subUserId: number;
+    campus: string;
+    officeKey: string;
+  };
 }
 
 export function SubUserDashboardView({
   assignedStudents,
   campus,
   positions,
+  departments,
+  session,
 }: SubUserDashboardViewProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedStudent, setSelectedStudent] = useState<AssignedStudent | null>(null);
@@ -72,8 +87,19 @@ export function SubUserDashboardView({
     lastName: "",
     middleName: "",
     position: "",
+    course: "",
   });
   const [executiveDetailsErrors, setExecutiveDetailsErrors] = useState<Record<string, string>>({});
+  const [showAssignGovernorModal, setShowAssignGovernorModal] = useState(false);
+  const [governorDetails, setGovernorDetails] = useState({
+    firstName: "",
+    lastName: "",
+    middleName: "",
+    email: "",
+    ismisId: "",
+    course: "",
+  });
+  const [governorDetailsErrors, setGovernorDetailsErrors] = useState<Record<string, string>>({});
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -201,19 +227,22 @@ export function SubUserDashboardView({
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
             </select>
-            <Button
-              variant="outline"
-              onClick={() => {
-                // Determine if we should assign or unassign based on filtered students
-                const hasAssignedStudents = filtered.some(s => s.executiveBoardAssignedAt);
-                setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
-                setShowBulkAssignModal(true);
-              }}
-            >
-              {filtered.some(s => s.executiveBoardAssignedAt)
-                ? "Un-Assign to Executive Board"
-                : "Assign to Executive Board"}
-            </Button>
+            {/* Hide Assign to Executive Board for Student Government only */}
+            {!(session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg") && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  // Determine if we should assign or unassign based on filtered students
+                  const hasAssignedStudents = filtered.some(s => s.executiveBoardAssignedAt);
+                  setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
+                  setShowBulkAssignModal(true);
+                }}
+              >
+                {filtered.some(s => s.executiveBoardAssignedAt)
+                  ? "Un-Assign to Executive Board"
+                  : "Assign to Executive Board"}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => {
@@ -222,11 +251,24 @@ export function SubUserDashboardView({
                 setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
                 setShowBulkApproveModal(true);
               }}
+              disabled={isPending || filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)}
+              title={filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)
+                ? "Cannot approve: Executive Board must approve first"
+                : undefined}
             >
               {filtered.length > 0 && filtered.every(s => s.approvedAt)
                 ? "Un-Approve All"
                 : "Approve All"}
             </Button>
+            {/* Show Assign Governor button only for Student Government */}
+            {session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg" ? (
+              <Button
+                variant="outline"
+                onClick={() => setShowAssignGovernorModal(true)}
+              >
+                Assign Governor
+              </Button>
+            ) : null}
           </div>
 
           {filtered.length === 0 ? (
@@ -582,6 +624,28 @@ export function SubUserDashboardView({
                           <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.position}</p>
                         )}
                       </div>
+                      {executiveDetails.position === "Governor" && departments && (
+                        <div className="md:col-span-2">
+                          <label className="block text-sm font-medium mb-2">
+                            Course <span className="text-destructive">*</span>
+                          </label>
+                          <Select
+                            value={executiveDetails.course}
+                            onChange={(e) => setExecutiveDetails({ ...executiveDetails, course: e.target.value })}
+                            className={executiveDetailsErrors.course ? "border-destructive" : ""}
+                          >
+                            <option value="">Select a course</option>
+                            {departments.map((dept) => (
+                              <option key={dept.id} value={dept.title}>
+                                {dept.title}
+                              </option>
+                            ))}
+                          </Select>
+                          {executiveDetailsErrors.course && (
+                            <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.course}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -598,6 +662,7 @@ export function SubUserDashboardView({
                         if (!executiveDetails.firstName.trim()) errors.firstName = "First name is required";
                         if (!executiveDetails.lastName.trim()) errors.lastName = "Last name is required";
                         if (!executiveDetails.position.trim()) errors.position = "Position is required";
+                        if (executiveDetails.position === "Governor" && !executiveDetails.course.trim()) errors.course = "Course is required when position is Governor";
 
                         if (Object.keys(errors).length > 0) {
                           setExecutiveDetailsErrors(errors);
@@ -631,6 +696,7 @@ export function SubUserDashboardView({
                             lastName: "",
                             middleName: "",
                             position: "",
+                            course: "",
                           });
                           window.location.reload();
                         } catch (error) {
@@ -656,6 +722,7 @@ export function SubUserDashboardView({
                         lastName: "",
                         middleName: "",
                         position: "",
+                        course: "",
                       });
                       setExecutiveDetailsErrors({});
                     }}
@@ -665,6 +732,173 @@ export function SubUserDashboardView({
                     Cancel
                   </Button>
                 </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Assign Governor Modal */}
+      {showAssignGovernorModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-lg">
+            <CardHeader>
+              <CardTitle>Assign Governor</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    First Name <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    value={governorDetails.firstName}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, firstName: e.target.value })}
+                    placeholder="Enter first name"
+                    style={{ textTransform: 'capitalize' }}
+                    className={governorDetailsErrors.firstName ? "border-destructive" : ""}
+                  />
+                  {governorDetailsErrors.firstName && (
+                    <p className="text-sm text-destructive mt-1">{governorDetailsErrors.firstName}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Last Name <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    value={governorDetails.lastName}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, lastName: e.target.value })}
+                    placeholder="Enter last name"
+                    style={{ textTransform: 'capitalize' }}
+                    className={governorDetailsErrors.lastName ? "border-destructive" : ""}
+                  />
+                  {governorDetailsErrors.lastName && (
+                    <p className="text-sm text-destructive mt-1">{governorDetailsErrors.lastName}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Middle Name (Optional)
+                  </label>
+                  <Input
+                    value={governorDetails.middleName}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, middleName: e.target.value })}
+                    placeholder="Enter middle name"
+                    style={{ textTransform: 'capitalize' }}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Email <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    type="email"
+                    value={governorDetails.email}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, email: e.target.value })}
+                    placeholder="Enter email address"
+                    className={governorDetailsErrors.email ? "border-destructive" : ""}
+                  />
+                  {governorDetailsErrors.email && (
+                    <p className="text-sm text-destructive mt-1">{governorDetailsErrors.email}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    ISMIS ID <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    value={governorDetails.ismisId}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, ismisId: e.target.value })}
+                    placeholder="Enter ISMIS ID"
+                    className={governorDetailsErrors.ismisId ? "border-destructive" : ""}
+                  />
+                  {governorDetailsErrors.ismisId && (
+                    <p className="text-sm text-destructive mt-1">{governorDetailsErrors.ismisId}</p>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2">
+                    Course <span className="text-destructive">*</span>
+                  </label>
+                  <Select
+                    value={governorDetails.course}
+                    onChange={(e) => setGovernorDetails({ ...governorDetails, course: e.target.value })}
+                    className={governorDetailsErrors.course ? "border-destructive" : ""}
+                  >
+                    <option value="">Select course</option>
+                    {departments?.filter(d => d.isActive).map((department) => (
+                      <option key={department.id} value={department.departmentKey}>
+                        {department.title}
+                      </option>
+                    ))}
+                  </Select>
+                  {governorDetailsErrors.course && (
+                    <p className="text-sm text-destructive mt-1">{governorDetailsErrors.course}</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex gap-3 pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setShowAssignGovernorModal(false);
+                    setGovernorDetails({
+                      firstName: "",
+                      lastName: "",
+                      middleName: "",
+                      email: "",
+                      ismisId: "",
+                      course: "",
+                    });
+                    setGovernorDetailsErrors({});
+                  }}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={() => {
+                    // Validate form
+                    const errors: Record<string, string> = {};
+                    if (!governorDetails.firstName.trim()) errors.firstName = "First name is required";
+                    if (!governorDetails.lastName.trim()) errors.lastName = "Last name is required";
+                    if (!governorDetails.email.trim()) errors.email = "Email is required";
+                    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(governorDetails.email)) errors.email = "Invalid email format";
+                    if (!governorDetails.ismisId.trim()) errors.ismisId = "ISMIS ID is required";
+                    if (!governorDetails.course.trim()) errors.course = "Course is required";
+
+                    if (Object.keys(errors).length > 0) {
+                      setGovernorDetailsErrors(errors);
+                      return;
+                    }
+
+                    setGovernorDetailsErrors({});
+                    
+                    startTransition(async () => {
+                      try {
+                        const result = await createGovernorByPresident(governorDetails);
+                        alert(result.message);
+                        setShowAssignGovernorModal(false);
+                        setGovernorDetails({
+                          firstName: "",
+                          lastName: "",
+                          middleName: "",
+                          email: "",
+                          ismisId: "",
+                          course: "",
+                        });
+                        window.location.reload();
+                      } catch (error) {
+                        alert(error instanceof Error ? error.message : "Failed to create Governor");
+                      }
+                    });
+                  }}
+                  disabled={isPending}
+                  className="flex-1"
+                >
+                  {isPending ? "Processing..." : "Assign Governor"}
+                </Button>
               </div>
             </CardContent>
           </Card>

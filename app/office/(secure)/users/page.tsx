@@ -31,8 +31,8 @@ export default async function OfficeUsersPage({
       assignedOffice
     ),
     listDesignationsDirect(),
-    assignedOffice === "student_organization" ? listOrganizationsDirect(assignedCampus) : Promise.resolve([]),
-    assignedOffice?.toLowerCase()?.includes("student_government") || assignedOffice?.toLowerCase() === "ssg" ? listPositionsDirect(assignedCampus) : Promise.resolve([]),
+    listOrganizationsDirect(assignedCampus),
+    listPositionsDirect(assignedCampus),
   ]);
 
   const isStudentOrgOffice = assignedOffice === "student_organization";

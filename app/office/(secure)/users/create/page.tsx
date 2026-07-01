@@ -19,8 +19,8 @@ export default async function CreateOfficeSubUserPage() {
 
   const [designations, organizations, positions] = await Promise.all([
     listDesignationsDirect(),
-    assignedOffice?.includes("student_organization") ? listOrganizationsDirect(assignedCampus) : Promise.resolve([]),
-    assignedOffice?.toLowerCase()?.includes("student_government") || assignedOffice?.toLowerCase() === "ssg" ? listPositionsDirect(assignedCampus) : Promise.resolve([]),
+    listOrganizationsDirect(assignedCampus),
+    listPositionsDirect(assignedCampus),
   ]);
 
   const isStudentOrgOffice = assignedOffice?.includes("student_organization") ?? false;

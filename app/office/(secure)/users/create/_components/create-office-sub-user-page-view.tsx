@@ -2,7 +2,7 @@
 
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, UserPlus, ShieldCheck } from "lucide-react";
+import { ArrowLeft, UserPlus } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -13,7 +13,6 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Select } from "@/components/shared/eclearance/Select";
 import { Breadcrumb } from "@/components/shared/eclearance/Breadcrumb";
-import { StudentGovernmentPositionModal } from "./student-government-position-modal";
 
 interface CreateOfficeSubUserPageViewProps {
   assignedCampus: string;
@@ -44,16 +43,13 @@ export function CreateOfficeSubUserPageView({
     middleName: "",
     email: "",
     ismisId: "",
-    designation: "",
     organizationId: "",
     positionId: "",
     password: "",
-    isCountersigner: false,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [isPositionModalOpen, setIsPositionModalOpen] = useState(false);
 
-  const handleChange = (field: string, value: string | boolean) => {
+  const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
     // Clear error for this field when user starts typing
     if (errors[field]) {
@@ -77,19 +73,6 @@ export function CreateOfficeSubUserPageView({
     }
     if (!formData.ismisId.trim()) {
       newErrors.ismisId = "ISMIS ID is required";
-    }
-    if (isStudentOrgOffice) {
-      if (!formData.organizationId) {
-        newErrors.organizationId = "Organization is required";
-      }
-    } else if (isStudentGovernmentOffice) {
-      if (!formData.positionId) {
-        newErrors.positionId = "Position is required";
-      }
-    } else {
-      if (!formData.designation) {
-        newErrors.designation = "Position is required";
-      }
     }
     if (!formData.password) {
       newErrors.password = "Password is required";
@@ -118,11 +101,10 @@ export function CreateOfficeSubUserPageView({
           middleName: formData.middleName || undefined,
           email: formData.email,
           ismisId: formData.ismisId,
-          designationId: isStudentOrgOffice || positionOptions.length > 0 ? undefined : (formData.designation ? Number(formData.designation) : undefined),
-          organizationId: isStudentOrgOffice ? (formData.organizationId ? Number(formData.organizationId) : undefined) : undefined,
-          positionId: positionOptions.length > 0 ? (formData.positionId ? Number(formData.positionId) : undefined) : undefined,
+          organizationId: formData.organizationId ? Number(formData.organizationId) : undefined,
+          positionId: formData.positionId ? Number(formData.positionId) : undefined,
           password: formData.password,
-          isCountersigner: formData.isCountersigner,
+          isCountersigner: false,
         });
 
         router.push("/office/users");
@@ -263,83 +245,46 @@ export function CreateOfficeSubUserPageView({
               </div>
 
               <div>
-                {isStudentOrgOffice ? (
-                  <>
-                    <label className="block text-sm font-medium mb-2">
-                      Organization <span className="text-destructive">*</span>
-                    </label>
-                    <Select
-                      value={formData.organizationId}
-                      onChange={(e) => handleChange("organizationId", e.target.value)}
-                      className={errors.organizationId ? "border-destructive" : ""}
-                    >
-                      <option value="">Select organization</option>
-                      {organizationOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label} ({option.code})
-                        </option>
-                      ))}
-                    </Select>
-                    {errors.organizationId && (
-                      <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
-                    )}
-                  </>
-                ) : isStudentGovernmentOffice ? (
-                  <>
-                    <label className="block text-sm font-medium mb-2">
-                      Position in this unit only Student Government <span className="text-destructive">*</span>
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setIsPositionModalOpen(true)}
-                      className={errors.positionId ? "border-destructive" : "w-full justify-start"}
-                    >
-                      {formData.positionId
-                        ? positionOptions.find((p) => p.value === formData.positionId)?.label || "Select position"
-                        : "Select position"}
-                    </Button>
-                    {errors.positionId && (
-                      <p className="text-sm text-destructive mt-1">{errors.positionId}</p>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <label className="block text-sm font-medium mb-2">
-                      Position <span className="text-destructive">*</span>
-                    </label>
-                    <Select
-                      value={formData.designation}
-                      onChange={(e) => handleChange("designation", e.target.value)}
-                      className={errors.designation ? "border-destructive" : ""}
-                    >
-                      <option value="">Select position</option>
-                      {designationOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </Select>
-                    {errors.designation && (
-                      <p className="text-sm text-destructive mt-1">{errors.designation}</p>
-                    )}
-                  </>
+                <label className="block text-sm font-medium mb-2">
+                  Position Key (Optional)
+                </label>
+                <Select
+                  value={formData.positionId}
+                  onChange={(e) => handleChange("positionId", e.target.value)}
+                  className={errors.positionId ? "border-destructive" : ""}
+                >
+                  <option value="">Select position key</option>
+                  {positionOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+                {errors.positionId && (
+                  <p className="text-sm text-destructive mt-1">{errors.positionId}</p>
                 )}
               </div>
-            </div>
 
-            <div className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                id="isCountersigner"
-                checked={formData.isCountersigner}
-                onChange={(e) => setFormData((prev) => ({ ...prev, isCountersigner: e.target.checked }))}
-                className="w-4 h-4 rounded border-gray-300"
-              />
-              <label htmlFor="isCountersigner" className="flex items-center gap-2 text-sm font-medium cursor-pointer">
-                <ShieldCheck className="w-4 h-4" />
-                This user can countersign clearances
-              </label>
+              <div>
+                <label className="block text-sm font-medium mb-2">
+                  Organization (Optional)
+                </label>
+                <Select
+                  value={formData.organizationId}
+                  onChange={(e) => handleChange("organizationId", e.target.value)}
+                  className={errors.organizationId ? "border-destructive" : ""}
+                >
+                  <option value="">Select organization</option>
+                  {organizationOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label} ({option.code})
+                    </option>
+                  ))}
+                </Select>
+                {errors.organizationId && (
+                  <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center gap-4 pt-4">
@@ -354,17 +299,6 @@ export function CreateOfficeSubUserPageView({
         </CardContent>
       </Card>
 
-      {isStudentGovernmentOffice && (
-        <StudentGovernmentPositionModal
-          isOpen={isPositionModalOpen}
-          onClose={() => setIsPositionModalOpen(false)}
-          positionOptions={positionOptions}
-          selectedPosition={formData.positionId}
-          onSelectPosition={(value) => handleChange("positionId", value)}
-          onConfirm={() => setIsPositionModalOpen(false)}
-          error={errors.positionId}
-        />
-      )}
     </div>
   );
 }

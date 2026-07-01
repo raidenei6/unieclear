@@ -12,11 +12,13 @@ export default async function ExecutiveBoardDashboard() {
 
   const campus = session.campus || "BISU Clarin";
   const assignedStudents = await listAssignedStudentsForExecutiveBoard(campus);
+  const hasAssignedStudents = assignedStudents.length > 0;
 
   return (
     <ExecutiveBoardDashboardView 
       assignedStudents={assignedStudents}
       campus={campus}
+      hasAssignedStudents={hasAssignedStudents}
     />
   );
 }

@@ -37,11 +37,13 @@ interface AssignedStudent {
 interface ExecutiveBoardDashboardViewProps {
   assignedStudents: AssignedStudent[];
   campus: string;
+  hasAssignedStudents: boolean;
 }
 
 export function ExecutiveBoardDashboardView({
   assignedStudents,
   campus,
+  hasAssignedStudents,
 }: ExecutiveBoardDashboardViewProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedStudent, setSelectedStudent] = useState<AssignedStudent | null>(null);
@@ -305,7 +307,8 @@ export function ExecutiveBoardDashboardView({
                 setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
                 setShowBulkApproveModal(true);
               }}
-              disabled={isPending}
+              disabled={isPending || !hasAssignedStudents}
+              title={!hasAssignedStudents ? "You must assign students to the executive board before approving" : undefined}
             >
               {filtered.length > 0 && filtered.every(s => s.approvedAt)
                 ? "Un-Approve All"

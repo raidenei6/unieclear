@@ -44,12 +44,14 @@ export function AdminDepartmentManagementView({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [createForm, setCreateForm] = useState({ department_key: "", title: "", college_id: "" });
   const [editForm, setEditForm] = useState({ title: "", is_active: true, college_id: "" });
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setIsSubmitting(true);
     try {
       const maxSortOrder = departments.length > 0 ? Math.max(...departments.map((d) => d.sortOrder)) : 0;
@@ -73,6 +75,7 @@ export function AdminDepartmentManagementView({
       setShowCreate(false);
     } catch (error) {
       console.error("Failed to create department:", error);
+      setError(error instanceof Error ? error.message : "Failed to create department");
     } finally {
       setIsSubmitting(false);
     }
@@ -153,6 +156,11 @@ export function AdminDepartmentManagementView({
           {showCreate && (
             <form onSubmit={handleCreate} className="mb-6 p-4 border rounded-lg space-y-4">
               <h3 className="font-semibold">Create New Department</h3>
+              {error && (
+                <div className="bg-destructive/10 text-destructive text-sm p-3 rounded-md">
+                  {error}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm mb-2">Department Key</label>

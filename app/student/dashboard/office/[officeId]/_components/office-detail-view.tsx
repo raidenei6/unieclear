@@ -90,13 +90,36 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
     c => c.schoolYear === schoolYear && c.semester === semester
   );
 
+  console.log("OfficeDetailView - schoolYear:", schoolYear);
+  console.log("OfficeDetailView - semester:", semester);
+  console.log("OfficeDetailView - allClearances:", allClearances);
+  console.log("OfficeDetailView - currentClearance:", currentClearance);
+  console.log("OfficeDetailView - officesByClearance keys:", Object.keys(officesByClearance || {}));
+
   // Get offices for the current clearance
   const currentOffices = currentClearance && officesByClearance 
     ? officesByClearance[currentClearance.clearanceId] || offices 
     : offices;
 
-  // Find the specific office
-  const office = currentOffices.find(o => o.id === officeId);
+  console.log("OfficeDetailView - currentOffices:", currentOffices);
+  console.log("OfficeDetailView - officeId:", officeId);
+
+  // Find the specific office - first try current clearance, then search all clearances
+  let office = currentOffices.find(o => o.id === officeId);
+  
+  if (!office && officesByClearance) {
+    // Search across all clearances for this office
+    for (const [clearanceId, clearanceOffices] of Object.entries(officesByClearance)) {
+      const found = clearanceOffices?.find((o: any) => o.id === officeId);
+      if (found) {
+        office = found;
+        console.log(`OfficeDetailView - Found office in clearance ${clearanceId}`);
+        break;
+      }
+    }
+  }
+
+  console.log("OfficeDetailView - office:", office);
 
   const handleBack = () => {
     router.push(`/student/dashboard?schoolYear=${schoolYear}&semester=${semester}`);
@@ -106,10 +129,11 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
     return (
       <div className="p-4 sm:p-6 lg:p-8">
         <div className="flex items-center justify-center min-h-[400px]">
-          <div className="text-center">
+          <div className="text-center max-w-md">
             <p className="text-sm text-[#4a4452] mb-2">Office not found</p>
-            <p className="text-xs text-[#7b7483]">Office ID: {officeId}</p>
-            <p className="text-xs text-[#7b7483]">Available offices: {currentOffices.map(o => o.id).join(', ')}</p>
+            <p className="text-xs text-[#7b7483] mb-4">
+              This office may not be part of the current clearance period ({schoolYear} - Semester {semester}).
+            </p>
             <Button
               variant="outline"
               onClick={handleBack}

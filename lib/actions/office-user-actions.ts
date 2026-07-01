@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession, ROLES } from "@/lib/auth";
+import { getOfficeSubUserSession } from "@/lib/actions/office-sub-user-auth";
 import { CAMPUS_ID_BY_NAME } from "@/lib/constants";
 import { logServerError } from "@/lib/logging";
 import { z } from "zod";
@@ -29,11 +30,13 @@ const CreateOfficeSubUserAndAssignSchema = z.object({
   middleName: z.string().optional(),
   email: z.string().email("Invalid email format"),
   ismisId: z.string().min(1, "ISMIS ID is required"),
-  password: z.string().min(8, "Password must be at least 8 characters").max(20, "Password must be at most 20 characters"),
-  organizationId: z.number(),
+  position: z.string().optional(), // position_key from positions table
+  organizationId: z.string().optional(), // organization_id from organizations table
   isCountersigner: z.boolean().default(false),
   studentIds: z.array(z.number()),
   studentCourses: z.array(z.string()),
+  officeKey: z.string(), // Added to determine if it's student government
+  course: z.string().optional(), // For Governor position in Student Government
 });
 
 const UnassignSubUsersSchema = z.object({
@@ -121,36 +124,6 @@ export async function createOfficeSubUser(
       throw new Error(`Failed to create sub-user: ${insertError?.message}`);
     }
 
-    // Send magic link email to the new sub-user
-    try {
-      const token = await createOfficeSubUserMagicLink(insertedSubUser.sub_user_id, validated.email);
-      const magicLinkUrl = buildOfficeSubUserMagicLinkUrl(token);
-      const userName = `${validated.lastName}, ${validated.firstName}`;
-      
-      // Get organization name
-      let organizationName = "your organization";
-      if (validated.organizationId) {
-        const { data: org } = await supabase
-          .from("organizations")
-          .select("title")
-          .eq("organization_id", validated.organizationId)
-          .single();
-        if (org) {
-          organizationName = org.title;
-        }
-      }
-      
-      const emailHtml = generateOfficeSubUserMagicLinkEmailHtml(magicLinkUrl, userName, organizationName);
-      await sendEmail({
-        to: validated.email,
-        subject: "BISU E-Clearance - Sub-User Assignment",
-        html: emailHtml,
-      });
-    } catch (emailError) {
-      console.error("Failed to send email to sub-user:", emailError);
-      // Don't fail the sub-user creation if email fails
-    }
-
     revalidatePath("/office/users");
     revalidatePath("/office/dashboard");
 
@@ -196,9 +169,50 @@ export async function createOfficeSubUserAndAssign(
       throw new Error(`Campus "${campusScope}" not found.`);
     }
 
-    // For student organization office, automatically use ADVISER FOR ORG designation
+    // For all offices, lookup position_id from position_key and organization_id from organization_id
     let designationId: number | undefined;
-    if (officeScope === "student_organization" && validated.organizationId) {
+    let organizationId: number | null = null;
+    let positionId: number | null = null;
+
+    // Lookup position from positions table
+    if (validated.position) {
+      const { data: positionData } = await supabase
+        .from("positions")
+        .select("position_id")
+        .eq("position_key", validated.position)
+        .eq("campus_id", campusId)
+        .eq("is_active", true)
+        .single();
+
+      if (positionData) {
+        positionId = positionData.position_id;
+      } else {
+        throw new Error(`Position "${validated.position}" not found in positions table for this campus. Please add this position through the Position Management page in the admin panel.`);
+      }
+    }
+
+    // Lookup organization from organizations table
+    if (validated.organizationId) {
+      const orgId = parseInt(validated.organizationId);
+      if (!isNaN(orgId)) {
+        const { data: organizationData } = await supabase
+          .from("organizations")
+          .select("organization_id")
+          .eq("organization_id", orgId)
+          .eq("campus_id", campusId)
+          .eq("is_active", true)
+          .single();
+
+        if (organizationData) {
+          organizationId = organizationData.organization_id;
+        } else {
+          throw new Error(`Organization ID "${validated.organizationId}" not found in organizations table for this campus.`);
+        }
+      }
+    }
+
+    // For student organization office, automatically use ADVISER FOR ORG designation
+    if (officeScope === "student_organization" && organizationId) {
       const { data: designationData } = await supabase
         .from("designations")
         .select("designation_id")
@@ -210,8 +224,47 @@ export async function createOfficeSubUserAndAssign(
       }
     }
 
-    // Hash the password before storing
-    const hashedPassword = await bcrypt.hash(validated.password, 10);
+    const isStudentGovernment = officeScope?.toLowerCase()?.includes("student_government") || officeScope === "ssg";
+
+    // Filter students by course for Governor position in Student Government
+    let studentIdsToAssign = validated.studentIds;
+    let studentCoursesToAssign = validated.studentCourses;
+
+    if (isStudentGovernment && validated.position === "governor") {
+      if (!validated.course) {
+        throw new Error("Course is required when assigning a Governor position. Please select a course for the Governor.");
+      }
+      
+      const selectedCourse = validated.course;
+      
+      // Filter students to only those matching the Governor's assigned course (case-insensitive)
+      const filteredIndices = validated.studentCourses
+        .map((course, index) => course.toLowerCase() === selectedCourse.toLowerCase() ? index : -1)
+        .filter(index => index !== -1);
+      
+      console.log(`Governor course: ${selectedCourse}`);
+      console.log(`Student courses: ${validated.studentCourses.join(', ')}`);
+      console.log(`Filtered indices: ${filteredIndices.join(', ')}`);
+      
+      if (filteredIndices.length > 0) {
+        studentIdsToAssign = filteredIndices.map(index => validated.studentIds[index]);
+        studentCoursesToAssign = filteredIndices.map(index => validated.studentCourses[index]);
+        console.log(`Assigning ${studentIdsToAssign.length} students to Governor`);
+      } else {
+        // No students match the course, don't assign anyone
+        studentIdsToAssign = [];
+        studentCoursesToAssign = [];
+        console.log(`No students found with course ${selectedCourse}`);
+      }
+    } else if (isStudentGovernment) {
+      // For other Student Government positions (President, etc.), assign all students
+      // No filtering needed
+      console.log(`Assigning all ${studentIdsToAssign.length} students to ${validated.position}`);
+    }
+
+    // Generate a default password for sub-user (magic link authentication doesn't need it)
+    const defaultPassword = "BISU@2024";
+    const hashedPassword = await bcrypt.hash(defaultPassword, 10);
 
     // Insert into office_sub_users table
     const { data: insertedSubUser, error: insertError } = await supabase
@@ -219,7 +272,7 @@ export async function createOfficeSubUserAndAssign(
       .insert({
         campus_id: campusId,
         office_key: officeScope,
-        organization_id: validated.organizationId || null,
+        organization_id: organizationId,
         first_name: validated.firstName,
         last_name: validated.lastName,
         middle_name: validated.middleName || null,
@@ -227,7 +280,7 @@ export async function createOfficeSubUserAndAssign(
         ismis_id: validated.ismisId,
         password: hashedPassword,
         designation_id: designationId || null,
-        position_id: null,
+        position_id: positionId,
         is_countersigner: validated.isCountersigner,
         created_by: session.uid || '',
       })
@@ -238,75 +291,31 @@ export async function createOfficeSubUserAndAssign(
       throw new Error(`Failed to create sub-user: ${insertError?.message}`);
     }
 
-    // Send magic link email to the new sub-user
-    try {
-      const token = await createOfficeSubUserMagicLink(insertedSubUser.sub_user_id, validated.email);
-      const magicLinkUrl = buildOfficeSubUserMagicLinkUrl(token);
-      const userName = `${validated.lastName}, ${validated.firstName}`;
-
-      // Get organization name
-      let organizationName = "your organization";
-      if (validated.organizationId) {
-        const { data: org } = await supabase
-          .from("organizations")
-          .select("title")
-          .eq("organization_id", validated.organizationId)
-          .single();
-        if (org) {
-          organizationName = org.title;
-        }
-      }
-
-      const emailHtml = generateOfficeSubUserMagicLinkEmailHtml(magicLinkUrl, userName, organizationName);
-      await sendEmail({
-        to: validated.email,
-        subject: "BISU E-Clearance - Sub-User Assignment",
-        html: emailHtml,
-      });
-    } catch (emailError) {
-      console.error("Failed to send email to sub-user:", emailError);
-      // Don't fail the sub-user creation if email fails
-    }
-
-    // Assign students to the new sub-user based on organization
+    // Assign students to the new sub-user
     const { assignSubUserToStudent } = await import("./office-evaluation-actions");
 
-    console.log("Assigning students to organization:", validated.organizationId);
-    console.log("Student IDs:", validated.studentIds);
-    console.log("Student courses:", validated.studentCourses);
+    console.log("Assigning students to sub-user:", insertedSubUser.sub_user_id);
+    console.log("Student IDs:", studentIdsToAssign);
+    console.log("Student courses:", studentCoursesToAssign);
+    console.log("Original student IDs:", validated.studentIds);
+    console.log("Original student courses:", validated.studentCourses);
+    console.log("Selected course:", validated.course);
+    console.log("Position:", validated.position);
+    console.log("Organization:", validated.organizationId);
 
-    // Get the organization code for the selected organization
-    const { data: selectedOrg } = await supabase
-      .from("organizations")
-      .select("organization_code")
-      .eq("organization_id", validated.organizationId)
-      .single();
-
-    console.log("Selected organization code:", selectedOrg?.organization_code);
-
-    // Map organization code to course
-    const orgCodeToCourse: Record<string, string> = {
-      "YTAB": "BSCS",
-      "HALA": "HM",
-      "OLAH": "BEed",
-    };
-
-    const targetCourse = selectedOrg?.organization_code ? orgCodeToCourse[selectedOrg.organization_code] : null;
-
-    console.log("Target course for this organization:", targetCourse);
-
-    for (let i = 0; i < validated.studentIds.length; i++) {
-      const studentId = validated.studentIds[i];
-      const studentCourse = validated.studentCourses[i];
-
-      console.log(`Processing student ${studentId} with course ${studentCourse}`);
-
-      // Only assign if student course matches the organization's target course
-      if (targetCourse && studentCourse === targetCourse) {
-        console.log(`Student course matches organization, assigning to sub-user ${insertedSubUser.sub_user_id}`);
+    if (isStudentGovernment) {
+      // For Student Government, assign all filtered students (already filtered by course for Governor)
+      for (let i = 0; i < studentIdsToAssign.length; i++) {
+        const studentId = studentIdsToAssign[i];
+        console.log(`Assigning student ${studentId} to sub-user ${insertedSubUser.sub_user_id}`);
         await assignSubUserToStudent(studentId, insertedSubUser.sub_user_id);
-      } else {
-        console.log(`Student course ${studentCourse} does not match target course ${targetCourse}, skipping assignment`);
+      }
+    } else {
+      // For all other offices, assign all students to the sub-user
+      for (let i = 0; i < validated.studentIds.length; i++) {
+        const studentId = validated.studentIds[i];
+        console.log(`Assigning student ${studentId} to sub-user ${insertedSubUser.sub_user_id}`);
+        await assignSubUserToStudent(studentId, insertedSubUser.sub_user_id);
       }
     }
 
@@ -381,16 +390,20 @@ export async function unassignSubUsers(
           })
           .eq("id", studentId);
       } else if (validated.officeKey?.toLowerCase()?.includes("student_government") || validated.officeKey === "ssg") {
-        // For student government, remove all sub-user assignments
+        // For student government, remove all sub-user assignments from student_sub_user_assignments table
         await supabase
-          .from("student_clearance_status_assignments")
+          .from("student_sub_user_assignments")
           .delete()
-          .eq("clearance_status_id", studentId);
+          .eq("student_clearance_status_id", studentId);
 
-        // Also remove executive board assignment
+        // Also reset the main status record
         await supabase
           .from("student_clearance_statuses")
           .update({
+            assigned_sub_user_id: null,
+            sub_user_approved_at: null,
+            sub_user_approved_by: null,
+            sub_user_approval_remarks: null,
             executive_board_assigned_at: null,
             executive_board_approved_at: null,
             executive_board_approval_remarks: null,
@@ -409,6 +422,157 @@ export async function unassignSubUsers(
       throw new Error(`${firstError.message}`);
     }
     logServerError("office.users.unassignSubUsers", error);
+    throw error;
+  }
+}
+
+const CreateGovernorByPresidentSchema = z.object({
+  firstName: z.string().min(1, "First name is required"),
+  lastName: z.string().min(1, "Last name is required"),
+  middleName: z.string().optional(),
+  email: z.string().email("Invalid email format"),
+  ismisId: z.string().min(1, "ISMIS ID is required"),
+  course: z.string().min(1, "Course is required"),
+});
+
+export async function createGovernorByPresident(
+  data: z.infer<typeof CreateGovernorByPresidentSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = CreateGovernorByPresidentSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Verify the current sub-user is a President in Student Government
+    const { data: subUserData, error: subUserError } = await supabase
+      .from("office_sub_users")
+      .select("sub_user_id, position_id, office_key, campus_id")
+      .eq("sub_user_id", session.subUserId)
+      .single();
+
+    if (subUserError || !subUserData) {
+      throw new Error("Sub-user not found");
+    }
+
+    const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
+    
+    if (!isStudentGovernment) {
+      throw new Error("Only Student Government sub-users can create Governors");
+    }
+
+    // Get position title
+    const { data: positionData } = await supabase
+      .from("positions")
+      .select("title")
+      .eq("position_id", subUserData.position_id)
+      .single();
+
+    if (positionData?.title !== "President") {
+      throw new Error("Only Presidents can create Governors");
+    }
+
+    // Get Governor position ID
+    const { data: governorPosition } = await supabase
+      .from("positions")
+      .select("position_id")
+      .eq("title", "Governor")
+      .eq("campus_id", subUserData.campus_id)
+      .single();
+
+    if (!governorPosition) {
+      throw new Error("Governor position not found for this campus");
+    }
+
+    // Generate a default password
+    const defaultPassword = "BISU@2024";
+    const hashedPassword = await bcrypt.hash(defaultPassword, 10);
+
+    // Create the Governor sub-user
+    const { data: insertedSubUser, error: insertError } = await supabase
+      .from("office_sub_users")
+      .insert({
+        campus_id: subUserData.campus_id,
+        office_key: subUserData.office_key,
+        position_id: governorPosition.position_id,
+        first_name: validated.firstName,
+        last_name: validated.lastName,
+        middle_name: validated.middleName || null,
+        email: validated.email,
+        ismis_id: validated.ismisId,
+        password: hashedPassword,
+        is_active: true,
+        created_by: session.subUserId.toString(),
+      })
+      .select("sub_user_id")
+      .single();
+
+    if (insertError || !insertedSubUser) {
+      throw new Error(`Failed to create Governor: ${insertError?.message}`);
+    }
+
+    // Get students matching the selected course
+    const { data: students } = await supabase
+      .from("students")
+      .select("student_id, course")
+      .eq("campus_id", subUserData.campus_id);
+
+    if (!students) {
+      throw new Error("No students found");
+    }
+
+    // Filter students by course (case-insensitive)
+    const filteredStudents = students.filter((s: any) => 
+      s.course.toLowerCase() === validated.course.toLowerCase()
+    );
+
+    // Get student clearance statuses for the current office
+    const { data: clearanceOffices } = await supabase
+      .from("clearance_offices")
+      .select("office_id")
+      .eq("office_key", subUserData.office_key)
+      .eq("campus_id", subUserData.campus_id)
+      .single();
+
+    if (!clearanceOffices) {
+      throw new Error("Clearance office not found");
+    }
+
+    // Get student clearance statuses
+    const { data: clearanceStatuses } = await supabase
+      .from("student_clearance_statuses")
+      .select("id, student_id")
+      .eq("office_id", clearanceOffices.office_id)
+      .in("student_id", filteredStudents.map((s: any) => s.student_id));
+
+    if (clearanceStatuses && clearanceStatuses.length > 0) {
+      // Assign students to the Governor
+      const { assignSubUserToStudent } = await import("./office-evaluation-actions");
+      
+      for (const status of clearanceStatuses) {
+        await assignSubUserToStudent(status.id, insertedSubUser.sub_user_id);
+      }
+    }
+
+    revalidatePath("/office-sub-user/dashboard");
+
+    return { 
+      message: `Governor created successfully and assigned to ${clearanceStatuses?.length || 0} students with course ${validated.course}. Default password: ${defaultPassword}` 
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("office.users.createGovernorByPresident", error);
     throw error;
   }
 }

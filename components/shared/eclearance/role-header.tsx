@@ -65,19 +65,24 @@ export function RoleHeader({ role, userName, campus, designation, organization, 
     return sorted[0];
   }, [clearances]);
   
-  // Pre-fill inputs from latest clearance when modal opens (student/office)
+  // Pre-fill inputs from latest clearance when modal opens (student only)
   // or from current period (registrar)
+  // Office role starts with empty inputs
   useEffect(() => {
     if (showSettingsModal) {
       if (isRegistrar) {
         setInputSchoolYear(currentSchoolYear || '');
         setInputSemester(currentSemester || '');
-      } else if (latestClearance) {
+      } else if (isStudent && latestClearance) {
         setInputSchoolYear(latestClearance.schoolYear);
         setInputSemester(latestClearance.semester);
+      } else if (isOffice) {
+        // Office role starts with empty inputs
+        setInputSchoolYear('');
+        setInputSemester('');
       }
     }
-  }, [showSettingsModal, latestClearance, isRegistrar, currentSchoolYear, currentSemester]);
+  }, [showSettingsModal, latestClearance, isRegistrar, isStudent, isOffice, currentSchoolYear, currentSemester]);
 
   const handleYearSelect = () => {
     if (!inputSchoolYear || !inputSemester) return;
@@ -206,7 +211,7 @@ export function RoleHeader({ role, userName, campus, designation, organization, 
                         className="w-full"
                       />
                     </div>
-                    {matchedClearances && matchedClearances.length > 0 && (
+                    {!isOffice && matchedClearances && matchedClearances.length > 0 && (
                       <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
                         <p className="text-sm text-green-800 font-semibold mb-2">
                           Found {matchedClearances.length} clearance(s) for {inputSchoolYear} - Semester {inputSemester}:
@@ -220,13 +225,10 @@ export function RoleHeader({ role, userName, campus, designation, organization, 
                         </ul>
                       </div>
                     )}
-                    {(!matchedClearances || matchedClearances.length === 0) && inputSchoolYear && inputSemester && (
+                    {!isOffice && (!matchedClearances || matchedClearances.length === 0) && inputSchoolYear && inputSemester && (
                       <div className="p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
                         <p className="text-sm text-yellow-800">
-                          {isOffice 
-                            ? `This office is not assigned to any clearance for ${inputSchoolYear} - Semester ${inputSemester}. Please contact your registrar to assign this office to a clearance for this period.`
-                            : `No clearance found for ${inputSchoolYear} - Semester ${inputSemester}`
-                          }
+                          No clearance found for {inputSchoolYear} - Semester {inputSemester}
                         </p>
                       </div>
                     )}

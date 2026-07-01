@@ -71,7 +71,7 @@ export const MENU: Partial<
   ],
   office: [
     { href: "/office/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/office/users", label: "Sub-Users", icon: Users },
+    { href: "/office/users", label: "Users", icon: Users },
     { href: "/office/evaluations", label: "Student Evaluations", icon: FileCheck },
     { href: "/office/requirements", label: "Requirements", icon: ClipboardList },
   ],

@@ -68,6 +68,20 @@ interface OfficeDashboardViewProps {
     title: string;
     isActive: boolean;
   }>;
+  positions?: Array<{
+    id: number;
+    positionKey: string;
+    title: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>;
+  departments?: Array<{
+    id: number;
+    departmentKey: string;
+    title: string;
+    isActive: boolean;
+    sortOrder: number;
+  }>;
 }
 
 export function OfficeDashboardView({
@@ -90,6 +104,8 @@ export function OfficeDashboardView({
   onAssignSubUser,
   subUsers,
   organizations,
+  positions,
+  departments,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -119,34 +135,58 @@ export function OfficeDashboardView({
     }
   }
   
-  // Prioritize active clearance over URL params if there's an active clearance
-  const finalSchoolYear = activeClearance 
-    ? activeClearance.schoolYear 
-    : (selectedSchoolYearParam || parsedSchoolYear);
-  const finalSemester = activeClearance 
-    ? activeClearance.semester 
-    : (selectedSemesterParam || parsedSemester);
+  // Prioritize URL params over active clearance when provided
+  const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear || activeClearance?.schoolYear;
+  const finalSemester = selectedSemesterParam || parsedSemester || activeClearance?.semester;
   
   const filteredClearances = (finalSchoolYear || finalSemester) && officeClearances
     ? officeClearances.filter(c => 
-        (!finalSchoolYear || c.schoolYear === finalSchoolYear) &&
-        (!finalSemester || c.semester === finalSemester)
+        (finalSchoolYear ? c.schoolYear === finalSchoolYear : true) &&
+        (finalSemester ? c.semester === finalSemester : true)
       )
     : officeClearances;
 
   // Use filteredClearances directly - if empty, show empty state
   const displayClearances = filteredClearances;
   
-  const [selectedClearance, setSelectedClearance] = useState(
-    displayClearances && displayClearances.length > 0
-      ? displayClearances[0]
-      : null
-  );
+  // Initial state: select matching clearance if URL params provided, otherwise select first
+  const [selectedClearance, setSelectedClearance] = useState(() => {
+    if (finalSchoolYear && finalSemester && displayClearances && displayClearances.length > 0) {
+      const matchingClearance = displayClearances.find(c =>
+        c.schoolYear === finalSchoolYear &&
+        c.semester === finalSemester
+      );
+      return matchingClearance || null;
+    }
+    return displayClearances && displayClearances.length > 0 ? displayClearances[0] : null;
+  });
 
   // Automatically select the first clearance when year/semester changes and reload data
   useEffect(() => {
     if (displayClearances && displayClearances.length > 0) {
-      // If there's an active clearance, try to select the matching one
+      // If URL parameters are provided and match a clearance, select that one
+      if (finalSchoolYear && finalSemester) {
+        const matchingClearance = displayClearances.find(c =>
+          c.schoolYear === finalSchoolYear &&
+          c.semester === finalSemester
+        );
+        if (matchingClearance) {
+          setSelectedClearance(matchingClearance);
+          // Update URL with clearanceId if not already present
+          if (!searchParams.get('clearanceId')) {
+            startTransition(() => {
+              router.push(`/office/dashboard?clearanceId=${matchingClearance.clearanceId}&schoolYear=${finalSchoolYear}&semester=${finalSemester}`, { scroll: false });
+            });
+          }
+          return;
+        }
+        // If no matching clearance found for provided parameters, don't auto-select
+        // This will show the empty state
+        setSelectedClearance(null);
+        return;
+      }
+
+      // If no URL parameters, select the first available clearance
       let clearanceToSelect = displayClearances[0];
       if (activeClearance) {
         const matchingClearance = displayClearances.find(c =>
@@ -190,18 +230,8 @@ export function OfficeDashboardView({
   const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
   const [showUnclearAllConfirm, setShowUnclearAllConfirm] = useState(false);
-  const [showAssignSubUserModal, setShowAssignSubUserModal] = useState(false);
   const [showUnassignConfirm, setShowUnassignConfirm] = useState(false);
   const [unassignOrgId, setUnassignOrgId] = useState<string>("all");
-  const [subUserDetails, setSubUserDetails] = useState({
-    firstName: "",
-    lastName: "",
-    middleName: "",
-    email: "",
-    ismisId: "",
-    organizationId: "",
-  });
-  const [subUserDetailsErrors, setSubUserDetailsErrors] = useState<Record<string, string>>({});
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -663,33 +693,18 @@ export function OfficeDashboardView({
               )}
             </div>
             <div className="flex items-center gap-3">
-              {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setShowAssignSubUserModal(true);
-                    }}
-                    disabled={isSaving}
-                    className="px-4 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 border border-blue-300 rounded-lg"
-                  >
-                    Assign Sub User
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      console.log("Opening unassign modal");
-                      setShowUnassignConfirm(true);
-                    }}
-                    disabled={isSaving}
-                    className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 border border-red-300 rounded-lg"
-                  >
-                    Un-Assign Sub User
-                  </Button>
-                </>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  console.log("Opening unassign modal");
+                  setShowUnassignConfirm(true);
+                }}
+                disabled={isSaving}
+                className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 border border-red-300 rounded-lg"
+              >
+                Un-Assign Sub User
+              </Button>
               {canEdit && clearance && filtered.length > 0 && (
                 <Button
                   variant="outline"
@@ -740,7 +755,7 @@ export function OfficeDashboardView({
                   <TableHead>Year Level</TableHead>
                   <TableHead>Clearance Type</TableHead>
                   <TableHead>Status</TableHead>
-                  {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && <TableHead>Sub-User Approval</TableHead>}
+                  <TableHead>Sub-User Approval</TableHead>
                   {canEdit && (
                     <TableHead className="text-right">Actions</TableHead>
                   )}
@@ -749,7 +764,7 @@ export function OfficeDashboardView({
               <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? ((officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? 8 : 7) : ((officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? 7 : 6)} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -786,64 +801,62 @@ export function OfficeDashboardView({
                           {student.status === "hold" ? "Hold" : student.status === "cleared" ? "Cleared" : "Not Cleared"}
                         </Badge>
                       </TableCell>
-                      {(officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (
-                        <TableCell>
-                          {(officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? (
-                            // Student Government: Show multi-level approvals
-                            student.subUserAssignments && student.subUserAssignments.length > 0 ? (
-                              <div className="space-y-1">
-                                {student.subUserAssignments.map((assignment) => (
-                                  <div key={assignment.subUserId} className="flex items-center gap-2 text-xs">
-                                    <span className="text-gray-600">
-                                      {assignment.subUserName} ({assignment.positionTitle})
-                                    </span>
-                                    {assignment.approvedAt ? (
-                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-green-100 text-green-700 font-medium">
-                                        Approved
-                                      </span>
-                                    ) : (
-                                      <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-yellow-100 text-yellow-700 font-medium">
-                                        Pending
-                                      </span>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
-                                Not Assigned
-                              </span>
-                            )
-                          ) : (
-                            // Student Organization: Show single assignment
-                            student.assignedSubUserId ? (
-                              <div className="space-y-1">
-                                <div className="flex items-center gap-2">
-                                  {student.subUserApprovedAt ? (
-                                    <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
+                      <TableCell>
+                        {(officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? (
+                          // Student Government: Show multi-level approvals
+                          student.subUserAssignments && student.subUserAssignments.length > 0 ? (
+                            <div className="space-y-1">
+                              {student.subUserAssignments.map((assignment) => (
+                                <div key={assignment.subUserId} className="flex items-center gap-2 text-xs">
+                                  <span className="text-gray-600">
+                                    {assignment.subUserName} ({assignment.positionTitle})
+                                  </span>
+                                  {assignment.approvedAt ? (
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-green-100 text-green-700 font-medium">
                                       Approved
                                     </span>
                                   ) : (
-                                    <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
+                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-yellow-100 text-yellow-700 font-medium">
                                       Pending
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-xs text-gray-600">
-                                  {student.assignedSubUserName}
-                                  {student.assignedSubUserOrganization && (
-                                    <span className="ml-1 text-gray-500">({student.assignedSubUserOrganization})</span>
-                                  )}
-                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
+                              Not Assigned
+                            </span>
+                          )
+                        ) : (
+                          // Student Organization and other offices: Show single assignment
+                          student.assignedSubUserId ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                {student.subUserApprovedAt ? (
+                                  <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
+                                    Approved
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
+                                    Pending
+                                  </span>
+                                )}
                               </div>
-                            ) : (
-                              <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
-                                Not Assigned
-                              </span>
-                            )
-                          )}
-                        </TableCell>
-                      )}
+                              <div className="text-xs text-gray-600">
+                                {student.assignedSubUserName}
+                                {student.assignedSubUserOrganization && (
+                                  <span className="ml-1 text-gray-500">({student.assignedSubUserOrganization})</span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
+                              Not Assigned
+                            </span>
+                          )
+                        )}
+                      </TableCell>
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -859,31 +872,69 @@ export function OfficeDashboardView({
                                   student.id < 0 ||
                                   isHistorical ||
                                   isCheckingClearable ||
-                                  ((officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (() => {
-                                    if (officeKey === "student_organization") {
+                                  (() => {
+                                    // For Student Government: enforce multi-level approval flow
+                                    if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
+                                      if (student.subUserAssignments && student.subUserAssignments.length > 0) {
+                                        const governorAssignment = student.subUserAssignments.find(a => a.positionTitle === "Governor");
+                                        const presidentAssignment = student.subUserAssignments.find(a => a.positionTitle === "President");
+                                        
+                                        // If Governor is assigned, must approve first
+                                        if (governorAssignment && !governorAssignment.approvedAt) {
+                                          return true; // Disable - Governor must approve first
+                                        }
+                                        
+                                        // If President is assigned, must approve after Governor
+                                        if (presidentAssignment && !presidentAssignment.approvedAt) {
+                                          // Only require President approval if Governor has approved or no Governor assigned
+                                          if (!governorAssignment || governorAssignment.approvedAt) {
+                                            return true; // Disable - President must approve
+                                          }
+                                        }
+                                        
+                                        // Check if any other positions are pending
+                                        return student.subUserAssignments.some(a => 
+                                          a.positionTitle !== "Governor" && a.positionTitle !== "President" && !a.approvedAt
+                                        );
+                                      }
+                                    } else {
+                                      // For all other offices (including Student Organization): check single sub-user approval
                                       return !!student.assignedSubUserId && !student.subUserApprovedAt;
                                     }
-                                    // For student_government, check if all assigned sub-users have approved
-                                    if (student.subUserAssignments && student.subUserAssignments.length > 0) {
-                                      return student.subUserAssignments.some(a => !a.approvedAt);
-                                    }
                                     return false;
-                                  })()) ||
+                                  })() ||
                                   false
                                 }
                                 className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
                                 title={
-                                  (officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") && (() => {
-                                    if (officeKey === "student_organization") {
-                                      return student.assignedSubUserId && !student.subUserApprovedAt
-                                        ? "Student cannot be cleared yet - sub-user must approve first"
-                                        : null;
-                                    }
-                                    // For student_government
-                                    if (student.subUserAssignments && student.subUserAssignments.length > 0) {
-                                      const pending = student.subUserAssignments.filter(a => !a.approvedAt);
-                                      if (pending.length > 0) {
-                                        return `Student cannot be cleared yet - ${pending.map(p => p.positionTitle).join(', ')} must approve first`;
+                                  (() => {
+                                    // For Student Government: enforce multi-level approval flow
+                                    if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
+                                      if (student.subUserAssignments && student.subUserAssignments.length > 0) {
+                                        const governorAssignment = student.subUserAssignments.find(a => a.positionTitle === "Governor");
+                                        const presidentAssignment = student.subUserAssignments.find(a => a.positionTitle === "President");
+                                      
+                                        if (governorAssignment && !governorAssignment.approvedAt) {
+                                          return "Student cannot be cleared yet - Governor must approve first";
+                                        }
+                                      
+                                        if (presidentAssignment && !presidentAssignment.approvedAt) {
+                                          if (!governorAssignment || governorAssignment.approvedAt) {
+                                            return "Student cannot be cleared yet - President must approve first";
+                                          }
+                                        }
+                                      
+                                        const otherPending = student.subUserAssignments.filter(a => 
+                                          a.positionTitle !== "Governor" && a.positionTitle !== "President" && !a.approvedAt
+                                        );
+                                        if (otherPending.length > 0) {
+                                          return `Student cannot be cleared yet - ${otherPending.map(p => p.positionTitle).join(', ')} must approve first`;
+                                        }
+                                      }
+                                    } else {
+                                      // For all other offices (including Student Organization): check single sub-user approval
+                                      if (student.assignedSubUserId && !student.subUserApprovedAt) {
+                                        return "Student cannot be cleared yet - sub-user must approve first";
                                       }
                                     }
                                     return null;
@@ -1076,198 +1127,6 @@ export function OfficeDashboardView({
       )}
 
 
-      {isSaving && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-lg p-8 flex flex-col items-center">
-            <BisuLoadingSpinner text="Assigning sub-user..." />
-          </div>
-        </div>
-      )}
-
-      {/* Assign Sub User Modal */}
-      {showAssignSubUserModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <CardHeader>
-              <CardTitle>Assign Sub-User</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      First Name <span className="text-destructive">*</span>
-                    </label>
-                    <Input
-                      value={subUserDetails.firstName}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, firstName: e.target.value })}
-                      placeholder="Enter first name"
-                      style={{ textTransform: 'capitalize' }}
-                      className={subUserDetailsErrors.firstName ? "border-destructive" : ""}
-                    />
-                    {subUserDetailsErrors.firstName && (
-                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.firstName}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      Last Name <span className="text-destructive">*</span>
-                    </label>
-                    <Input
-                      value={subUserDetails.lastName}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, lastName: e.target.value })}
-                      placeholder="Enter last name"
-                      style={{ textTransform: 'capitalize' }}
-                      className={subUserDetailsErrors.lastName ? "border-destructive" : ""}
-                    />
-                    {subUserDetailsErrors.lastName && (
-                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.lastName}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      Middle Name (Optional)
-                    </label>
-                    <Input
-                      value={subUserDetails.middleName}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, middleName: e.target.value })}
-                      placeholder="Enter middle name"
-                      style={{ textTransform: 'capitalize' }}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      Email <span className="text-destructive">*</span>
-                    </label>
-                    <Input
-                      type="email"
-                      value={subUserDetails.email}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, email: e.target.value })}
-                      placeholder="Enter email address"
-                      className={subUserDetailsErrors.email ? "border-destructive" : ""}
-                    />
-                    {subUserDetailsErrors.email && (
-                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.email}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      ISMIS ID <span className="text-destructive">*</span>
-                    </label>
-                    <Input
-                      value={subUserDetails.ismisId}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, ismisId: e.target.value })}
-                      placeholder="Enter ISMIS ID"
-                      className={subUserDetailsErrors.ismisId ? "border-destructive" : ""}
-                    />
-                    {subUserDetailsErrors.ismisId && (
-                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.ismisId}</p>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">
-                      Organization <span className="text-destructive">*</span>
-                    </label>
-                    <Select
-                      value={subUserDetails.organizationId}
-                      onChange={(e) => setSubUserDetails({ ...subUserDetails, organizationId: e.target.value })}
-                      className={subUserDetailsErrors.organizationId ? "border-destructive" : ""}
-                    >
-                      <option value="">Select organization</option>
-                      {organizations?.filter(o => o.isActive).map((org) => (
-                        <option key={org.id} value={org.id.toString()}>
-                          {org.title}
-                        </option>
-                      ))}
-                    </Select>
-                    {subUserDetailsErrors.organizationId && (
-                      <p className="text-sm text-destructive mt-1">{subUserDetailsErrors.organizationId}</p>
-                    )}
-                  </div>
-                </div>
-                <div className="flex gap-3 pt-4">
-                  <Button
-                    onClick={() => {
-                      // Validate form
-                      const errors: Record<string, string> = {};
-                      if (!subUserDetails.firstName.trim()) errors.firstName = "First name is required";
-                      if (!subUserDetails.lastName.trim()) errors.lastName = "Last name is required";
-                      if (!subUserDetails.email.trim()) errors.email = "Email is required";
-                      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(subUserDetails.email)) errors.email = "Invalid email format";
-                      if (!subUserDetails.ismisId.trim()) errors.ismisId = "ISMIS ID is required";
-                      if (!subUserDetails.organizationId) errors.organizationId = "Organization is required";
-
-                      if (Object.keys(errors).length > 0) {
-                        setSubUserDetailsErrors(errors);
-                        return;
-                      }
-
-                      setSubUserDetailsErrors({});
-
-                      startSaveTransition(async () => {
-                        try {
-                          // Prepare student IDs and courses
-                          const studentIds = filtered.map(s => s.id);
-                          const studentCourses = filtered.map(s => s.course);
-
-                          await createOfficeSubUserAndAssign({
-                            firstName: subUserDetails.firstName,
-                            lastName: subUserDetails.lastName,
-                            middleName: subUserDetails.middleName,
-                            email: subUserDetails.email,
-                            ismisId: subUserDetails.ismisId,
-                            password: "BisuEclearance2024", // Default password for auto-login
-                            organizationId: parseInt(subUserDetails.organizationId),
-                            isCountersigner: false,
-                            studentIds,
-                            studentCourses,
-                          });
-
-                          setShowAssignSubUserModal(false);
-                          setSubUserDetails({
-                            firstName: "",
-                            lastName: "",
-                            middleName: "",
-                            email: "",
-                            ismisId: "",
-                            organizationId: "",
-                          });
-                          window.location.reload();
-                        } catch (error) {
-                          alert(error instanceof Error ? error.message : "Failed to create sub-user");
-                        }
-                      });
-                    }}
-                    disabled={isSaving}
-                    className="flex-1"
-                  >
-                    Create Sub-User & Assign Students
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setShowAssignSubUserModal(false);
-                      setSubUserDetails({
-                        firstName: "",
-                        lastName: "",
-                        middleName: "",
-                        email: "",
-                        ismisId: "",
-                        organizationId: "",
-                      });
-                      setSubUserDetailsErrors({});
-                    }}
-                    className="flex-1"
-                    disabled={isSaving}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
 
       {/* Clear All Confirmation Dialog */}
       <ConfirmationDialog
@@ -1277,10 +1136,61 @@ export function OfficeDashboardView({
           if (!clearance) return;
           startSaveTransition(async () => {
             try {
-              await onClearAll(clearance.id, officeKey);
-              setStudents((prev) =>
-                prev.map((s) => s.status === "hold" ? s : { ...s, status: "cleared" })
-              );
+              // For Student Organization and Student Government, only clear unassigned students
+              if (officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
+                const studentsToClear = students.filter((s) => {
+                  if (officeKey === "student_organization") {
+                    // Clear only if not assigned to sub-user or sub-user has already approved
+                    return !s.assignedSubUserId || s.subUserApprovedAt;
+                  }
+                  // For student_government, enforce Governor → President approval flow
+                  if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
+                    if (!s.subUserAssignments || s.subUserAssignments.length === 0) {
+                      return true; // No assignments, can clear
+                    }
+                    
+                    const governorAssignment = s.subUserAssignments.find(a => a.positionTitle === "Governor");
+                    const presidentAssignment = s.subUserAssignments.find(a => a.positionTitle === "President");
+                    
+                    // If Governor is assigned, must approve first
+                    if (governorAssignment && !governorAssignment.approvedAt) {
+                      return false; // Cannot clear - Governor must approve first
+                    }
+                    
+                    // If President is assigned, must approve after Governor
+                    if (presidentAssignment && !presidentAssignment.approvedAt) {
+                      if (!governorAssignment || governorAssignment.approvedAt) {
+                        return false; // Cannot clear - President must approve
+                      }
+                    }
+                    
+                    // Check if any other positions are pending
+                    return s.subUserAssignments.every(a => a.approvedAt);
+                  }
+                  return true;
+                });
+
+                // Clear each eligible student individually
+                for (const student of studentsToClear) {
+                  if (student.status !== "hold") {
+                    await onSaveEvaluation(student.id, "cleared", "");
+                  }
+                }
+
+                // Update local state
+                setStudents((prev) =>
+                  prev.map((s) => {
+                    const shouldClear = studentsToClear.some(stc => stc.id === s.id);
+                    return shouldClear && s.status !== "hold" ? { ...s, status: "cleared" } : s;
+                  })
+                );
+              } else {
+                // For other offices, clear all as before
+                await onClearAll(clearance.id, officeKey);
+                setStudents((prev) =>
+                  prev.map((s) => s.status === "hold" ? s : { ...s, status: "cleared" })
+                );
+              }
               setAllCleared(true);
               setShowClearAllConfirm(false);
             } catch (err) {
@@ -1291,7 +1201,11 @@ export function OfficeDashboardView({
           });
         }}
         title="Clear All Students"
-        message="Are you sure you want to clear all students without hold status? This action cannot be undone."
+        message={
+          (officeKey === "student_organization" || officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg")
+            ? "This will clear only students not assigned to sub-users (or those already approved by sub-users). Students assigned to sub-users with pending approval will be skipped."
+            : "Are you sure you want to clear all students without hold status? This action cannot be undone."
+        }
         confirmText="Clear All"
         variant="primary"
         isSubmitting={isSaving}
@@ -1333,27 +1247,37 @@ export function OfficeDashboardView({
               <CardTitle>Un-Assign Sub-Users</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground">Select which organization's sub-user assignments to remove:</p>
-              <select
-                value={unassignOrgId}
-                onChange={(e) => {
-                  console.log("Selected org:", e.target.value);
-                  setUnassignOrgId(e.target.value);
-                }}
-                className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-              >
-                <option value="all">All Organizations</option>
-                {organizations?.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.title}
-                  </option>
-                ))}
-              </select>
-              <p className="text-sm text-muted-foreground">
-                {unassignOrgId === "all"
-                  ? `This will remove all sub-user assignments from ${filtered.length} student(s).`
-                  : `This will remove sub-user assignments from the selected organization.`}
-              </p>
+              {officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg" ? (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    This will remove all sub-user assignments (Governor, President, etc.) from {filtered.length} student(s).
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-muted-foreground">Select which organization's sub-user assignments to remove:</p>
+                  <select
+                    value={unassignOrgId}
+                    onChange={(e) => {
+                      console.log("Selected org:", e.target.value);
+                      setUnassignOrgId(e.target.value);
+                    }}
+                    className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                  >
+                    <option value="all">All Organizations</option>
+                    {organizations?.map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.title}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-sm text-muted-foreground">
+                    {unassignOrgId === "all"
+                      ? `This will remove all sub-user assignments from ${filtered.length} student(s).`
+                      : `This will remove sub-user assignments from the selected organization.`}
+                  </p>
+                </>
+              )}
               <div className="flex gap-3 justify-end pt-4">
                 <Button
                   variant="outline"
@@ -1374,7 +1298,7 @@ export function OfficeDashboardView({
                       try {
                         await unassignSubUsers({
                           officeKey,
-                          organizationId: unassignOrgId,
+                          organizationId: (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? "all" : unassignOrgId,
                           studentIds: filtered.map(s => s.id),
                         });
 

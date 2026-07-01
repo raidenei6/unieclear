@@ -2427,6 +2427,9 @@ export async function getStudentClearanceDirect(
     throw new Error(`Failed to fetch clearances: ${allClearancesError.message}`);
   }
 
+  console.log("All clearances fetched:", allClearances);
+  console.log("All clearances count:", allClearances?.length || 0);
+
   // If year parameter is provided, filter to that specific period
   // Otherwise, filter to the most recent period for the main clearance data
   let filteredClearances = allClearances;
@@ -2434,7 +2437,7 @@ export async function getStudentClearanceDirect(
     // Parse year parameter (format: "2027-2028 - 1")
     const [schoolYear, semester] = options.year.split(' - ');
     if (schoolYear && semester) {
-      filteredClearances = allClearances?.filter((c: any) => 
+      filteredClearances = allClearances?.filter((c: any) =>
         c.school_year === schoolYear && c.semester === semester
       ) ?? [];
     }
@@ -2446,13 +2449,20 @@ export async function getStudentClearanceDirect(
       .select("clearance_id")
       .eq("school_id", student.school_id);
 
+    console.log("Student enrollments:", studentEnrollments);
+    console.log("Enrollment error:", enrollmentError);
+
     if (!enrollmentError && studentEnrollments && studentEnrollments.length > 0) {
       // Student is enrolled in at least one clearance
       const enrolledClearanceIds = studentEnrollments.map((sc: any) => sc.clearance_id);
+      console.log("Enrolled clearance IDs:", enrolledClearanceIds);
+
       const { data: enrolledClearances } = await supabase
         .from("clearances")
         .select("school_year, semester, clearance_type, clearance_id")
         .in("clearance_id", enrolledClearanceIds);
+
+      console.log("Enrolled clearances from DB:", enrolledClearances);
 
       if (enrolledClearances && enrolledClearances.length > 0) {
         // Get the most recent enrolled clearance
@@ -2468,15 +2478,28 @@ export async function getStudentClearanceDirect(
         });
 
         const latestEnrolled = enrolledClearances[0];
-        filteredClearances = allClearances?.filter((c: any) => 
-          c.school_year === latestEnrolled.school_year && 
+        console.log("Latest enrolled clearance:", latestEnrolled);
+
+        // Filter allClearances to match the latest enrolled period
+        filteredClearances = allClearances?.filter((c: any) =>
+          c.school_year === latestEnrolled.school_year &&
           c.semester === latestEnrolled.semester
         ) ?? [];
+        console.log("Filtered to enrolled period:", filteredClearances);
+      } else {
+        // Enrolled clearances query returned empty (old clearances were deleted)
+        // Fall back to using the most recent open clearance
+        console.log("Enrolled clearances query returned empty, using fallback");
+        filteredClearances = allClearances;
       }
+    } else {
+      console.log("Student not enrolled, using all clearances");
+      filteredClearances = allClearances;
     }
 
     // Fallback: if student is not enrolled in any clearance, use the most recent clearance of any type
-    if (filteredClearances === allClearances || filteredClearances.length === 0) {
+    if (filteredClearances.length === 0) {
+      console.log("Using fallback to most recent clearance");
       const { data: latestClearance } = await supabase
         .from("clearances")
         .select("school_year, semester")
@@ -2487,13 +2510,22 @@ export async function getStudentClearanceDirect(
         .maybeSingle();
 
       if (latestClearance) {
-        filteredClearances = allClearances?.filter((c: any) => 
-          c.school_year === latestClearance.school_year && 
+        filteredClearances = allClearances?.filter((c: any) =>
+          c.school_year === latestClearance.school_year &&
           c.semester === latestClearance.semester
         ) ?? [];
+        console.log("Filtered to latest period:", filteredClearances);
+      }
+
+      // If still empty, just use all clearances
+      if (filteredClearances.length === 0) {
+        console.log("Still empty after fallback, using all clearances");
+        filteredClearances = allClearances ?? [];
       }
     }
   }
+
+  console.log("Final filteredClearances:", filteredClearances);
 
   // Find which clearances the student is enrolled in
   let clearance = null;
@@ -2506,6 +2538,7 @@ export async function getStudentClearanceDirect(
     console.log("Student school_id:", student.school_id);
     console.log("Filtered clearances:", filteredClearances.map((c: any) => ({ id: c.clearance_id, type: c.clearance_type, year: c.school_year, sem: c.semester })));
     console.log("Clearance IDs to check:", clearanceIds);
+    console.log("Options.year:", options.year);
     
     const { data: fetchedStudentClearances, error: scError } = await supabase
       .from("student_clearances")
@@ -2519,6 +2552,7 @@ export async function getStudentClearanceDirect(
 
     console.log("Fetched student clearances:", fetchedStudentClearances);
     console.log("Student clearances count:", fetchedStudentClearances?.length || 0);
+    console.log("Student is enrolled:", fetchedStudentClearances && fetchedStudentClearances.length > 0);
 
     // Store all student clearances
     studentClearances = fetchedStudentClearances ?? [];
@@ -2612,8 +2646,13 @@ export async function getStudentClearanceDirect(
     // use the first clearance so user can see what was created (with empty offices)
     if (!clearance && filteredClearances.length > 0) {
       clearance = filteredClearances[0];
+      console.log("Using first clearance as fallback:", clearance);
     }
   }
+
+  console.log("Final clearance selected:", clearance);
+  console.log("Student clearances count:", studentClearances.length);
+  console.log("filteredClearances length:", filteredClearances?.length || 0);
 
   if (!clearance) {
     return {
@@ -2651,8 +2690,9 @@ export async function getStudentClearanceDirect(
   if (clearanceIdsToFetch.length === 0 && clearance) {
     clearanceIdsToFetch = [clearance.clearance_id];
   }
-  
+
   console.log("Fetching clearance offices for clearanceIds:", clearanceIdsToFetch);
+  console.log("clearanceIdsToFetch is empty:", clearanceIdsToFetch.length === 0);
   
   const { data: allClearanceOffices, error: coError } = await supabase
     .from("clearance_offices")
@@ -2720,9 +2760,54 @@ export async function getStudentClearanceDirect(
 
   // If student is not enrolled, process the selected clearance directly
   if (studentClearances.length === 0 && clearance) {
+    console.log("Student not enrolled, processing selected clearance directly");
     const clearanceId = clearance.clearance_id;
     const clearanceOffices = (allClearanceOffices ?? []).filter((co: any) => co.clearance_id === clearanceId);
-    const filteredOffices = [...clearanceOffices].sort(
+    console.log("Clearance offices for non-enrolled student:", clearanceOffices);
+    
+    // Filter dean offices to show only the student's specific college dean
+    // Map courses to colleges
+    const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
+      "CSM": ["BSCS", "BSHM", "BSES"],
+      "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
+    };
+    
+    // Determine student's college based on course
+    let studentCollege: string | null = null;
+    for (const [college, courses] of Object.entries(COLLEGE_COURSE_MAPPING)) {
+      if (courses.includes(student.course)) {
+        studentCollege = college;
+        break;
+      }
+    }
+    
+    console.log(`Student course: ${student.course}, mapped college: ${studentCollege}`);
+    
+    // Filter offices: if office is dean, only include if it matches student's college
+    const filteredOffices = clearanceOffices.filter((co: any) => {
+      if (co.office_key === "dean") {
+        // For dean offices, check if college matches student's college
+        if (!studentCollege) {
+          // If we can't determine the student's college, include all deans (fallback)
+          console.log(`Could not determine student's college, including all deans`);
+          return true;
+        }
+        // Map college names to college_ids based on the data
+        // From logs: CSM = college_id 3, CTE = college_id 4
+        const collegeIdMap: Record<string, number> = {
+          "CSM": 3,
+          "CTE": 4,
+        };
+        const expectedCollegeId = collegeIdMap[studentCollege];
+        if (expectedCollegeId && co.college_id === expectedCollegeId) {
+          console.log(`Including dean for college ${studentCollege} (college_id ${co.college_id})`);
+          return true;
+        }
+        console.log(`Excluding dean for college_id ${co.college_id} (student's college: ${studentCollege})`);
+        return false;
+      }
+      return true;
+    }).sort(
       (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
 
@@ -2738,6 +2823,8 @@ export async function getStudentClearanceDirect(
       countersignedAt: null,
       countersignRemarks: null,
     }));
+
+    console.log("Offices for non-enrolled student:", offices);
 
     officesByClearance[clearanceId] = offices;
     clearanceDataByClearance[clearanceId] = {
@@ -2760,7 +2847,50 @@ export async function getStudentClearanceDirect(
 
     // Get offices for this clearance
     const clearanceOffices = (allClearanceOffices ?? []).filter((co: any) => co.clearance_id === clearanceId);
-    const filteredOffices = [...clearanceOffices].sort(
+    
+    // Filter dean offices to show only the student's specific college dean
+    // Map courses to colleges
+    const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
+      "CSM": ["BSCS", "BSHM", "BSES"],
+      "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
+    };
+    
+    // Determine student's college based on course
+    let studentCollege: string | null = null;
+    for (const [college, courses] of Object.entries(COLLEGE_COURSE_MAPPING)) {
+      if (courses.includes(student.course)) {
+        studentCollege = college;
+        break;
+      }
+    }
+    
+    console.log(`Student course: ${student.course}, mapped college: ${studentCollege}`);
+    
+    // Filter offices: if office is dean, only include if it matches student's college
+    const filteredOffices = clearanceOffices.filter((co: any) => {
+      if (co.office_key === "dean") {
+        // For dean offices, check if college matches student's college
+        if (!studentCollege) {
+          // If we can't determine the student's college, include all deans (fallback)
+          console.log(`Could not determine student's college, including all deans`);
+          return true;
+        }
+        // Map college names to college_ids based on the data
+        // From logs: CSM = college_id 3, CTE = college_id 4
+        const collegeIdMap: Record<string, number> = {
+          "CSM": 3,
+          "CTE": 4,
+        };
+        const expectedCollegeId = collegeIdMap[studentCollege];
+        if (expectedCollegeId && co.college_id === expectedCollegeId) {
+          console.log(`Including dean for college ${studentCollege} (college_id ${co.college_id})`);
+          return true;
+        }
+        console.log(`Excluding dean for college_id ${co.college_id} (student's college: ${studentCollege})`);
+        return false;
+      }
+      return true;
+    }).sort(
       (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
 
@@ -2779,13 +2909,10 @@ export async function getStudentClearanceDirect(
     );
 
     const offices = filteredOffices
-      .filter((co: any) => {
-        // Only include offices that have a status record for this student
-        // This ensures students only see the dean assigned to their college
-        return statuses.some((s: any) => s.office_id === co.office_id);
-      })
       .map((co: any) => {
       const status = statuses.find((s: any) => s.office_id === co.office_id);
+      // If no status record exists for this office, default to "Not Cleared"
+      // Don't skip it - this ensures all assigned offices are shown
       // Convert database status to display format
       let statusUpper = "Not Cleared";
       if (status?.status) {
@@ -2846,7 +2973,7 @@ export async function getStudentClearanceDirect(
     const notCleared = offices.filter((o: any) => o.status === "Not Cleared").length;
 
     officesByClearance[clearanceId] = offices;
-    clearanceDataByClearance[clearanceId] = {
+    const clearanceData = {
       schoolYear: clearanceInfo.school_year,
       semester: clearanceInfo.semester,
       totalOffices: offices.length,
@@ -2855,12 +2982,18 @@ export async function getStudentClearanceDirect(
       notCleared,
       clearanceType: clearanceInfo.clearance_type,
     };
+    console.log(`Clearance ${clearanceId} data:`, clearanceData);
+    clearanceDataByClearance[clearanceId] = clearanceData;
   }
 
   // Use the selected clearance as the default
   // If student is enrolled, use their first enrolled clearance
   // If student is not enrolled, use the selected clearance
   const defaultClearanceId = studentClearances[0]?.clearance_id || clearance?.clearance_id;
+  console.log("defaultClearanceId:", defaultClearanceId);
+  console.log("officesByClearance keys:", Object.keys(officesByClearance));
+  console.log("clearanceDataByClearance keys:", Object.keys(clearanceDataByClearance));
+
   const offices = officesByClearance[defaultClearanceId] || [];
   let clearanceData = clearanceDataByClearance[defaultClearanceId];
   

@@ -152,31 +152,71 @@ export function CreateClearanceView({
   const loadTemplate = async (sectionId: string, type: string) => {
     try {
       const template = await onLoadTemplate(type);
+      // If template is empty or doesn't exist, use default offices
+      if (!template || template.length === 0) {
+        console.log("Template is empty, using default offices");
+        setClearanceSections((prev) =>
+          prev.map((section) => {
+            if (section.id === sectionId) {
+              return {
+                ...section,
+                type,
+                roles: officesWithHeads.map((o) => ({
+                  officeKey: o.officeKey,
+                  title: o.title,
+                  headName: o.headName || "",
+                  designationId: undefined,
+                })),
+              };
+            }
+            return section;
+          })
+        );
+      } else {
+        setClearanceSections((prev) =>
+          prev.map((section) => {
+            if (section.id === sectionId) {
+              return {
+                ...section,
+                type,
+                roles: template.map((t: any) => {
+                  const officeKey = t.officeKey;
+                  const title = t.title;
+                  const headName = t.headName || "";
+                  const designationId = t.designationId;
+                  return {
+                    officeKey,
+                    title,
+                    headName,
+                    designationId,
+                  };
+                }),
+              };
+            }
+            return section;
+          })
+        );
+      }
+    } catch (error) {
+      console.error("Failed to load template:", error);
+      // Fallback: load default offices from officesWithHeads if template fails
       setClearanceSections((prev) =>
         prev.map((section) => {
           if (section.id === sectionId) {
             return {
               ...section,
               type,
-              roles: template.map((t: any) => {
-                const officeKey = t.officeKey;
-                const title = t.title;
-                const headName = t.headName || "";
-                const designationId = t.designationId;
-                return {
-                  officeKey,
-                  title,
-                  headName,
-                  designationId,
-                };
-              }),
+              roles: officesWithHeads.map((o) => ({
+                officeKey: o.officeKey,
+                title: o.title,
+                headName: o.headName || "",
+                designationId: undefined,
+              })),
             };
           }
           return section;
         })
       );
-    } catch (error) {
-      console.error("Failed to load template:", error);
     }
   };
 
