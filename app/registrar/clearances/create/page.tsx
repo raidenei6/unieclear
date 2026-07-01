@@ -10,6 +10,7 @@ import {
   saveClearanceTemplate,
   deleteSavedTemplate,
   getUsersByOfficeAndDesignation,
+  getCollegeDeanAssignments,
 } from "@/lib/actions/registrar-clearance-actions";
 import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import { CreateClearanceView } from "./_components/create-clearance-view";
@@ -28,6 +29,11 @@ export default async function CreateClearancePage({
   const officesWithHeads = campus ? await listOfficesWithHeadsDirect(campus) : [];
   const clearanceTypes = await listClearanceTypesDirect();
   const designations = await listDesignationsDirect();
+  const collegeDeanAssignments = campus ? await getCollegeDeanAssignments() : [];
+
+  // Fetch all saved templates to get the most recent one
+  const savedTemplates = await listSavedClearanceTemplates();
+  const mostRecentTemplate = savedTemplates.length > 0 ? savedTemplates[0] : null;
 
   // If clearanceId is provided, fetch the existing clearance data
   let existingClearance = null;
@@ -53,6 +59,8 @@ export default async function CreateClearancePage({
       onSaveTemplate={saveClearanceTemplate}
       onDeleteTemplate={deleteSavedTemplate}
       onGetUsersByOfficeAndDesignation={getUsersByOfficeAndDesignation}
+      collegeDeanAssignments={collegeDeanAssignments}
+      mostRecentTemplate={mostRecentTemplate}
     />
   );
 }

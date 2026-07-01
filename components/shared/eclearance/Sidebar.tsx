@@ -51,6 +51,7 @@ export const MENU: Partial<
     { href: "/admin/organization", label: "Organization", icon: Building2 },
     { href: "/admin/office-management", label: "Office Management", icon: Building2 },
     { href: "/admin/department-management", label: "Department Management", icon: Building2 },
+    { href: "/admin/colleges", label: "Colleges", icon: Building2 },
     { href: "/admin/rank-management/create", label: "Create Rank", icon: Star },
     { href: "/admin/rank-management", label: "Rank Management", icon: Award },
     { href: "/admin/position-management", label: "Position Management", icon: Award },

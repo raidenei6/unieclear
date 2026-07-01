@@ -18,6 +18,14 @@ export type DepartmentRow = {
   sortOrder: number;
 };
 
+export type CollegeRow = {
+  id: number;
+  collegeKey: string;
+  title: string;
+  isActive: boolean;
+  sortOrder: number;
+};
+
 export type OrganizationRow = {
   id: number;
   organizationCode: string;
@@ -121,7 +129,7 @@ export async function listAdminUsersDirect(
   // Fetch users from the users table
   let usersQuery = supabase
     .from("users")
-    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, rei_sub_department, department_id, postgraduate_education_id, campus_id, systems, created_at");
+    .select("user_id, username, email, first_name, middle_name, last_name, role, is_active, ismis_id, designation_id, office, rei_sub_department, department_id, postgraduate_education_id, college_id, campus_id, systems, created_at");
 
   if (campusId) {
     usersQuery = usersQuery.eq("campus_id", campusId);
@@ -149,6 +157,10 @@ export async function listAdminUsersDirect(
   const { data: postgraduateTitles } = await supabase.from("postgraduate_education_titles").select("id, title");
   const postgraduateTitleMap = new Map((postgraduateTitles ?? []).map((t) => [t.id, t.title]));
 
+  // Fetch college names for mapping
+  const { data: colleges } = await supabase.from("colleges").select("id, title");
+  const collegeMap = new Map((colleges ?? []).map((c) => [c.id, c.title]));
+
   // Import REI_SUB_DEPARTMENTS for mapping
   const { REI_SUB_DEPARTMENTS } = await import("@/lib/constants");
   const reiSubDepartmentMap = new Map(REI_SUB_DEPARTMENTS.map((d) => [d.value, d.label]));
@@ -165,7 +177,8 @@ export async function listAdminUsersDirect(
         ? postgraduateTitleMap.get(user.postgraduate_education_id)
         : undefined;
       const reiSubDepartment = user.rei_sub_department ? reiSubDepartmentMap.get(user.rei_sub_department) : undefined;
-      
+      const collegeName = user.college_id ? collegeMap.get(user.college_id) : undefined;
+
       const middleName = user.middle_name ? ` (${user.middle_name})` : "";
       const fullName = `${user.last_name}, ${user.first_name}${middleName}`;
 
@@ -184,6 +197,8 @@ export async function listAdminUsersDirect(
         department: departmentName ?? undefined,
         postgraduateTitle: postgraduateTitle ?? undefined,
         systemAccess: user.systems || [],
+        collegeId: user.college_id,
+        college: collegeName,
       });
     });
   }
@@ -718,6 +733,54 @@ export async function listUsersByOfficeAndDesignationDirect(office: string, desi
   }
 
   return users ?? [];
+}
+
+export async function listCollegeDeanAssignmentsDirect(campusName: string) {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data: deans, error } = await supabase
+    .from("users")
+    .select(`
+      user_id,
+      ismis_id,
+      first_name,
+      last_name,
+      email,
+      college_id,
+      colleges (
+        id,
+        college_key,
+        title
+      )
+    `)
+    .eq("campus_id", campusId)
+    .eq("office", "dean")
+    .eq("is_active", true);
+
+  if (error) {
+    throw new Error(`Failed to fetch college dean assignments: ${error.message}`);
+  }
+
+  return (deans ?? [])
+    .filter((d: any) => d.college_id && d.colleges) // Only include deans with college assignments
+    .map((d: any) => ({
+      collegeId: d.college_id,
+      collegeKey: d.colleges.college_key,
+      collegeTitle: d.colleges.title,
+      deanIsmisId: d.ismis_id,
+      deanUserId: d.user_id,
+      deanFirstName: d.first_name,
+      deanLastName: d.last_name,
+      deanEmail: d.email,
+    }));
 }
 
 export async function listClearancesByCampusDirect(campusName: string) {
@@ -2930,6 +2993,39 @@ export async function listDepartmentsDirect(campusName: string): Promise<
     title: d.title,
     isActive: d.is_active,
     sortOrder: d.sort_order ?? 0,
+  }));
+}
+
+/** Campus-scoped colleges list (dynamic college management). */
+export async function listCollegesDirect(campusName: string): Promise<
+  { id: number; collegeKey: string; title: string; isActive: boolean; sortOrder: number }[]
+> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const campusId = CAMPUS_ID_BY_NAME[campusName];
+  if (!campusId) {
+    throw new Error(`Campus "${campusName}" not found.`);
+  }
+
+  const { data, error } = await supabase
+    .from("colleges")
+    .select("id, college_key, title, is_active, sort_order")
+    .eq("campus_id", campusId)
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to fetch colleges: ${error.message}`);
+  }
+
+  return (data ?? []).map((c: any) => ({
+    id: Number(c.id),
+    collegeKey: c.college_key,
+    title: c.title,
+    isActive: c.is_active,
+    sortOrder: c.sort_order ?? 0,
   }));
 }
 

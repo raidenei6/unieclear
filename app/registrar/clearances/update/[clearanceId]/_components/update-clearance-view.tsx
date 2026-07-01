@@ -15,6 +15,7 @@ import { Select } from "@/components/shared/eclearance/Select";
 import { Badge } from "@/components/shared/eclearance/Badge";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 import { CustomSelect } from "@/components/shared/eclearance/CustomSelect";
+import { EditableSelect } from "@/components/shared/eclearance/EditableSelect";
 
 const SEMESTERS = ["1", "2"];
 const TYPE_LABELS: Record<ClearanceType, string> = {
@@ -34,6 +35,7 @@ interface UpdateClearanceViewProps {
   rosterPeriods: RosterPeriod[];
   officesWithHeads: { officeKey: string; title: string; headName: string }[];
   clearanceTypes: { type_id: number; type_name: string; description: string | null }[];
+  designations: { designation_id: number; display_name: string }[];
   existingClearance: ClearanceCycle;
   onUpdateClearance: (data: {
     id: number;
@@ -49,6 +51,16 @@ interface UpdateClearanceViewProps {
   onGetSavedTemplate: (templateId: number) => Promise<{ template: { id: number; name: string; clearanceType: string }; roles: ClearanceRoleLine[] }>;
   onSaveTemplate: (name: string, clearanceType: string, roles: ClearanceRoleLine[]) => Promise<{ templateId: number }>;
   onDeleteTemplate: (templateId: number) => Promise<void>;
+  collegeDeanAssignments: Array<{
+    collegeId: number;
+    collegeKey: string;
+    collegeTitle: string;
+    deanIsmisId: number;
+    deanUserId: string;
+    deanFirstName: string;
+    deanLastName: string;
+    deanEmail: string;
+  }>;
 }
 
 export function UpdateClearanceView({
@@ -56,6 +68,7 @@ export function UpdateClearanceView({
   rosterPeriods,
   officesWithHeads,
   clearanceTypes,
+  designations,
   existingClearance,
   onUpdateClearance,
   onLoadTemplate,
@@ -63,6 +76,7 @@ export function UpdateClearanceView({
   onGetSavedTemplate,
   onSaveTemplate,
   onDeleteTemplate,
+  collegeDeanAssignments,
 }: UpdateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -136,7 +150,7 @@ export function UpdateClearanceView({
         if (section.id === sectionId) {
           return {
             ...section,
-            roles: [...section.roles, { officeKey: "", title: "", headName: "" }],
+            roles: [...section.roles, { officeKey: "", title: "", headName: "", designationId: undefined }],
           };
         }
         return section;
@@ -158,7 +172,7 @@ export function UpdateClearanceView({
     );
   };
 
-  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[]) => {
+  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[] | number | undefined) => {
     setClearanceSections((prev) =>
       prev.map((section) => {
         if (section.id === sectionId) {
@@ -504,7 +518,7 @@ export function UpdateClearanceView({
 
                       <div className="flex-1 space-y-2">
                         <div>
-                          <label className="block text-xs mb-1">Role / office title</label>
+                          <label className="block text-xs mb-1">Unit</label>
                           <Input
                             value={role.title}
                             onChange={(e) => handleRoleChange(section.id, index, "title", e.target.value)}
@@ -513,27 +527,63 @@ export function UpdateClearanceView({
                           />
                         </div>
                         <div>
+                          <label className="block text-xs mb-1">Designation</label>
+                          <Select
+                            value={role.designationId?.toString() ?? ""}
+                            onChange={(e) => handleRoleChange(section.id, index, "designationId", e.target.value ? parseInt(e.target.value) : undefined)}
+                            className="max-w-md"
+                          >
+                            <option value="">Select designation...</option>
+                            {designations.map((d) => (
+                              <option key={d.designation_id} value={d.designation_id.toString()}>
+                                {d.display_name}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                        <div>
                           <label className="block text-xs mb-1">Office</label>
-                          <CustomSelect
+                          <EditableSelect
                             value={role.officeKey}
                             onChange={(value) => handleRoleChange(section.id, index, "officeKey", value)}
                             options={officesWithHeads.map((o) => ({
                               value: o.officeKey,
                               label: o.title,
                             }))}
-                            placeholder="Select office..."
+                            placeholder="Select or type office..."
                             maxVisibleOptions={8}
                             className="max-w-md"
                           />
                         </div>
                         <div>
                           <label className="block text-xs mb-1">Head name (optional)</label>
-                          <Input
-                            value={role.headName}
-                            onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
-                            placeholder="e.g. Juan dela Cruz"
-                            className="max-w-md"
-                          />
+                          {role.officeKey === "dean" ? (
+                            // For dean roles, show that all deans will be automatically assigned
+                            <div className="space-y-2">
+                              <p className="text-sm text-muted-foreground">
+                                All college deans will be automatically assigned. Students will be matched to their college's dean based on their course.
+                              </p>
+                              {collegeDeanAssignments.length > 0 && (
+                                <div className="text-xs text-muted-foreground">
+                                  {collegeDeanAssignments.map((assignment) => (
+                                    <div key={assignment.collegeId}>
+                                      {assignment.collegeTitle}: {assignment.deanLastName}, {assignment.deanFirstName}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {collegeDeanAssignments.length === 0 && (
+                                <p className="text-xs text-error">No college deans found. Contact admin to assign deans to colleges.</p>
+                              )}
+                            </div>
+                          ) : (
+                            <Input
+                              value={role.headName}
+                              onChange={(e) => handleRoleChange(section.id, index, "headName", e.target.value)}
+                              placeholder="e.g. Juan dela Cruz"
+                              className="max-w-md"
+                            />
+                          )}
                         </div>
                       </div>
 

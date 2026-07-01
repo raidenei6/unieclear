@@ -8,8 +8,9 @@ import {
   getSavedTemplate,
   saveClearanceTemplate,
   deleteSavedTemplate,
+  getCollegeDeanAssignments,
 } from "@/lib/actions/registrar-clearance-actions";
-import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect } from "@/lib/supabase/queries";
+import { listRosterPeriodsByCampusDirect, listOfficesWithHeadsDirect, listClearanceTypesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
 import { UpdateClearanceView } from "./_components/update-clearance-view";
 
 export default async function UpdateClearancePage({
@@ -25,6 +26,8 @@ export default async function UpdateClearancePage({
   const rosterPeriods = campus ? await listRosterPeriodsByCampusDirect(campus) : [];
   const officesWithHeads = campus ? await listOfficesWithHeadsDirect(campus) : [];
   const clearanceTypes = await listClearanceTypesDirect();
+  const designations = await listDesignationsDirect();
+  const collegeDeanAssignments = campus ? await getCollegeDeanAssignments() : [];
 
   // Fetch the existing clearance data
   const existingClearance = await getClearanceById(clearanceIdNum);
@@ -39,6 +42,7 @@ export default async function UpdateClearancePage({
       rosterPeriods={rosterPeriods}
       officesWithHeads={officesWithHeads}
       clearanceTypes={clearanceTypes}
+      designations={designations}
       existingClearance={existingClearance}
       onUpdateClearance={updateClearanceCycle}
       onLoadTemplate={getClearanceTemplate}
@@ -46,6 +50,7 @@ export default async function UpdateClearancePage({
       onGetSavedTemplate={getSavedTemplate}
       onSaveTemplate={saveClearanceTemplate}
       onDeleteTemplate={deleteSavedTemplate}
+      collegeDeanAssignments={collegeDeanAssignments}
     />
   );
 }

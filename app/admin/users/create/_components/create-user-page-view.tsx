@@ -29,6 +29,7 @@ interface CreateUserPageViewProps {
   departmentOptions: { value: number; label: string }[];
   rankOptions: { value: string; label: string }[];
   designationOptions: { value: string; label: string; key: string }[];
+  collegeOptions: { value: string; label: string }[];
 }
 
 export function CreateUserPageView({
@@ -40,6 +41,7 @@ export function CreateUserPageView({
   departmentOptions,
   rankOptions,
   designationOptions,
+  collegeOptions,
 }: CreateUserPageViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -60,6 +62,7 @@ export function CreateUserPageView({
     postgraduateEducationId: string;
     departmentId: string;
     designationId: string;
+    collegeId: string;
   }>({
     firstName: "",
     middleName: "",
@@ -76,6 +79,7 @@ export function CreateUserPageView({
     postgraduateEducationId: "",
     departmentId: "",
     designationId: "",
+    collegeId: "",
   });
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -165,6 +169,7 @@ export function CreateUserPageView({
             postgraduateEducationId: formData.postgraduateEducationId ? parseInt(formData.postgraduateEducationId) : undefined,
             departmentId: formData.departmentId ? parseInt(formData.departmentId) : undefined,
             designationId: formData.designationId ? parseInt(formData.designationId) : undefined,
+            collegeId: formData.collegeId ? parseInt(formData.collegeId) : undefined,
           }),
         });
 
@@ -253,6 +258,29 @@ export function CreateUserPageView({
                         {sub.label}
                       </option>
                     ))}
+                  </Select>
+                </div>
+              )}
+
+              {formData.office?.toLowerCase() === "dean" && (
+                <div>
+                  <label className="block text-xs sm:text-sm mb-1 sm:mb-2">College</label>
+                  <Select
+                    value={formData.collegeId}
+                    onChange={(e) =>
+                      setFormData({ ...formData, collegeId: e.target.value })
+                    }
+                  >
+                    <option value="">Select College</option>
+                    {collegeOptions.length > 0 ? (
+                      collegeOptions.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="" disabled>No colleges available</option>
+                    )}
                   </Select>
                 </div>
               )}

@@ -115,6 +115,7 @@ export type AdminUser = {
   organization?: string;
   position?: string;
   isCountersigner?: boolean;
+  collegeId?: number;
 };
 
 export type AdminDashboardStats = {

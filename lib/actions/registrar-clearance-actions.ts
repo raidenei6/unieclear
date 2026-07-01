@@ -19,6 +19,7 @@ import {
   saveClearanceTemplateDirect,
   deleteSavedTemplateDirect,
   listUsersByOfficeAndDesignationDirect,
+  listCollegeDeanAssignmentsDirect,
 } from "@/lib/supabase/queries";
 import type {
   ClearanceCycle,
@@ -341,12 +342,34 @@ export async function getClearanceById(clearanceId: number): Promise<ClearanceCy
     console.log("Clearance offices:", clearanceOffices);
 
     // Map database column names to TypeScript interface
-    const mappedRoles = clearanceOffices?.map((office: any) => ({
-      officeKey: office.office_key,
-      title: office.office_name,
-      headName: office.head_name || "",
-      sortOrder: office.sort_order || 0,
-    })) || [];
+    // For dean roles, collapse multiple college deans back to a single "dean" role
+    const roleMap = new Map<string, any>();
+    
+    clearanceOffices?.forEach((office: any) => {
+      if (office.office_key === "dean") {
+        // For dean roles, only keep one entry (collapse multiple college deans)
+        if (!roleMap.has("dean")) {
+          roleMap.set("dean", {
+            officeKey: office.office_key,
+            title: office.office_name,
+            headName: "", // Empty headName since it will be auto-assigned
+            designationId: office.designation_id,
+            sortOrder: office.sort_order || 0,
+          });
+        }
+      } else {
+        // For non-dean roles, keep as-is
+        roleMap.set(office.office_key + "_" + office.sort_order, {
+          officeKey: office.office_key,
+          title: office.office_name,
+          headName: office.head_name || "",
+          designationId: office.designation_id,
+          sortOrder: office.sort_order || 0,
+        });
+      }
+    });
+
+    const mappedRoles = Array.from(roleMap.values()).sort((a, b) => a.sortOrder - b.sortOrder);
 
     console.log("Mapped roles:", mappedRoles);
 
@@ -503,11 +526,58 @@ export async function createClearanceCycle(
     console.log('Filtered staff:', filteredStaff.map(s => ({ office: s.office, ismis_id: s.ismis_id })));
     console.log('Role officeKeys:', validated.roles.map(r => r.officeKey));
 
-    const officeInserts = validated.roles.map((role, index) => {
+    // Fetch all colleges for this campus to map college_key to college_id
+    const { data: collegesData } = await supabase
+      .from("colleges")
+      .select("id, college_key, title")
+      .eq("campus_id", campusId);
+
+    const collegeKeyToIdMap = new Map(
+      (collegesData ?? []).map((c: any) => [c.college_key, c.id])
+    );
+
+    // Fetch all deans for this campus
+    const { data: deansData } = await supabase
+      .from("users")
+      .select("ismis_id, first_name, last_name, college_id, colleges (college_key, title)")
+      .eq("campus_id", campusId)
+      .eq("office", "dean")
+      .eq("is_active", true);
+
+    // Expand dean roles - if there's a dean role, create one role per college dean
+    let expandedRoles: typeof validated.roles = [];
+
+    for (const role of validated.roles) {
+      if (role.officeKey === "dean") {
+        // Create a separate role for each college dean
+        for (const dean of deansData ?? []) {
+          if (dean.college_id && dean.colleges) {
+            expandedRoles.push({
+              ...role,
+              headName: `${dean.last_name}, ${dean.first_name}`,
+            });
+          }
+        }
+      } else {
+        expandedRoles.push(role);
+      }
+    }
+
+    const officeInserts = expandedRoles.map((role, index) => {
       const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
-      console.log(`Role ${role.officeKey} -> staff_ismis_id: ${staffId}`);
-      // Only set staff_ismis_id if it's a valid non-null value
-      // This prevents foreign key violations from invalid ismis_ids
+      
+      // For dean roles, get college_id from the dean's record
+      let collegeId = null;
+      if (role.officeKey === "dean" && role.headName) {
+        // Find the dean by name and get their college_id
+        const dean = deansData?.find((d: any) => 
+          `${d.last_name}, ${d.first_name}` === role.headName
+        );
+        if (dean) {
+          collegeId = dean.college_id;
+        }
+      }
+      
       return {
         clearance_id: clearance.clearance_id,
         staff_ismis_id: staffId && staffId > 0 ? staffId : null,
@@ -516,6 +586,7 @@ export async function createClearanceCycle(
         head_name: role.headName?.trim() || null,
         designation_id: role.designationId || null,
         sort_order: index,
+        college_id: collegeId,
       };
     });
 
@@ -538,7 +609,7 @@ export async function createClearanceCycle(
     const { data: studentClearances, error: studentClearancesError } = await supabase
       .from("student_clearances")
       .insert(studentClearanceInserts)
-      .select();
+      .select("student_clearance_id, school_id");
 
     if (studentClearancesError) {
       throw new Error(`Failed to create student clearances: ${studentClearancesError.message}`);
@@ -555,19 +626,74 @@ export async function createClearanceCycle(
     }
 
     // Create student clearance status records for each student-office combination
+    // For dean roles, only assign students whose course matches the dean's college
     const statusInserts: Array<{
       student_clearance_id: number;
       office_id: number;
       status: string;
     }> = [];
 
+    // Fetch student college information for dean assignment
+    const studentSchoolIds = filteredStudents.map((s: any) => s.school_id);
+    const { data: studentsData, error: studentsDataError } = await supabase
+      .from("students")
+      .select("school_id, college")
+      .in("school_id", studentSchoolIds);
+
+    if (studentsDataError) {
+      throw new Error(`Failed to fetch student college data: ${studentsDataError.message}`);
+    }
+
+    const studentCollegeMap = new Map(
+      (studentsData ?? []).map((s: any) => [s.school_id, s.college])
+    );
+
+    // Fetch clearance offices with college_id information
+    const { data: clearanceOfficesWithCollege, error: officesWithCollegeError } = await supabase
+      .from("clearance_offices")
+      .select("office_id, office_key, college_id")
+      .eq("clearance_id", clearance.clearance_id);
+
+    if (officesWithCollegeError) {
+      throw new Error(`Failed to fetch clearance offices: ${officesWithCollegeError.message}`);
+    }
+
+    // Fetch colleges to get college_key for each college_id
+    const { data: allColleges, error: collegesError } = await supabase
+      .from("colleges")
+      .select("id, college_key");
+
+    if (collegesError) {
+      throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
+    }
+
+    const collegeIdToKeyMap = new Map(
+      (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+    );
+
     for (const studentClearance of studentClearances ?? []) {
-      for (const office of clearanceOffices) {
-        statusInserts.push({
-          student_clearance_id: studentClearance.student_clearance_id,
-          office_id: office.office_id,
-          status: "pending",
-        });
+      const studentSchoolId = studentClearance.school_id;
+      const studentCollege = studentCollegeMap.get(studentSchoolId) || "";
+
+      for (const office of clearanceOfficesWithCollege ?? []) {
+        // For dean roles, only assign if student's college matches the dean's college
+        if (office.office_key === "dean" && office.college_id) {
+          const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
+          if (studentCollege === deanCollegeKey) {
+            statusInserts.push({
+              student_clearance_id: studentClearance.student_clearance_id,
+              office_id: office.office_id,
+              status: "pending",
+            });
+          }
+        } else {
+          // For non-dean roles, assign all students
+          statusInserts.push({
+            student_clearance_id: studentClearance.student_clearance_id,
+            office_id: office.office_id,
+            status: "pending",
+          });
+        }
       }
     }
 
@@ -705,6 +831,24 @@ export async function updateClearanceCycle(
         filteredStaff.map((s) => [s.office, s.ismis_id])
       );
 
+      // Fetch all colleges for this campus to map college_key to college_id
+      const { data: collegesData } = await supabase
+        .from("colleges")
+        .select("id, college_key, title")
+        .eq("campus_id", campusId);
+
+      const collegeKeyToIdMap = new Map(
+        (collegesData ?? []).map((c: any) => [c.college_key, c.id])
+      );
+
+      // Fetch all deans for this campus
+      const { data: deansData } = await supabase
+        .from("users")
+        .select("ismis_id, first_name, last_name, college_id, colleges (college_key, title)")
+        .eq("campus_id", campusId)
+        .eq("office", "dean")
+        .eq("is_active", true);
+
       // Delete existing clearance offices for this clearance
       const { error: deleteError } = await supabase
         .from("clearance_offices")
@@ -715,9 +859,41 @@ export async function updateClearanceCycle(
         throw new Error(`Failed to delete existing offices: ${deleteError.message}`);
       }
 
+      // Expand dean roles - if there's a dean role, create one role per college dean
+      let expandedRoles: typeof validated.roles = [];
+
+      for (const role of validated.roles) {
+        if (role.officeKey === "dean") {
+          // Create a separate role for each college dean
+          for (const dean of deansData ?? []) {
+            if (dean.college_id && dean.colleges) {
+              expandedRoles.push({
+                ...role,
+                headName: `${dean.last_name}, ${dean.first_name}`,
+              });
+            }
+          }
+        } else {
+          expandedRoles.push(role);
+        }
+      }
+
       // Insert new office slots
-      const officeInserts = validated.roles.map((role, index) => {
+      const officeInserts = expandedRoles.map((role, index) => {
         const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
+        
+        // For dean roles, get college_id from the dean's record
+        let collegeId = null;
+        if (role.officeKey === "dean" && role.headName) {
+          // Find the dean by name and get their college_id
+          const dean = deansData?.find((d: any) => 
+            `${d.last_name}, ${d.first_name}` === role.headName
+          );
+          if (dean) {
+            collegeId = dean.college_id;
+          }
+        }
+        
         return {
           clearance_id: validated.id,
           staff_ismis_id: staffId && staffId > 0 ? staffId : null,
@@ -726,6 +902,7 @@ export async function updateClearanceCycle(
           head_name: role.headName?.trim() || null,
           designation_id: role.designationId || null,
           sort_order: index,
+          college_id: collegeId,
         };
       });
 
@@ -741,7 +918,7 @@ export async function updateClearanceCycle(
       // Get all student clearances for this clearance
       const { data: studentClearances, error: scError } = await supabase
         .from("student_clearances")
-        .select("student_clearance_id")
+        .select("student_clearance_id, school_id")
         .eq("clearance_id", validated.id);
 
       if (scError) {
@@ -769,19 +946,77 @@ export async function updateClearanceCycle(
       }
 
       // Create new student clearance statuses for each student-office combination
+      // For dean roles, only assign students whose course matches the dean's college
       const statusInserts: Array<{
         student_clearance_id: number;
         office_id: number;
         status: string;
       }> = [];
 
+      // Fetch student college information for dean assignment
+      const studentSchoolIds = (studentClearances ?? []).map((sc: any) => {
+        return sc.school_id;
+      });
+
+      const { data: studentsData, error: studentsDataError } = await supabase
+        .from("students")
+        .select("school_id, college")
+        .in("school_id", studentSchoolIds);
+
+      if (studentsDataError) {
+        throw new Error(`Failed to fetch student college data: ${studentsDataError.message}`);
+      }
+
+      const studentCollegeMap = new Map(
+        (studentsData ?? []).map((s: any) => [s.school_id, s.college])
+      );
+
+      // Fetch clearance offices with college_id information
+      const { data: clearanceOfficesWithCollege, error: officesWithCollegeError } = await supabase
+        .from("clearance_offices")
+        .select("office_id, office_key, college_id")
+        .eq("clearance_id", validated.id);
+
+      if (officesWithCollegeError) {
+        throw new Error(`Failed to fetch clearance offices: ${officesWithCollegeError.message}`);
+      }
+
+      // Fetch colleges to get college_key for each college_id
+      const { data: allColleges, error: collegesError } = await supabase
+        .from("colleges")
+        .select("id, college_key");
+
+      if (collegesError) {
+        throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
+      }
+
+      const collegeIdToKeyMap = new Map(
+        (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+      );
+
       for (const studentClearance of studentClearances ?? []) {
-        for (const office of newOfficeSlots ?? []) {
-          statusInserts.push({
-            student_clearance_id: studentClearance.student_clearance_id,
-            office_id: office.office_id,
-            status: "pending",
-          });
+        const studentSchoolId = studentClearance.school_id;
+        const studentCollege = studentCollegeMap.get(studentSchoolId) || "";
+
+        for (const office of clearanceOfficesWithCollege ?? []) {
+          // For dean roles, only assign if student's college matches the dean's college
+          if (office.office_key === "dean" && office.college_id) {
+            const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
+            if (studentCollege === deanCollegeKey) {
+              statusInserts.push({
+                student_clearance_id: studentClearance.student_clearance_id,
+                office_id: office.office_id,
+                status: "pending",
+              });
+            }
+          } else {
+            // For non-dean roles, assign all students
+            statusInserts.push({
+              student_clearance_id: studentClearance.student_clearance_id,
+              office_id: office.office_id,
+              status: "pending",
+            });
+          }
         }
       }
 
@@ -948,6 +1183,25 @@ export async function getUsersByOfficeAndDesignation(
     }));
   } catch (error) {
     logServerError("registrar.clearances.getUsersByOfficeAndDesignation", error);
+    throw error;
+  }
+}
+
+export async function getCollegeDeanAssignments(): Promise<Array<{
+  collegeId: number;
+  collegeKey: string;
+  collegeTitle: string;
+  deanIsmisId: number;
+  deanUserId: string;
+  deanFirstName: string;
+  deanLastName: string;
+  deanEmail: string;
+}>> {
+  const campus = await requireRegistrarCampus();
+  try {
+    return await listCollegeDeanAssignmentsDirect(campus);
+  } catch (error) {
+    logServerError("registrar.clearances.getCollegeDeanAssignments", error);
     throw error;
   }
 }

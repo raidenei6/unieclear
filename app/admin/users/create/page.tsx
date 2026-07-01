@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSession, hasRole } from "@/lib/auth";
-import { listDepartmentsDirect, listOfficesDirect, listRanksDirect, listSystemsDirect, listPostgraduateEducationTitlesDirect, listRolesDirect, listDesignationsDirect } from "@/lib/supabase/queries";
+import { listDepartmentsDirect, listOfficesDirect, listRanksDirect, listSystemsDirect, listPostgraduateEducationTitlesDirect, listRolesDirect, listDesignationsDirect, listCollegesDirect } from "@/lib/supabase/queries";
 import { CreateUserPageView } from "./_components/create-user-page-view";
 
 export default async function CreateUserPage() {
@@ -48,11 +48,16 @@ export default async function CreateUserPage() {
   const designations = await listDesignationsDirect();
   const designationOptions = designations
     .filter((d) => d.is_active)
-    .map((d) => ({ 
-      value: String(d.designation_id), 
+    .map((d) => ({
+      value: String(d.designation_id),
       label: d.display_name,
-      key: d.designation_key 
+      key: d.designation_key
     }));
+
+  const colleges = await listCollegesDirect(assignedCampus);
+  const collegeOptions = colleges
+    .filter((c) => c.isActive)
+    .map((c) => ({ value: String(c.id), label: c.title }));
 
   return (
     <CreateUserPageView
@@ -64,6 +69,7 @@ export default async function CreateUserPage() {
       departmentOptions={departmentOptions}
       rankOptions={rankOptions}
       designationOptions={designationOptions}
+      collegeOptions={collegeOptions}
     />
   );
 }

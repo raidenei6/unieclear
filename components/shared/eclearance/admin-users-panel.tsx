@@ -328,6 +328,7 @@ export function AdminUsersPanel({
                       <TableHead className="hidden lg:table-cell">Office</TableHead>
                       <TableHead className="hidden xl:table-cell">REI Sub-Department</TableHead>
                       <TableHead className="hidden xl:table-cell">Department</TableHead>
+                      <TableHead className="hidden xl:table-cell">College</TableHead>
                       <TableHead className="hidden xl:table-cell">Postgraduate Education</TableHead>
                       <TableHead className="hidden lg:table-cell">System Access</TableHead>
                       {!fixedCampus && <TableHead className="hidden md:table-cell">Campus</TableHead>}
@@ -353,6 +354,9 @@ export function AdminUsersPanel({
                         </TableCell>
                         <TableCell className="hidden xl:table-cell">
                           {user.department || "-"}
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell">
+                          {user.college || "-"}
                         </TableCell>
                         <TableCell className="hidden xl:table-cell">
                           {user.postgraduateTitle || "-"}

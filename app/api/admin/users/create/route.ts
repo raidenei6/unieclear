@@ -32,6 +32,7 @@ export async function POST(request: NextRequest) {
       postgraduateEducationId,
       departmentId,
       designationId,
+      collegeId,
     } = body;
 
     // Validate required fields
@@ -219,6 +220,7 @@ export async function POST(request: NextRequest) {
       rei_sub_department: reiSubDepartment || null,
       department_id: departmentId || null,
       postgraduate_education_id: postgraduateEducationId || null,
+      college_id: collegeId || null,
       campus_id: campusId,
       systems: systems || [],
     };

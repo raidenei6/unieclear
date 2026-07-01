@@ -59,6 +59,17 @@ interface CreateClearanceViewProps {
   onSaveTemplate: (name: string, clearanceType: string, roles: ClearanceRoleLine[]) => Promise<{ templateId: number }>;
   onDeleteTemplate: (templateId: number) => Promise<void>;
   onGetUsersByOfficeAndDesignation: (office: string, designationId: number) => Promise<Array<{ userId: string; firstName: string; lastName: string; email: string }>>;
+  collegeDeanAssignments: Array<{
+    collegeId: number;
+    collegeKey: string;
+    collegeTitle: string;
+    deanIsmisId: number;
+    deanUserId: string;
+    deanFirstName: string;
+    deanLastName: string;
+    deanEmail: string;
+  }>;
+  mostRecentTemplate: { id: number; name: string; clearanceType: string; createdAt: string; updatedAt: string } | null;
 }
 
 export function CreateClearanceView({
@@ -77,6 +88,8 @@ export function CreateClearanceView({
   onSaveTemplate,
   onDeleteTemplate,
   onGetUsersByOfficeAndDesignation,
+  collegeDeanAssignments,
+  mostRecentTemplate,
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -92,6 +105,12 @@ export function CreateClearanceView({
     type: string;
     roles: ClearanceRoleLine[];
   }
+
+  // Map colleges to their courses
+  const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
+    "CSM": ["BSCS", "BSHM", "BSES"],
+    "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
+  };
 
   // Initialize state with existing data if in update mode
   const [clearanceSections, setClearanceSections] = useState<ClearanceSection[]>(
@@ -110,8 +129,23 @@ export function CreateClearanceView({
   const [isSaving, setIsSaving] = useState(false);
   const [pendingHeadNameFetch, setPendingHeadNameFetch] = useState<{ sectionId: string; index: number; officeKey: string; designationId: number } | null>(null);
   const [usersByRole, setUsersByRole] = useState<Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>>>({});
+  const [hasAutoLoadedTemplate, setHasAutoLoadedTemplate] = useState(false);
 
   console.log("CreateClearanceView - initialized clearanceSections:", clearanceSections);
+
+  // Auto-load most recent template when creating a new clearance
+  useEffect(() => {
+    if (!isUpdateMode && mostRecentTemplate && !hasAutoLoadedTemplate) {
+      handleLoadSavedTemplate("1", mostRecentTemplate.id);
+      setHasAutoLoadedTemplate(true);
+    }
+  }, [isUpdateMode, mostRecentTemplate, hasAutoLoadedTemplate]);
+
+  // Auto-load saved templates dropdown on mount
+  useEffect(() => {
+    const defaultType = clearanceSections[0]?.type || "internal";
+    handleLoadSavedTemplates(defaultType);
+  }, []);
 
   const loadTemplate = async (sectionId: string, type: string) => {
     try {
@@ -189,9 +223,14 @@ export function CreateClearanceView({
                 if (officeWithHead) {
                   updated.title = officeWithHead.title;
                 }
+                // If dean is selected, clear head name and college to allow selection
+                if (value === "dean") {
+                  updated.headName = "";
+                  // We'll add a college field to track which dean
+                }
               }
-              // If designation is changed, trigger head name fetch
-              if (field === "designationId" && typeof value === "number" && r.officeKey) {
+              // If designation is changed and not dean, trigger head name fetch
+              if (field === "designationId" && typeof value === "number" && r.officeKey && r.officeKey !== "dean") {
                 setPendingHeadNameFetch({ sectionId, index, officeKey: r.officeKey, designationId: value });
               }
               return updated;
@@ -646,20 +685,6 @@ export function CreateClearanceView({
                           />
                         </div>
                         <div>
-                          <label className="block text-xs mb-1">Office</label>
-                          <EditableSelect
-                            value={role.officeKey}
-                            onChange={(value) => handleRoleChange(section.id, index, "officeKey", value)}
-                            options={officesWithHeads.map((o) => ({
-                              value: o.officeKey,
-                              label: o.title,
-                            }))}
-                            placeholder="Select or type office..."
-                            maxVisibleOptions={8}
-                            className="max-w-md"
-                          />
-                        </div>
-                        <div>
                           <label className="block text-xs mb-1">Designation</label>
                           <Select
                             value={role.designationId?.toString() ?? ""}
@@ -675,8 +700,41 @@ export function CreateClearanceView({
                           </Select>
                         </div>
                         <div>
+                          <label className="block text-xs mb-1">Office</label>
+                          <EditableSelect
+                            value={role.officeKey}
+                            onChange={(value) => handleRoleChange(section.id, index, "officeKey", value)}
+                            options={officesWithHeads.map((o) => ({
+                              value: o.officeKey,
+                              label: o.title,
+                            }))}
+                            placeholder="Select or type office..."
+                            maxVisibleOptions={8}
+                            className="max-w-md"
+                          />
+                        </div>
+                        <div>
                           <label className="block text-xs mb-1">Head name (optional)</label>
-                          {role.designationId && role.officeKey && usersByRole[`${section.id}-${index}`] !== undefined ? (
+                          {role.officeKey === "dean" ? (
+                            // For dean roles, show that all deans will be automatically assigned
+                            <div className="space-y-2">
+                              <p className="text-sm text-muted-foreground">
+                                All college deans will be automatically assigned. Students will be matched to their college's dean based on their course.
+                              </p>
+                              {collegeDeanAssignments.length > 0 && (
+                                <div className="text-xs text-muted-foreground">
+                                  {collegeDeanAssignments.map((assignment) => (
+                                    <div key={assignment.collegeId}>
+                                      {assignment.collegeTitle}: {assignment.deanLastName}, {assignment.deanFirstName}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {collegeDeanAssignments.length === 0 && (
+                                <p className="text-xs text-error">No college deans found. Contact admin to assign deans to colleges.</p>
+                              )}
+                            </div>
+                          ) : role.designationId && role.officeKey && usersByRole[`${section.id}-${index}`] !== undefined ? (
                             usersByRole[`${section.id}-${index}`].length > 0 ? (
                               <Select
                                 value={role.headName ?? ""}
