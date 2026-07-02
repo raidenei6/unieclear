@@ -1,7 +1,6 @@
 import { getOfficeSubUserSession } from "@/lib/actions/office-sub-user-auth";
 import { listAssignedStudents } from "@/lib/actions/office-sub-user-approval-actions";
-import { listPositionsDirect } from "@/lib/supabase/queries";
-import { listDepartmentsDirect } from "@/lib/supabase/queries";
+import { listPositionsDirect, listDepartmentsDirect, listExecutiveBoardDirect } from "@/lib/supabase/queries";
 import { SubUserDashboardView } from "./_components/sub-user-dashboard-view";
 
 export default async function OfficeSubUserDashboard() {
@@ -18,6 +17,7 @@ export default async function OfficeSubUserDashboard() {
   const assignedStudents = await listAssignedStudents(session.campus);
   const positions = await listPositionsDirect(session.campus);
   const departments = await listDepartmentsDirect(session.campus);
+  const executiveBoardMembers = await listExecutiveBoardDirect(session.subUserId);
 
   return (
     <SubUserDashboardView
@@ -26,6 +26,7 @@ export default async function OfficeSubUserDashboard() {
       positions={positions}
       departments={departments}
       session={session}
+      executiveBoardMembers={executiveBoardMembers}
     />
   );
 }

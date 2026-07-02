@@ -23,6 +23,8 @@ interface ExecutiveBoardMember {
   email: string;
   ismisId: string;
   isActive: boolean;
+  organization?: string;
+  department?: string;
 }
 
 interface PositionOption {
@@ -40,10 +42,20 @@ interface OrganizationOption {
   isActive: boolean;
 }
 
+interface DepartmentOption {
+  id: number;
+  departmentKey: string;
+  title: string;
+  isActive: boolean;
+  sortOrder: number;
+  collegeId?: number | null;
+}
+
 interface ExecutiveBoardViewProps {
   initialMembers: ExecutiveBoardMember[];
   positionOptions: PositionOption[];
   organizationOptions: OrganizationOption[];
+  departmentOptions: DepartmentOption[];
   onCreateMember: (data: any) => Promise<{ message: string }>;
   onUpdateMember: (id: number, data: any) => Promise<{ message: string }>;
   onDeleteMember: (id: number) => Promise<{ message: string }>;
@@ -53,6 +65,7 @@ export function ExecutiveBoardView({
   initialMembers,
   positionOptions,
   organizationOptions,
+  departmentOptions,
   onCreateMember,
   onUpdateMember,
   onDeleteMember,
@@ -70,9 +83,11 @@ export function ExecutiveBoardView({
     ismisId: "",
     password: "",
     organizationId: "",
+    departmentId: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const activePositions = positionOptions.filter((p) => p.isActive);
 
@@ -120,6 +135,8 @@ export function ExecutiveBoardView({
       return;
     }
 
+    setSubmitError(null);
+
     startTransition(async () => {
       try {
         if (editingMember) {
@@ -138,12 +155,13 @@ export function ExecutiveBoardView({
           ismisId: "",
           password: "",
           organizationId: "",
+          departmentId: "",
         });
         // Refresh the page to get updated data
         window.location.reload();
       } catch (error) {
         console.error("Failed to save executive board member:", error);
-        alert(error instanceof Error ? error.message : "Failed to save executive board member");
+        setSubmitError(error instanceof Error ? error.message : "Failed to save executive board member");
       }
     });
   };
@@ -167,6 +185,7 @@ export function ExecutiveBoardView({
       ismisId: member.ismisId,
       password: "",
       organizationId: "",
+      departmentId: "",
     });
     setIsModalOpen(true);
   };
@@ -221,6 +240,8 @@ export function ExecutiveBoardView({
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>ISMIS ID</TableHead>
+                  <TableHead>Organization</TableHead>
+                  <TableHead>Department</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -232,6 +253,8 @@ export function ExecutiveBoardView({
                     <TableCell>{member.name}</TableCell>
                     <TableCell>{member.email}</TableCell>
                     <TableCell>{member.ismisId}</TableCell>
+                    <TableCell>{member.organization || "-"}</TableCell>
+                    <TableCell>{member.department || "-"}</TableCell>
                     <TableCell>
                       <span
                         className={`px-2 py-1 rounded-full text-xs ${
@@ -280,6 +303,11 @@ export function ExecutiveBoardView({
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {submitError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg">
+                    <p className="text-sm text-red-800">{submitError}</p>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium mb-2">
@@ -410,6 +438,31 @@ export function ExecutiveBoardView({
                       <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
                     )}
                   </div>
+
+                  {/* Show department dropdown only when position = Governor and organization = SSG */}
+                  {formData.position === "Governor" && 
+                   organizationOptions.find(o => String(o.id) === formData.organizationId)?.organizationCode === "SSG" && (
+                    <div className="md:col-span-2">
+                      <label className="block text-sm font-medium mb-2">
+                        Department (Optional)
+                      </label>
+                      <Select
+                        value={formData.departmentId}
+                        onChange={(e) => handleChange("departmentId", e.target.value)}
+                        className={errors.departmentId ? "border-destructive" : ""}
+                      >
+                        <option value="">Select department</option>
+                        {departmentOptions.filter(d => d.isActive).map((dept) => (
+                          <option key={dept.id} value={String(dept.id)}>
+                            {dept.title}
+                          </option>
+                        ))}
+                      </Select>
+                      {errors.departmentId && (
+                        <p className="text-sm text-destructive mt-1">{errors.departmentId}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-4 pt-4">
@@ -433,6 +486,7 @@ export function ExecutiveBoardView({
                         ismisId: "",
                         password: "",
                         organizationId: "",
+                        departmentId: "",
                       });
                     }}
                   >

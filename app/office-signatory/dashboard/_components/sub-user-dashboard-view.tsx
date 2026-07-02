@@ -63,6 +63,16 @@ interface SubUserDashboardViewProps {
     campus: string;
     officeKey: string;
   };
+  executiveBoardMembers?: Array<{
+    id: number;
+    position: string;
+    name: string;
+    email: string;
+    ismisId: string;
+    isActive: boolean;
+    organization?: string;
+    department?: string;
+  }>;
 }
 
 export function SubUserDashboardView({
@@ -71,6 +81,7 @@ export function SubUserDashboardView({
   positions,
   departments,
   session,
+  executiveBoardMembers,
 }: SubUserDashboardViewProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedStudent, setSelectedStudent] = useState<AssignedStudent | null>(null);
@@ -86,13 +97,7 @@ export function SubUserDashboardView({
   const [flagRemarks, setFlagRemarks] = useState("");
   const [showBulkFlagModal, setShowBulkFlagModal] = useState(false);
   const [executiveDetails, setExecutiveDetails] = useState({
-    ismisId: "",
-    email: "",
-    firstName: "",
-    lastName: "",
-    middleName: "",
-    position: "",
-    course: "",
+    boardMemberId: "",
   });
   const [executiveDetailsErrors, setExecutiveDetailsErrors] = useState<Record<string, string>>({});
   const [showAssignGovernorModal, setShowAssignGovernorModal] = useState(false);
@@ -592,122 +597,28 @@ export function SubUserDashboardView({
 
                 {bulkAssignAction === "assign" && (
                   <div className="border-t pt-4 mt-4">
-                    <h3 className="font-semibold mb-3">Executive Board Member Details</h3>
+                    <h3 className="font-semibold mb-3">Select Executive Board Member</h3>
                     <p className="text-sm text-muted-foreground mb-4">
-                      Enter the details of the executive board member who will review these students. They will receive a magic link via email to auto-login.
+                      Select an executive board member who will review these students.
                     </p>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          ISMIS ID <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          value={executiveDetails.ismisId}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, ismisId: e.target.value })}
-                          placeholder="Enter ISMIS ID"
-                          className={executiveDetailsErrors.ismisId ? "border-destructive" : ""}
-                        />
-                        {executiveDetailsErrors.ismisId && (
-                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.ismisId}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          Email <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          type="email"
-                          value={executiveDetails.email}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, email: e.target.value })}
-                          placeholder="Enter email address"
-                          className={executiveDetailsErrors.email ? "border-destructive" : ""}
-                        />
-                        {executiveDetailsErrors.email && (
-                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.email}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          First Name <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          value={executiveDetails.firstName}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, firstName: e.target.value })}
-                          placeholder="Enter first name"
-                          className={executiveDetailsErrors.firstName ? "border-destructive" : ""}
-                          style={{ textTransform: 'capitalize' }}
-                        />
-                        {executiveDetailsErrors.firstName && (
-                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.firstName}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          Last Name <span className="text-destructive">*</span>
-                        </label>
-                        <Input
-                          value={executiveDetails.lastName}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, lastName: e.target.value })}
-                          placeholder="Enter last name"
-                          className={executiveDetailsErrors.lastName ? "border-destructive" : ""}
-                          style={{ textTransform: 'capitalize' }}
-                        />
-                        {executiveDetailsErrors.lastName && (
-                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.lastName}</p>
-                        )}
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          Middle Name (Optional)
-                        </label>
-                        <Input
-                          value={executiveDetails.middleName}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, middleName: e.target.value })}
-                          placeholder="Enter middle name"
-                          style={{ textTransform: 'capitalize' }}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium mb-2">
-                          Position <span className="text-destructive">*</span>
-                        </label>
-                        <Select
-                          value={executiveDetails.position}
-                          onChange={(e) => setExecutiveDetails({ ...executiveDetails, position: e.target.value })}
-                          className={executiveDetailsErrors.position ? "border-destructive" : ""}
-                        >
-                          <option value="">Select a position</option>
-                          {positions.filter(p => p.isActive).map((position) => (
-                            <option key={position.id} value={position.title}>
-                              {position.title}
-                            </option>
-                          ))}
-                        </Select>
-                        {executiveDetailsErrors.position && (
-                          <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.position}</p>
-                        )}
-                      </div>
-                      {executiveDetails.position === "Governor" && departments && (
-                        <div className="md:col-span-2">
-                          <label className="block text-sm font-medium mb-2">
-                            Course <span className="text-destructive">*</span>
-                          </label>
-                          <Select
-                            value={executiveDetails.course}
-                            onChange={(e) => setExecutiveDetails({ ...executiveDetails, course: e.target.value })}
-                            className={executiveDetailsErrors.course ? "border-destructive" : ""}
-                          >
-                            <option value="">Select a course</option>
-                            {departments.map((dept) => (
-                              <option key={dept.id} value={dept.title}>
-                                {dept.title}
-                              </option>
-                            ))}
-                          </Select>
-                          {executiveDetailsErrors.course && (
-                            <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.course}</p>
-                          )}
-                        </div>
+                    <div>
+                      <label className="block text-sm font-medium mb-2">
+                        Executive Board Member <span className="text-destructive">*</span>
+                      </label>
+                      <Select
+                        value={executiveDetails.boardMemberId}
+                        onChange={(e) => setExecutiveDetails({ ...executiveDetails, boardMemberId: e.target.value })}
+                        className={executiveDetailsErrors.boardMemberId ? "border-destructive" : ""}
+                      >
+                        <option value="">Select executive board member</option>
+                        {executiveBoardMembers?.filter(m => m.isActive).map((member) => (
+                          <option key={member.id} value={String(member.id)}>
+                            {member.position} - {member.name} ({member.organization || 'N/A'}{member.department ? ` - ${member.department}` : ''})
+                          </option>
+                        ))}
+                      </Select>
+                      {executiveDetailsErrors.boardMemberId && (
+                        <p className="text-sm text-destructive mt-1">{executiveDetailsErrors.boardMemberId}</p>
                       )}
                     </div>
                   </div>
@@ -719,13 +630,7 @@ export function SubUserDashboardView({
                       if (bulkAssignAction === "assign") {
                         // Validate executive details
                         const errors: Record<string, string> = {};
-                        if (!executiveDetails.ismisId.trim()) errors.ismisId = "ISMIS ID is required";
-                        if (!executiveDetails.email.trim()) errors.email = "Email is required";
-                        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(executiveDetails.email)) errors.email = "Invalid email format";
-                        if (!executiveDetails.firstName.trim()) errors.firstName = "First name is required";
-                        if (!executiveDetails.lastName.trim()) errors.lastName = "Last name is required";
-                        if (!executiveDetails.position.trim()) errors.position = "Position is required";
-                        if (executiveDetails.position === "Governor" && !executiveDetails.course.trim()) errors.course = "Course is required when position is Governor";
+                        if (!executiveDetails.boardMemberId.trim()) errors.boardMemberId = "Executive board member is required";
 
                         if (Object.keys(errors).length > 0) {
                           setExecutiveDetailsErrors(errors);
@@ -753,13 +658,7 @@ export function SubUserDashboardView({
                           }
                           setShowBulkAssignModal(false);
                           setExecutiveDetails({
-                            ismisId: "",
-                            email: "",
-                            firstName: "",
-                            lastName: "",
-                            middleName: "",
-                            position: "",
-                            course: "",
+                            boardMemberId: "",
                           });
                           window.location.reload();
                         } catch (error) {
@@ -779,13 +678,7 @@ export function SubUserDashboardView({
                     onClick={() => {
                       setShowBulkAssignModal(false);
                       setExecutiveDetails({
-                        ismisId: "",
-                        email: "",
-                        firstName: "",
-                        lastName: "",
-                        middleName: "",
-                        position: "",
-                        course: "",
+                        boardMemberId: "",
                       });
                       setExecutiveDetailsErrors({});
                     }}

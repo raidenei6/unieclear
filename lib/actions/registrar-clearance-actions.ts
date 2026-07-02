@@ -1113,51 +1113,71 @@ export async function setClearanceCycleStatus(
     }
 
     // If closing the clearance, clear all sub-user and executive board assignments
+    // for ALL clearances in the same school year and semester
     if (!active) {
-      // Get all student clearances for this clearance
-      const { data: studentClearances } = await supabase
-        .from("student_clearances")
-        .select("student_clearance_id")
-        .eq("clearance_id", clearanceId);
+      // Get all clearances with the same school year and semester
+      const { data: allClearances } = await supabase
+        .from("clearances")
+        .select("clearance_id")
+        .eq("campus_id", campusId)
+        .eq("school_year", targetClearance.school_year)
+        .eq("semester", targetClearance.semester);
 
-      if (studentClearances && studentClearances.length > 0) {
-        const studentClearanceIds = studentClearances.map(sc => sc.student_clearance_id);
+      if (allClearances && allClearances.length > 0) {
+        const clearanceIds = allClearances.map(c => c.clearance_id);
 
-        // Get all student clearance statuses for these student clearances
-        const { data: studentStatuses } = await supabase
-          .from("student_clearance_statuses")
-          .select("id")
-          .in("student_clearance_id", studentClearanceIds);
+        // Get all student clearances for all these clearances
+        const { data: studentClearances } = await supabase
+          .from("student_clearances")
+          .select("student_clearance_id")
+          .in("clearance_id", clearanceIds);
 
-        if (studentStatuses && studentStatuses.length > 0) {
-          const statusIds = studentStatuses.map(s => s.id);
+        if (studentClearances && studentClearances.length > 0) {
+          const studentClearanceIds = studentClearances.map(sc => sc.student_clearance_id);
 
-          // Clear sub-user assignments
-          await supabase
+          // Get all student clearance statuses for these student clearances
+          const { data: studentStatuses } = await supabase
             .from("student_clearance_statuses")
-            .update({
-              assigned_sub_user_id: null,
-              sub_user_approved_at: null,
-              sub_user_approved_by: null,
-              sub_user_approval_remarks: null,
-            })
-            .in("id", statusIds);
+            .select("id")
+            .in("student_clearance_id", studentClearanceIds);
 
-          // Clear executive board assignments
-          await supabase
-            .from("student_clearance_statuses")
-            .update({
-              executive_board_assigned_at: null,
-              executive_board_approved_at: null,
-              executive_board_approval_remarks: null,
-            })
-            .in("id", statusIds);
+          if (studentStatuses && studentStatuses.length > 0) {
+            const statusIds = studentStatuses.map(s => s.id);
 
-          // Clear student government sub-user assignments
-          await supabase
-            .from("student_clearance_status_assignments")
-            .delete()
-            .in("clearance_status_id", statusIds);
+            // Clear sub-user assignments
+            await supabase
+              .from("student_clearance_statuses")
+              .update({
+                assigned_sub_user_id: null,
+                sub_user_approved_at: null,
+                sub_user_approved_by: null,
+                sub_user_approval_remarks: null,
+              })
+              .in("id", statusIds);
+
+            // Clear executive board assignments
+            await supabase
+              .from("student_clearance_statuses")
+              .update({
+                executive_board_assigned_at: null,
+                executive_board_approved_at: null,
+                executive_board_approval_remarks: null,
+              })
+              .in("id", statusIds);
+
+            // Clear student government sub-user assignments
+            console.log("Deleting student_sub_user_assignments for statusIds:", statusIds);
+            const { error: deleteError } = await supabase
+              .from("student_sub_user_assignments")
+              .delete()
+              .in("student_clearance_status_id", statusIds);
+            
+            if (deleteError) {
+              console.error("Error deleting student_sub_user_assignments:", deleteError);
+            } else {
+              console.log("Successfully deleted student_sub_user_assignments");
+            }
+          }
         }
       }
     }
@@ -1252,9 +1272,9 @@ export async function deactivateAllClearances(): Promise<void> {
 
           // Clear student government sub-user assignments
           await supabase
-            .from("student_clearance_status_assignments")
+            .from("student_sub_user_assignments")
             .delete()
-            .in("clearance_status_id", statusIds);
+            .in("student_clearance_status_id", statusIds);
         }
       }
     }

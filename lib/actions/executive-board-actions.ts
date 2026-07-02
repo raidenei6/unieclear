@@ -15,6 +15,8 @@ const CreateExecutiveBoardMemberSchema = z.object({
   email: z.string().email("Invalid email format"),
   ismisId: z.string().min(1, "ISMIS ID is required"),
   password: z.string().min(8, "Password must be at least 8 characters").max(20, "Password must be at most 20 characters"),
+  organizationId: z.string().optional(),
+  departmentId: z.string().optional(),
 });
 
 const UpdateExecutiveBoardMemberSchema = z.object({
@@ -25,6 +27,8 @@ const UpdateExecutiveBoardMemberSchema = z.object({
   email: z.string().email("Invalid email format"),
   ismisId: z.string().min(1, "ISMIS ID is required"),
   password: z.string().optional(),
+  organizationId: z.string().optional(),
+  departmentId: z.string().optional(),
 });
 
 export async function createExecutiveBoardMember(
@@ -59,19 +63,33 @@ export async function createExecutiveBoardMember(
     const hashedPassword = await bcrypt.hash(validated.password, 10);
 
     // Insert into executive_board table
+    const insertData: any = {
+      organization_id: subUser.organization_id,
+      position: validated.position,
+      first_name: validated.firstName,
+      last_name: validated.lastName,
+      middle_name: validated.middleName || null,
+      email: validated.email,
+      ismis_id: validated.ismisId,
+      password: hashedPassword,
+      created_by: session.uid || '',
+    };
+
+    // Add organization_id if provided (overrides the session organization)
+    if (validated.organizationId && validated.organizationId.trim()) {
+      insertData.organization_id = parseInt(validated.organizationId);
+    }
+
+    // Add department_id if provided
+    if (validated.departmentId && validated.departmentId.trim()) {
+      insertData.department_id = parseInt(validated.departmentId);
+    }
+
+    console.log("Creating executive board member with data:", insertData);
+
     const { error: insertError } = await supabase
       .from("executive_board")
-      .insert({
-        organization_id: subUser.organization_id,
-        position: validated.position,
-        first_name: validated.firstName,
-        last_name: validated.lastName,
-        middle_name: validated.middleName || null,
-        email: validated.email,
-        ismis_id: validated.ismisId,
-        password: hashedPassword,
-        created_by: session.uid || '',
-      });
+      .insert(insertData);
 
     if (insertError) {
       throw new Error(`Failed to create executive board member: ${insertError.message}`);
@@ -133,6 +151,16 @@ export async function updateExecutiveBoardMember(
     if (validated.password && validated.password.trim()) {
       const hashedPassword = await bcrypt.hash(validated.password, 10);
       updateData.password = hashedPassword;
+    }
+
+    // Add organization_id if provided
+    if (validated.organizationId && validated.organizationId.trim()) {
+      updateData.organization_id = parseInt(validated.organizationId);
+    }
+
+    // Add department_id if provided
+    if (validated.departmentId && validated.departmentId.trim()) {
+      updateData.department_id = parseInt(validated.departmentId);
     }
 
     // Update executive_board table

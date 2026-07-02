@@ -400,7 +400,8 @@ export async function listAssignedStudentsForExecutiveBoard(
           clearances (
             school_year,
             semester,
-            clearance_type
+            clearance_type,
+            status
           )
         )
       `)
@@ -414,8 +415,17 @@ export async function listAssignedStudentsForExecutiveBoard(
       return [];
     }
 
+    // Filter out statuses from closed clearances
+    const filteredStatuses = statuses.filter((s: any) => 
+      s.student_clearances?.clearances?.status === "open"
+    );
+
+    if (filteredStatuses.length === 0) {
+      return [];
+    }
+
     // Get student details
-    const schoolIds = statuses.map((s: any) => s.student_clearances?.school_id).filter(Boolean);
+    const schoolIds = filteredStatuses.map((s: any) => s.student_clearances?.school_id).filter(Boolean);
     const { data: students, error: studentsError } = await supabase
       .from("students")
       .select("school_id, first_name, last_name, course, year_level")

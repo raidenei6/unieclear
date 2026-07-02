@@ -331,13 +331,7 @@ const BulkAssignToExecutiveBoardSchema = z.object({
   statusIds: z.array(z.number()),
   assign: z.boolean(),
   executiveDetails: z.object({
-    ismisId: z.string().min(1, "ISMIS ID is required"),
-    email: z.string().email("Invalid email format"),
-    firstName: z.string().min(1, "First name is required"),
-    lastName: z.string().min(1, "Last name is required"),
-    middleName: z.string().optional(),
-    position: z.string().min(1, "Position is required"),
-    course: z.string().optional(),
+    boardMemberId: z.string().min(1, "Executive board member is required"),
   }).optional(),
 });
 
@@ -559,72 +553,10 @@ export async function bulkAssignToExecutiveBoard(
 
     let executiveBoardMemberId: number | null = null;
 
-    // If assigning with executive details, create or update the executive board member (once)
+    // If assigning with executive details, use the selected board member ID
     if (validated.assign && validated.executiveDetails) {
       const execDetails = validated.executiveDetails;
-
-      // Check if executive already exists by organization + position
-      const { data: existingExecutive } = await supabase
-        .from("executive_board")
-        .select("board_member_id")
-        .eq("position", execDetails.position)
-        .eq("organization_id", subUser.organization_id)
-        .single();
-
-      if (existingExecutive) {
-        // Update existing executive
-        const { error: updateError } = await supabase
-          .from("executive_board")
-          .update({
-            ismis_id: execDetails.ismisId,
-            email: execDetails.email,
-            first_name: execDetails.firstName,
-            last_name: execDetails.lastName,
-            middle_name: execDetails.middleName || null,
-            is_active: true,
-          })
-          .eq("board_member_id", existingExecutive.board_member_id);
-
-        if (updateError) {
-          throw new Error(`Failed to update executive board member: ${updateError.message}`);
-        }
-
-        executiveBoardMemberId = existingExecutive.board_member_id;
-      } else {
-        // Create new executive board member with a default password
-        const defaultPassword = "BisuEclearance2024"; // Default password for auto-login
-        const hashedPassword = await bcrypt.hash(defaultPassword, 10);
-
-        const { data: newExecutive, error: insertError } = await supabase
-          .from("executive_board")
-          .insert({
-            organization_id: subUser.organization_id,
-            ismis_id: execDetails.ismisId,
-            email: execDetails.email,
-            first_name: execDetails.firstName,
-            last_name: execDetails.lastName,
-            middle_name: execDetails.middleName || null,
-            position: execDetails.position,
-            password: hashedPassword,
-            is_active: true,
-            created_by: session.uid || '',
-          })
-          .select("board_member_id")
-          .single();
-
-        if (insertError || !newExecutive) {
-          throw new Error(`Failed to create executive board member: ${insertError?.message}`);
-        }
-
-        executiveBoardMemberId = newExecutive.board_member_id;
-      }
-
-      // Log course information for Governor position
-      if (execDetails.position === "Governor" && execDetails.course) {
-        console.log(`Governor assigned with course: ${execDetails.course}`);
-        // Note: Course information is logged but not stored in executive_board table
-        // Future enhancement: Add course column to executive_board table if needed
-      }
+      executiveBoardMemberId = parseInt(execDetails.boardMemberId);
     }
 
     // Bulk update the executive board assignment for all students
@@ -644,23 +576,31 @@ export async function bulkAssignToExecutiveBoard(
     }
 
     // Send only one email if assigning
-    if (validated.assign && executiveBoardMemberId && validated.executiveDetails) {
+    if (validated.assign && executiveBoardMemberId) {
       try {
-        const execDetails = validated.executiveDetails;
-        const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, execDetails.email);
-        const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
-        const executiveName = `${execDetails.lastName}, ${execDetails.firstName}`;
-        const studentCount = validated.statusIds.length;
-        const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(
-          magicLinkUrl,
-          executiveName,
-          `${studentCount} student${studentCount > 1 ? 's' : ''}`
-        );
-        await sendEmail({
-          to: execDetails.email,
-          subject: "BISU E-Clearance - Students Assigned for Executive Board Review",
-          html: emailHtml,
-        });
+        // Fetch executive board member details
+        const { data: executiveMember } = await supabase
+          .from("executive_board")
+          .select("email, first_name, last_name")
+          .eq("board_member_id", executiveBoardMemberId)
+          .single();
+
+        if (executiveMember) {
+          const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, executiveMember.email);
+          const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
+          const executiveName = `${executiveMember.last_name}, ${executiveMember.first_name}`;
+          const studentCount = validated.statusIds.length;
+          const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(
+            magicLinkUrl,
+            executiveName,
+            `${studentCount} student${studentCount > 1 ? 's' : ''}`
+          );
+          await sendEmail({
+            to: executiveMember.email,
+            subject: "BISU E-Clearance - Students Assigned for Executive Board Review",
+            html: emailHtml,
+          });
+        }
       } catch (emailError) {
         console.error("Failed to send email to executive:", emailError);
         // Don't fail the assignment if email fails
@@ -740,7 +680,8 @@ export async function listAssignedStudents(
               clearances (
                 school_year,
                 semester,
-                clearance_type
+                clearance_type,
+                status
               )
             )
           )
@@ -751,12 +692,33 @@ export async function listAssignedStudents(
         throw new Error(`Failed to fetch assigned students: ${assignmentsError.message}`);
       }
 
+      console.log("Total assignments found for sub-user:", assignments?.length);
+      console.log("Assignments with clearance status:", assignments?.map((a: any) => ({
+        clearanceStatus: a.student_clearance_statuses?.student_clearances?.clearances?.status,
+        studentId: a.student_clearance_statuses?.student_clearances?.school_id,
+        assignmentId: a.assignment_id,
+        studentClearanceStatusId: a.student_clearance_status_id
+      })));
+
       if (!assignments || assignments.length === 0) {
+        console.log("No assignments found, returning empty array");
+        return [];
+      }
+
+      // Filter out assignments from closed clearances
+      const filteredAssignments = assignments.filter((a: any) => 
+        a.student_clearance_statuses?.student_clearances?.clearances?.status === "open"
+      );
+
+      console.log("Filtered assignments (open clearances only):", filteredAssignments.length);
+
+      if (filteredAssignments.length === 0) {
+        console.log("No assignments for open clearances, returning empty array");
         return [];
       }
 
       // Map assignments to statuses format
-      statuses = assignments.map((a: any) => ({
+      statuses = filteredAssignments.map((a: any) => ({
         id: a.student_clearance_statuses.id,
         assignment_id: a.assignment_id,
         sub_user_approved_at: a.approved_at,
@@ -790,7 +752,8 @@ export async function listAssignedStudents(
               clearances (
                 school_year,
                 semester,
-                clearance_type
+                clearance_type,
+                status
               )
             )
           )
@@ -802,19 +765,26 @@ export async function listAssignedStudents(
       }
 
       if (assignments && assignments.length > 0) {
-        // Map assignments to statuses format
-        statuses = assignments.map((a: any) => ({
-          id: a.student_clearance_statuses.id,
-          assignment_id: a.assignment_id,
-          sub_user_approved_at: a.approved_at,
-          sub_user_approval_remarks: a.approval_remarks,
-          executive_board_assigned_at: a.student_clearance_statuses.executive_board_assigned_at,
-          executive_board_approved_at: a.student_clearance_statuses.executive_board_approved_at,
-          executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
-          flagged_at: a.student_clearance_statuses.flagged_at,
-          flagged_remarks: a.student_clearance_statuses.flagged_remarks,
-          student_clearances: a.student_clearance_statuses.student_clearances,
-        }));
+        // Filter out assignments from closed clearances
+        const filteredAssignments = assignments.filter((a: any) => 
+          a.student_clearance_statuses?.student_clearances?.clearances?.status === "open"
+        );
+
+        if (filteredAssignments.length > 0) {
+          // Map assignments to statuses format
+          statuses = filteredAssignments.map((a: any) => ({
+            id: a.student_clearance_statuses.id,
+            assignment_id: a.assignment_id,
+            sub_user_approved_at: a.approved_at,
+            sub_user_approval_remarks: a.approval_remarks,
+            executive_board_assigned_at: a.student_clearance_statuses.executive_board_assigned_at,
+            executive_board_approved_at: a.student_clearance_statuses.executive_board_approved_at,
+            executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
+            flagged_at: a.student_clearance_statuses.flagged_at,
+            flagged_remarks: a.student_clearance_statuses.flagged_remarks,
+            student_clearances: a.student_clearance_statuses.student_clearances,
+          }));
+        }
       } else {
         // Fallback to legacy student_clearance_statuses
         const { data: legacyStatuses, error: statusesError } = await supabase
@@ -834,7 +804,8 @@ export async function listAssignedStudents(
               clearances (
                 school_year,
                 semester,
-                clearance_type
+                clearance_type,
+                status
               )
             )
           `)
@@ -848,7 +819,16 @@ export async function listAssignedStudents(
           return [];
         }
 
-        statuses = legacyStatuses.map((s: any) => ({
+        // Filter out statuses from closed clearances
+        const filteredLegacyStatuses = legacyStatuses.filter((s: any) => 
+          s.student_clearances?.clearances?.status === "open"
+        );
+
+        if (filteredLegacyStatuses.length === 0) {
+          return [];
+        }
+
+        statuses = filteredLegacyStatuses.map((s: any) => ({
           ...s,
           assignment_id: null,
         }));

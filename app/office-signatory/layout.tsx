@@ -3,6 +3,7 @@ import { RoleShell } from "@/components/shared/eclearance/role-shell";
 import { getOfficeSubUserSession } from "@/lib/actions/office-sub-user-auth";
 import { logoutOfficeSubUser } from "@/lib/actions/office-sub-user-auth";
 import { ROLES } from "@/lib/constants";
+import { listOfficeClearancesDirect } from "@/lib/supabase/queries";
 
 export default async function OfficeSubUserLayout({
   children,
@@ -13,6 +14,18 @@ export default async function OfficeSubUserLayout({
 
   if (!session) {
     redirect("/signatory");
+  }
+
+  // Fetch clearance data for office sub-users
+  let clearances: Array<{ clearanceId: number; schoolYear: string; semester: string; clearanceType: string }> | undefined;
+  let currentClearanceId: number | undefined;
+
+  try {
+    const officeClearances = await listOfficeClearancesDirect(session.campus, session.office);
+    clearances = officeClearances;
+    currentClearanceId = clearances && clearances.length > 0 ? clearances[0].clearanceId : undefined;
+  } catch (error) {
+    console.warn("Failed to fetch office clearance data for sub-user:", error);
   }
 
   // Format office key to be more readable
@@ -50,8 +63,8 @@ export default async function OfficeSubUserLayout({
       designation={formatDesignation()}
       organization={session.organization}
       onSignOut={logoutOfficeSubUser}
-      clearances={undefined}
-      currentClearanceId={undefined}
+      clearances={clearances}
+      currentClearanceId={currentClearanceId}
       availablePeriods={undefined}
     >
       {children}

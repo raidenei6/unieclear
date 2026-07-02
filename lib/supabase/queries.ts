@@ -340,6 +340,8 @@ export async function listExecutiveBoardDirect(subUserId: number): Promise<
     email: string;
     ismisId: string;
     isActive: boolean;
+    organization?: string;
+    department?: string;
   }>
 > {
   const supabase = createAdminClient();
@@ -358,14 +360,25 @@ export async function listExecutiveBoardDirect(subUserId: number): Promise<
     return [];
   }
 
-  // Fetch executive board members for the organization
+  // Fetch executive board members for the organization with organization and department info
   const { data: boardMembers } = await supabase
     .from("executive_board")
-    .select("board_member_id, position, first_name, last_name, middle_name, email, ismis_id, is_active")
+    .select(`
+      board_member_id,
+      position,
+      first_name,
+      last_name,
+      middle_name,
+      email,
+      ismis_id,
+      is_active,
+      organizations (title),
+      departments (title)
+    `)
     .eq("organization_id", subUser.organization_id)
     .order("position", { ascending: true });
 
-  const members = (boardMembers || []).map((member) => {
+  const members = (boardMembers || []).map((member: any) => {
     const middleName = member.middle_name ? ` (${member.middle_name})` : "";
     const fullName = `${member.last_name}, ${member.first_name}${middleName}`;
 
@@ -376,6 +389,8 @@ export async function listExecutiveBoardDirect(subUserId: number): Promise<
       email: member.email,
       ismisId: member.ismis_id,
       isActive: member.is_active,
+      organization: member.organizations?.title,
+      department: member.departments?.title,
     };
   });
 
