@@ -119,7 +119,7 @@ export async function loginOfficeSubUser(
     return { success: false, message: "An error occurred during login" };
   }
 
-  redirect("/office-sub-user/dashboard");
+  redirect("/office-signatory/dashboard");
 }
 
 export async function getOfficeSubUserSession() {

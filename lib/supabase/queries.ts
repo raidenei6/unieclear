@@ -1036,7 +1036,11 @@ export async function listMonitoringStudentsDirect(
         countersign_status,
         countersigned_at,
         countersigned_by,
-        countersign_remarks
+        countersign_remarks,
+        flagged_at,
+        flagged_remarks,
+        executive_board_flagged_at,
+        executive_board_flagged_remarks
       )
     `)
     .in("clearance_id", clearanceIds);
@@ -1143,15 +1147,19 @@ export async function listMonitoringStudentsDirect(
         officeId: s.office_id,
         officeKey: officeInfo?.officeKey ?? "",
         officeName: officeInfo?.officeName ?? "Unknown Office",
-        status: s.status === "cleared" ? "Cleared" :
+        status: (s.status === "cleared" ? "Cleared" :
                 s.status === "not_cleared" ? "Not Cleared" :
-                s.status === "hold" ? "Hold" : "Pending",
+                s.status === "hold" ? "Hold" : "Pending") as "Cleared" | "Not Cleared" | "Hold" | "Pending",
         clearedAt: s.cleared_at,
         remarks: s.remarks,
         countersignStatus: s.countersign_status,
         countersignedAt: s.countersigned_at,
         countersignedBy: s.countersigned_by,
         countersignRemarks: s.countersign_remarks,
+        flaggedAt: s.flagged_at,
+        flaggedRemarks: s.flagged_remarks,
+        executiveFlaggedAt: s.executive_board_flagged_at,
+        executiveFlaggedRemarks: s.executive_board_flagged_remarks,
       };
     });
 
@@ -2076,6 +2084,32 @@ export async function listOfficeEvaluationsDirect(
       const orgCode = subUserData?.organizationId ? orgMap.get(subUserData.organizationId) : null;
       const positionTitle = subUserData?.positionId ? positionMap.get(subUserData.positionId) : null;
 
+      // Check if there are new assignments in student_sub_user_assignments
+      // If so, use the first assignment's data for the single assignment display
+      let assignedSubUserId = status.assigned_sub_user_id;
+      let subUserApprovedAt = status.sub_user_approved_at;
+      let subUserApprovedBy = status.sub_user_approved_by;
+      let subUserApprovalRemarks = status.sub_user_approval_remarks;
+      let assignedSubUserName = subUserData?.name || null;
+      let assignedSubUserOrganization = orgCode || null;
+      let assignedSubUserPosition = positionTitle || null;
+
+      // If no legacy assignment but there are new assignments, use the first one
+      if (!assignedSubUserId && subUserAssignments && subUserAssignments.length > 0) {
+        const firstAssignment = subUserAssignments[0];
+        assignedSubUserId = firstAssignment.subUserId;
+        subUserApprovedAt = firstAssignment.approvedAt;
+        subUserApprovedBy = firstAssignment.approvedBy;
+        subUserApprovalRemarks = firstAssignment.approvalRemarks;
+        assignedSubUserName = firstAssignment.subUserName;
+        // Get organization for the first assignment
+        const assignmentSubUserData = subUserMap.get(firstAssignment.subUserId);
+        if (assignmentSubUserData?.organizationId) {
+          assignedSubUserOrganization = orgMap.get(assignmentSubUserData.organizationId) || null;
+        }
+        assignedSubUserPosition = firstAssignment.positionTitle || null;
+      }
+
       return {
         id: Number(status.id),
         studentId: String(student.school_id),
@@ -2088,13 +2122,13 @@ export async function listOfficeEvaluationsDirect(
         countersignStatus: status.countersign_status,
         countersignedAt: status.countersigned_at,
         countersignRemarks: status.countersign_remarks,
-        assignedSubUserId: status.assigned_sub_user_id,
-        subUserApprovedAt: status.sub_user_approved_at,
-        subUserApprovedBy: status.sub_user_approved_by,
-        subUserApprovalRemarks: status.sub_user_approval_remarks,
-        assignedSubUserName: subUserData?.name || null,
-        assignedSubUserOrganization: orgCode || null,
-        assignedSubUserPosition: positionTitle || null,
+        assignedSubUserId,
+        subUserApprovedAt,
+        subUserApprovedBy,
+        subUserApprovalRemarks,
+        assignedSubUserName,
+        assignedSubUserOrganization,
+        assignedSubUserPosition,
         subUserAssignments: subUserAssignments.length > 0 ? subUserAssignments : undefined,
       };
     })
@@ -2890,6 +2924,45 @@ export async function getStudentClearanceDirect(
     // Get statuses for this student clearance
     const statuses = (allStatuses ?? []).filter((s: any) => s.student_clearance_id === sc.student_clearance_id);
 
+    // Get sub-user assignments for these statuses
+    const statusIds = statuses.map((s: any) => s.id);
+    const { data: subUserAssignments } = await supabase
+      .from("student_sub_user_assignments")
+      .select(`
+        assignment_id,
+        student_clearance_status_id,
+        sub_user_id,
+        position_id,
+        approved_at,
+        approval_remarks,
+        office_sub_users!inner (
+          sub_user_id,
+          first_name,
+          last_name,
+          middle_name,
+          organization_id
+        ),
+        positions!inner (
+          position_id,
+          title
+        ),
+        organizations!inner (
+          organization_id,
+          title
+        )
+      `)
+      .in("student_clearance_status_id", statusIds);
+
+    // Create a map of status_id to assignments
+    const assignmentsByStatusId = new Map<number, any[]>();
+    (subUserAssignments ?? []).forEach((assignment: any) => {
+      const statusId = assignment.student_clearance_status_id;
+      if (!assignmentsByStatusId.has(statusId)) {
+        assignmentsByStatusId.set(statusId, []);
+      }
+      assignmentsByStatusId.get(statusId)!.push(assignment);
+    });
+
     // Get all countersigners for these offices in a single query
     const officeIds = filteredOffices.map((co: any) => co.office_id);
     const { data: allCountersigners } = await supabase
@@ -2938,11 +3011,34 @@ export async function getStudentClearanceDirect(
       // Add flag information
       let flaggedAt: string | null = null;
       let flaggedRemarks: string | null = null;
+      let executiveFlaggedAt: string | null = null;
+      let executiveFlaggedRemarks: string | null = null;
 
       if (status?.flagged_at) {
         flaggedAt = status.flagged_at;
         flaggedRemarks = status.flagged_remarks;
       }
+
+      if (status?.executive_board_flagged_at) {
+        executiveFlaggedAt = status.executive_board_flagged_at;
+        executiveFlaggedRemarks = status.executive_board_flagged_remarks;
+      }
+
+      // Add sub-user assignment information
+      const statusAssignments = status?.id ? assignmentsByStatusId.get(status.id) ?? [] : [];
+      const subUserAssignments = statusAssignments.map((assignment: any) => ({
+        subUserId: assignment.sub_user_id,
+        subUserName: `${assignment.office_sub_users.last_name}, ${assignment.office_sub_users.first_name}${assignment.office_sub_users.middle_name ? ` (${assignment.office_sub_users.middle_name})` : ''}`,
+        subUserOrganization: assignment.organizations?.title || null,
+        positionTitle: assignment.positions?.title || null,
+        approvedAt: assignment.approved_at,
+        approvalRemarks: assignment.approval_remarks,
+      }));
+
+      // Add executive board assignment information
+      const executiveBoardAssignedAt = status?.executive_board_assigned_at;
+      const executiveBoardApprovedAt = status?.executive_board_approved_at;
+      const executiveBoardApprovalRemarks = status?.executive_board_approval_remarks;
 
       return {
         id: Number(co.office_id),
@@ -2956,8 +3052,14 @@ export async function getStudentClearanceDirect(
         countersignRemarks,
         flaggedAt,
         flaggedRemarks,
+        executiveFlaggedAt,
+        executiveFlaggedRemarks,
         organizationId: officeOrgMap.get(co.office_key),
         key: co.office_key,
+        subUserAssignments,
+        executiveBoardAssignedAt,
+        executiveBoardApprovedAt,
+        executiveBoardApprovalRemarks,
       };
     });
 
@@ -3641,4 +3743,29 @@ export async function deleteSavedTemplateDirect(
   if (error) {
     throw new Error(`Failed to delete template: ${error.message}`);
   }
+}
+
+/** Get course-organization mappings for a campus */
+export async function getCourseOrganizationMappingsDirect(
+  campusId: number
+): Promise<Array<{ course: string; organizationCode: string }>> {
+  const supabase = createAdminClient();
+  if (!supabase) {
+    throw new Error("Supabase admin client is not configured.");
+  }
+
+  const { data: mappings, error } = await supabase
+    .from("course_organization_mappings")
+    .select("course, organizations(organization_code)")
+    .eq("campus_id", campusId)
+    .eq("is_active", true);
+
+  if (error) {
+    throw new Error(`Failed to fetch course-organization mappings: ${error.message}`);
+  }
+
+  return (mappings || []).map((m: any) => ({
+    course: m.course,
+    organizationCode: m.organizations?.organization_code || "",
+  }));
 }

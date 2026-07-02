@@ -21,6 +21,7 @@ import {
   listOrganizationsDirect,
   listPositionsDirect,
   listDepartmentsDirect,
+  getCourseOrganizationMappingsDirect,
 } from "@/lib/supabase/queries";
 import type { ClearanceCycle, EvaluationStudent } from "@/types/eclearance";
 import { OfficeDashboardView } from "./_components/office-dashboard-view";
@@ -115,6 +116,13 @@ export default async function OfficeDashboardPage({
   // Fetch departments for course selection
   const departments = await listDepartmentsDirect(session?.campus ?? "");
 
+  // Fetch course-organization mappings for student organization office
+  const { CAMPUS_ID_BY_NAME } = await import("@/lib/constants");
+  const campusId = CAMPUS_ID_BY_NAME[session?.campus ?? ""];
+  const courseOrganizationMappings = campusId 
+    ? await getCourseOrganizationMappingsDirect(campusId)
+    : [];
+
   return (
     <OfficeDashboardView
       students={data.students}
@@ -138,6 +146,7 @@ export default async function OfficeDashboardPage({
       organizations={organizations}
       positions={positions}
       departments={departments}
+      courseOrganizationMappings={courseOrganizationMappings}
     />
   );
 }

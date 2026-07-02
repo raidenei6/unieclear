@@ -82,6 +82,10 @@ interface OfficeDashboardViewProps {
     isActive: boolean;
     sortOrder: number;
   }>;
+  courseOrganizationMappings?: Array<{
+    course: string;
+    organizationCode: string;
+  }>;
 }
 
 export function OfficeDashboardView({
@@ -106,6 +110,7 @@ export function OfficeDashboardView({
   organizations,
   positions,
   departments,
+  courseOrganizationMappings,
 }: OfficeDashboardViewProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -272,7 +277,9 @@ export function OfficeDashboardView({
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
   const [showUnclearAllConfirm, setShowUnclearAllConfirm] = useState(false);
   const [showUnassignConfirm, setShowUnassignConfirm] = useState(false);
+  const [showAssignSuccess, setShowAssignSuccess] = useState(false);
   const [unassignOrgId, setUnassignOrgId] = useState<string>("all");
+  const [selectedUnassignSubUserIds, setSelectedUnassignSubUserIds] = useState<number[]>([]);
 
   const selectedSchoolYear =
     searchParams.get("schoolYear") ??
@@ -487,24 +494,19 @@ export function OfficeDashboardView({
           return;
         }
 
-        // For Student Government: assign multiple sub-users
+        // For Student Government: assign single sub-user
         if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
           // If assigning to "All Students" (id: -1), assign all filtered students
           if (assigningStudent.id === -1) {
             for (const student of filtered) {
-              for (const subUserId of selectedSubUserIds) {
-                await onAssignSubUser(student.id, subUserId);
-              }
+              await onAssignSubUser(student.id, selectedSubUserId);
             }
           } else {
-            for (const subUserId of selectedSubUserIds) {
-              await onAssignSubUser(assigningStudent.id, subUserId);
-            }
+            await onAssignSubUser(assigningStudent.id, selectedSubUserId);
           }
           setAssigningStudent(null);
-          setSelectedSubUserIds([]);
-          alert("Successfully assigned sub-users");
-          window.location.reload();
+          setSelectedSubUserId(null);
+          setShowAssignSuccess(true);
         } else {
           // For Student Organization: assign single sub-user
           if (assigningStudent.id === -1) {
@@ -514,9 +516,16 @@ export function OfficeDashboardView({
 
             // Filter students based on course-organization mapping
             let studentsToAssign = filtered;
-            if (organization === 'YTAB') {
-              // Only assign BSCS students to YTAB sub-users
-              studentsToAssign = filtered.filter(s => s.course === 'BSCS');
+            if (organization && courseOrganizationMappings) {
+              // Find which courses are mapped to this organization
+              const mappedCourses = courseOrganizationMappings
+                .filter(mapping => mapping.organizationCode === organization)
+                .map(mapping => mapping.course);
+              
+              if (mappedCourses.length > 0) {
+                // Only assign students with courses mapped to this organization
+                studentsToAssign = filtered.filter(s => mappedCourses.includes(s.course));
+              }
             }
 
             for (const student of studentsToAssign) {
@@ -527,11 +536,10 @@ export function OfficeDashboardView({
           }
           setAssigningStudent(null);
           setSelectedSubUserId(null);
-          alert("Successfully assigned sub-user");
-          window.location.reload();
+          setShowAssignSuccess(true);
         }
       } catch (err) {
-        alert(err instanceof Error ? err.message : "Failed to assign sub-user");
+        setFormError(err instanceof Error ? err.message : "Failed to assign sub-user");
       }
     });
   };
@@ -738,13 +746,26 @@ export function OfficeDashboardView({
                 variant="outline"
                 size="sm"
                 onClick={() => {
+                  console.log("Opening assign signatory modal");
+                  setAssigningStudent({ id: -1, studentId: "", name: "All Students", status: "not_cleared", remarks: "", clearanceType: "", course: "", year: "" });
+                  setBulkAssignAction("assign");
+                }}
+                disabled={isSaving}
+                className="px-4 py-2 text-sm font-medium text-[#4b1d8f] hover:bg-[#4b1d8f]/10 border border-[#4b1d8f] rounded-lg"
+              >
+                Assign Signatory
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
                   console.log("Opening unassign modal");
                   setShowUnassignConfirm(true);
                 }}
                 disabled={isSaving}
                 className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 border border-red-300 rounded-lg"
               >
-                Un-Assign Sub User
+                Un-Assign Signatory
               </Button>
               {canEdit && clearance && filtered.length > 0 && (
                 <Button
@@ -1167,7 +1188,104 @@ export function OfficeDashboardView({
         </div>
       )}
 
+      {/* Assign Signatory Modal */}
+      {assigningStudent && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-lg">
+            <CardHeader>
+              <CardTitle>Assign Signatory</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                {assigningStudent.id === -1 
+                  ? "Assign a signatory to all students based on course-organization mapping"
+                  : `${assigningStudent.studentId} — ${assigningStudent.name}`
+                }
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {formError && (
+                <p className="text-sm text-error text-center">{formError}</p>
+              )}
+              
+              <div>
+                <label className="block text-sm mb-2 font-medium">Select Signatory</label>
+                <select
+                  value={selectedSubUserId || ""}
+                  onChange={(e) => setSelectedSubUserId(e.target.value ? Number(e.target.value) : null)}
+                  className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                >
+                  <option value="">Select a signatory...</option>
+                  {subUsers?.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name} {user.organization ? `(${user.organization})` : ''} {user.position ? `- ${user.position}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
+              {selectedSubUserId && courseOrganizationMappings && (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                  <p className="text-sm text-blue-800 font-medium mb-1">Course Mapping Preview:</p>
+                  {(() => {
+                    const selectedSubUser = subUsers?.find(su => su.id === selectedSubUserId);
+                    const organization = selectedSubUser?.organization;
+                    if (!organization) return null;
+                    
+                    const mappedCourses = courseOrganizationMappings
+                      .filter(mapping => mapping.organizationCode === organization)
+                      .map(mapping => mapping.course);
+                    
+                    if (mappedCourses.length === 0) {
+                      return <p className="text-sm text-blue-600">No courses mapped to this organization. All students will be assigned.</p>;
+                    }
+                    
+                    // Filter to only show courses that have students in the current filtered list
+                    const availableCourses = mappedCourses.filter(course => 
+                      filtered.some(s => s.course === course)
+                    );
+                    
+                    if (availableCourses.length === 0) {
+                      return <p className="text-sm text-blue-600">No students with mapped courses in current list.</p>;
+                    }
+                    
+                    return (
+                      <div className="text-sm text-blue-600">
+                        <p>This signatory will be assigned to students with courses:</p>
+                        <p className="font-medium mt-1">{availableCourses.join(', ')}</p>
+                        <p className="text-xs mt-1 text-blue-500">
+                          {assigningStudent.id === -1 
+                            ? `Approximately ${filtered.filter(s => availableCourses.includes(s.course)).length} of ${filtered.length} students will be assigned.`
+                            : `Student course: ${assigningStudent.course}`
+                          }
+                        </p>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              <div className="flex gap-3 justify-end pt-4">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setAssigningStudent(null);
+                    setSelectedSubUserId(null);
+                    setFormError(null);
+                  }}
+                  disabled={isSaving}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleSaveSubUserAssignment}
+                  disabled={isSaving || !selectedSubUserId}
+                >
+                  {isSaving ? "Assigning..." : "Assign"}
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Clear All Confirmation Dialog */}
       <ConfirmationDialog
@@ -1280,52 +1398,46 @@ export function OfficeDashboardView({
         isSubmitting={isSaving}
       />
 
-      {/* Un-Assign Sub User Confirmation Dialog */}
+      {/* Un-Assign Signatory Confirmation Dialog */}
       {showUnassignConfirm && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <Card className="w-full max-w-lg">
             <CardHeader>
-              <CardTitle>Un-Assign Sub-Users</CardTitle>
+              <CardTitle>Un-Assign Signatories</CardTitle>
+              <p className="text-sm text-muted-foreground">
+                Select which signatories to un-assign from {filtered.length} student(s)
+              </p>
             </CardHeader>
             <CardContent className="space-y-4">
-              {officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg" ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    This will remove all sub-user assignments (Governor, President, etc.) from {filtered.length} student(s).
-                  </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm text-muted-foreground">Select which organization's sub-user assignments to remove:</p>
-                  <select
-                    value={unassignOrgId}
-                    onChange={(e) => {
-                      console.log("Selected org:", e.target.value);
-                      setUnassignOrgId(e.target.value);
-                    }}
-                    className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
-                  >
-                    <option value="all">All Organizations</option>
-                    {organizations?.map((org) => (
-                      <option key={org.id} value={org.id}>
-                        {org.title}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-sm text-muted-foreground">
-                    {unassignOrgId === "all"
-                      ? `This will remove all sub-user assignments from ${filtered.length} student(s).`
-                      : `This will remove sub-user assignments from the selected organization.`}
-                  </p>
-                </>
-              )}
+              <div>
+                <label className="block text-sm mb-2 font-medium">Select Signatory</label>
+                <select
+                  value={selectedUnassignSubUserIds.length > 0 ? String(selectedUnassignSubUserIds[0]) : ""}
+                  onChange={(e) => {
+                    if (e.target.value === "all") {
+                      setSelectedUnassignSubUserIds(subUsers?.map(su => su.id) || []);
+                    } else {
+                      setSelectedUnassignSubUserIds(e.target.value ? [Number(e.target.value)] : []);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20"
+                >
+                  <option value="">Select a signatory...</option>
+                  <option value="all">All Signatories</option>
+                  {subUsers?.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name} {user.organization ? `(${user.organization})` : ''} {user.position ? `- ${user.position}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              
               <div className="flex gap-3 justify-end pt-4">
                 <Button
                   variant="outline"
                   onClick={() => {
-                    console.log("Cancel clicked");
                     setShowUnassignConfirm(false);
-                    setUnassignOrgId("all");
+                    setSelectedUnassignSubUserIds([]);
                   }}
                   disabled={isSaving}
                 >
@@ -1334,32 +1446,60 @@ export function OfficeDashboardView({
                 <Button
                   variant="destructive"
                   onClick={() => {
-                    console.log("Un-Assign clicked, org:", unassignOrgId);
                     startSaveTransition(async () => {
                       try {
-                        await unassignSubUsers({
-                          officeKey,
-                          organizationId: (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? "all" : unassignOrgId,
-                          studentIds: filtered.map(s => s.id),
-                        });
+                        // Un-assign each selected signatory from all filtered students
+                        for (const subUserId of selectedUnassignSubUserIds) {
+                          for (const student of filtered) {
+                            if (onAssignSubUser) {
+                              await onAssignSubUser(student.id, null);
+                            }
+                          }
+                        }
 
-                        console.log("Un-assign complete, reloading");
                         setShowUnassignConfirm(false);
-                        setUnassignOrgId("all");
+                        setSelectedUnassignSubUserIds([]);
                         window.location.reload();
                       } catch (err) {
-                        console.error("Un-assign error:", err);
                         setFormError(
-                          err instanceof Error ? err.message : "Failed to un-assign sub-users."
+                          err instanceof Error ? err.message : "Failed to un-assign signatories."
                         );
                       }
                     });
                   }}
-                  disabled={isSaving}
+                  disabled={isSaving || selectedUnassignSubUserIds.length === 0}
                 >
                   {isSaving ? "Processing..." : "Un-Assign"}
                 </Button>
               </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Assignment Success Modal */}
+      {showAssignSuccess && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <div className="flex items-center justify-center w-12 h-12 bg-green-100 rounded-full mx-auto mb-4">
+                <Check className="w-6 h-6 text-green-600" />
+              </div>
+              <CardTitle className="text-center">Successfully Assigned Signatory</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-center text-muted-foreground">
+                The signatory has been successfully assigned to the student(s).
+              </p>
+              <Button
+                className="w-full"
+                onClick={() => {
+                  setShowAssignSuccess(false);
+                  window.location.reload();
+                }}
+              >
+                OK
+              </Button>
             </CardContent>
           </Card>
         </div>

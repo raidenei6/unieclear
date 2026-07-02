@@ -373,7 +373,7 @@ export async function createOfficeSubUserMagicLink(subUserId: number, email: str
 
 export function buildOfficeSubUserMagicLinkUrl(token: string): string {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  return `${baseUrl}/api/office-sub-user/magic-link?token=${token}`;
+  return `${baseUrl}/api/office-signatory/magic-link?token=${token}`;
 }
 
 export async function verifyOfficeSubUserMagicLink(token: string): Promise<{ subUserId: number; expired: boolean } | null> {

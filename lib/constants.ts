@@ -47,7 +47,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_HOME: Record<Role, string> = {
   student: "/student/dashboard",
   office: "/office/dashboard",
-  office_sub_user: "/office-sub-user/dashboard",
+  office_sub_user: "/office-signatory/dashboard",
   executive_board: "/executive-board/dashboard",
   countersigner: "/countersigner/dashboard",
   registrar: "/registrar/dashboard",

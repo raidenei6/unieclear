@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Users, Clock, CheckCircle, Check, X, MessageSquare } from "lucide-react";
+import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/shared/eclearance/Table";
-import { approveStudentClearance, assignToExecutiveBoard, bulkAssignToExecutiveBoard } from "@/lib/actions/office-sub-user-approval-actions";
+import { approveStudentClearance, assignToExecutiveBoard, bulkAssignToExecutiveBoard, flagStudentClearance, bulkFlagStudents } from "@/lib/actions/office-sub-user-approval-actions";
 import { approveStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
 import { createGovernorByPresident } from "@/lib/actions/office-user-actions";
 
@@ -37,6 +37,8 @@ interface AssignedStudent {
   executiveBoardApprovedAt: string | null;
   executiveBoardApprovalRemarks: string | null;
   assignmentId: number | null;
+  flaggedAt: string | null;
+  flaggedRemarks: string | null;
 }
 
 interface SubUserDashboardViewProps {
@@ -80,6 +82,9 @@ export function SubUserDashboardView({
   const [showBulkApproveModal, setShowBulkApproveModal] = useState(false);
   const [bulkApproveAction, setBulkApproveAction] = useState<"approve" | "unapprove">("approve");
   const [showRejectConfirm, setShowRejectConfirm] = useState<AssignedStudent | null>(null);
+  const [showFlagModal, setShowFlagModal] = useState<AssignedStudent | null>(null);
+  const [flagRemarks, setFlagRemarks] = useState("");
+  const [showBulkFlagModal, setShowBulkFlagModal] = useState(false);
   const [executiveDetails, setExecutiveDetails] = useState({
     ismisId: "",
     email: "",
@@ -100,6 +105,7 @@ export function SubUserDashboardView({
     course: "",
   });
   const [governorDetailsErrors, setGovernorDetailsErrors] = useState<Record<string, string>>({});
+  const [errorModal, setErrorModal] = useState<{ message: string } | null>(null);
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -139,7 +145,7 @@ export function SubUserDashboardView({
         setRemarks("");
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to approve student");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to approve student" });
       }
     });
   };
@@ -161,7 +167,47 @@ export function SubUserDashboardView({
         setShowRejectConfirm(null);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to revoke approval");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to revoke approval" });
+      }
+    });
+  };
+
+  const handleFlag = (student: AssignedStudent) => {
+    setShowFlagModal(student);
+    setFlagRemarks(student.flaggedRemarks || "");
+  };
+
+  const handleSaveFlag = () => {
+    if (!showFlagModal) return;
+
+    startTransition(async () => {
+      try {
+        await flagStudentClearance({
+          statusId: showFlagModal.statusId,
+          flagged: !showFlagModal.flaggedAt, // Toggle flag
+          remarks: flagRemarks.trim() || undefined,
+        });
+        setShowFlagModal(null);
+        setFlagRemarks("");
+        window.location.reload();
+      } catch (error) {
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to update flag" });
+      }
+    });
+  };
+
+  const handleBulkFlag = () => {
+    startTransition(async () => {
+      try {
+        const statusIds = filtered.map(s => s.statusId);
+        await bulkFlagStudents({
+          statusIds,
+          remarks: undefined,
+        });
+        setShowBulkFlagModal(false);
+        window.location.reload();
+      } catch (error) {
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to flag students" });
       }
     });
   };
@@ -239,8 +285,8 @@ export function SubUserDashboardView({
                 }}
               >
                 {filtered.some(s => s.executiveBoardAssignedAt)
-                  ? "Un-Assign to Executive Board"
-                  : "Assign to Executive Board"}
+                  ? "Un-Assign Executive"
+                  : "Assign Executive"}
               </Button>
             )}
             <Button
@@ -259,6 +305,13 @@ export function SubUserDashboardView({
               {filtered.length > 0 && filtered.every(s => s.approvedAt)
                 ? "Un-Approve All"
                 : "Approve All"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setShowBulkFlagModal(true)}
+              disabled={isPending}
+            >
+              Flag All
             </Button>
             {/* Show Assign Governor button only for Student Government */}
             {session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg" ? (
@@ -356,6 +409,16 @@ export function SubUserDashboardView({
                             <X className="h-5 w-5" />
                           </Button>
                         )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleFlag(student)}
+                          disabled={isPending}
+                          className={`p-2 rounded-full ${student.flaggedAt ? 'text-red-600 hover:bg-red-50' : 'text-gray-600 hover:bg-gray-50'}`}
+                          title={student.flaggedAt ? "View/Update flag" : "Flag student"}
+                        >
+                          <Flag className="h-5 w-5" />
+                        </Button>
                         {student.remarks && (
                           <Button
                             variant="ghost"
@@ -475,7 +538,7 @@ export function SubUserDashboardView({
                           setShowBulkApproveModal(false);
                           window.location.reload();
                         } catch (error) {
-                          alert(error instanceof Error ? error.message : `Failed to ${bulkApproveAction} students`);
+                          setErrorModal({ message: error instanceof Error ? error.message : `Failed to ${bulkApproveAction} students` });
                         }
                       });
                     }}
@@ -507,7 +570,7 @@ export function SubUserDashboardView({
           <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <CardHeader>
               <CardTitle>
-                {bulkAssignAction === "assign" ? "Assign to Executive Board" : "Un-Assign to Executive Board"}
+                {bulkAssignAction === "assign" ? "Assign Executive" : "Un-Assign Executive"}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -700,7 +763,7 @@ export function SubUserDashboardView({
                           });
                           window.location.reload();
                         } catch (error) {
-                          alert(error instanceof Error ? error.message : `Failed to ${bulkAssignAction} students to Executive Board`);
+                          setErrorModal({ message: error instanceof Error ? error.message : `Failed to ${bulkAssignAction} students to Executive Board` });
                         }
                       });
                     }}
@@ -890,7 +953,7 @@ export function SubUserDashboardView({
                         });
                         window.location.reload();
                       } catch (error) {
-                        alert(error instanceof Error ? error.message : "Failed to create Governor");
+                        setErrorModal({ message: error instanceof Error ? error.message : "Failed to create Governor" });
                       }
                     });
                   }}
@@ -905,6 +968,28 @@ export function SubUserDashboardView({
         </div>
       )}
 
+      {/* Error Modal */}
+      {errorModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>Error</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm">{errorModal.message}</p>
+              <div className="flex gap-3 justify-end pt-4">
+                <Button
+                  onClick={() => setErrorModal(null)}
+                  disabled={isPending}
+                >
+                  OK
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       <ConfirmationDialog
         isOpen={!!showRejectConfirm}
         onClose={() => setShowRejectConfirm(null)}
@@ -912,6 +997,75 @@ export function SubUserDashboardView({
         title="Revoke Approval"
         message={`Are you sure you want to revoke approval for ${showRejectConfirm?.name}?`}
         confirmText="Revoke"
+        variant="destructive"
+        isSubmitting={isPending}
+      />
+
+      {/* Flag Modal */}
+      {showFlagModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>{showFlagModal.flaggedAt ? "Un-Flag Student" : "Flag Student"}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Student</p>
+                  <p className="font-semibold">{showFlagModal.name}</p>
+                  <p className="text-sm text-muted-foreground">{showFlagModal.studentId}</p>
+                </div>
+                {!showFlagModal.flaggedAt && (
+                  <div>
+                    <label className="block text-sm mb-2">Remarks</label>
+                    <textarea
+                      className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20 resize-none"
+                      rows={4}
+                      value={flagRemarks}
+                      onChange={(e) => setFlagRemarks(e.target.value)}
+                      placeholder="Enter remarks for flag..."
+                    />
+                  </div>
+                )}
+                {showFlagModal.flaggedAt && showFlagModal.flaggedRemarks && (
+                  <div>
+                    <p className="text-sm text-muted-foreground mb-1">Current Remarks</p>
+                    <p className="text-sm bg-gray-50 p-2 rounded">{showFlagModal.flaggedRemarks}</p>
+                  </div>
+                )}
+                <div className="flex gap-3 justify-end pt-4">
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowFlagModal(null);
+                      setFlagRemarks("");
+                    }}
+                    disabled={isPending}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleSaveFlag}
+                    disabled={isPending}
+                    variant={showFlagModal.flaggedAt ? "outline" : "primary"}
+                  >
+                    {isPending ? "Processing..." : (showFlagModal.flaggedAt ? "Un-Flag Student" : "Flag Student")}
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Bulk Flag Modal */}
+      <ConfirmationDialog
+        isOpen={showBulkFlagModal}
+        onClose={() => setShowBulkFlagModal(false)}
+        onConfirm={handleBulkFlag}
+        title="Flag All Students"
+        message={`Are you sure you want to flag all ${filtered.length} student(s)? This action cannot be undone.`}
+        confirmText="Flag All"
         variant="destructive"
         isSubmitting={isPending}
       />

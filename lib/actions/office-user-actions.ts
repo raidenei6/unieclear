@@ -525,7 +525,7 @@ export async function createGovernorByPresident(
       }
     }
 
-    revalidatePath("/office-sub-user/dashboard");
+    revalidatePath("/office-signatory/dashboard");
 
     return { 
       message: `Governor created successfully and assigned to ${clearanceStatuses?.length || 0} students with course ${validated.course}. Default password: ${defaultPassword}` 

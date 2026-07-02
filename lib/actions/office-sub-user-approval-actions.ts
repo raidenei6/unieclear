@@ -16,6 +16,12 @@ const ApproveStudentSchema = z.object({
   remarks: z.string().optional(),
 });
 
+const FlagStudentSchema = z.object({
+  statusId: z.number(),
+  flagged: z.boolean(),
+  remarks: z.string().optional(),
+});
+
 export async function approveStudentClearance(
   data: z.infer<typeof ApproveStudentSchema>
 ): Promise<{ message: string }> {
@@ -155,7 +161,7 @@ export async function approveStudentClearance(
       }
     }
 
-    revalidatePath("/office-sub-user/dashboard");
+    revalidatePath("/office-signatory/dashboard");
 
     return { 
       message: validated.approved 
@@ -168,6 +174,142 @@ export async function approveStudentClearance(
       throw new Error(`${firstError.message}`);
     }
     logServerError("officeSubUser.approveStudent", error);
+    throw error;
+  }
+}
+
+export async function flagStudentClearance(
+  data: z.infer<typeof FlagStudentSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = FlagStudentSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Verify this sub-user is assigned to this student clearance status
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("assigned_sub_user_id")
+      .eq("id", validated.statusId)
+      .single();
+
+    if (statusError || !statusRecord) {
+      throw new Error("Student clearance status not found");
+    }
+
+    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
+      throw new Error("You are not assigned to this student's clearance");
+    }
+
+    // Update the flag status
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        flagged_at: validated.flagged ? new Date().toISOString() : null,
+        flagged_by: null, // Sub-users may not have UUID user records
+        flagged_remarks: validated.remarks || null,
+      })
+      .eq("id", validated.statusId);
+
+    if (updateError) {
+      throw new Error(`Failed to update flag: ${updateError.message}`);
+    }
+
+    revalidatePath("/office-signatory/dashboard");
+
+    return { 
+      message: validated.flagged 
+        ? "Student clearance flagged successfully" 
+        : "Student flag removed successfully" 
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("officeSubUser.flagStudent", error);
+    throw error;
+  }
+}
+
+const BulkFlagStudentSchema = z.object({
+  statusIds: z.array(z.number()),
+  remarks: z.string().optional(),
+});
+
+export async function bulkFlagStudents(
+  data: z.infer<typeof BulkFlagStudentSchema>
+): Promise<{ message: string }> {
+  const session = await getOfficeSubUserSession();
+  
+  if (!session) {
+    throw new Error("Forbidden: Office sub-user session required");
+  }
+
+  try {
+    const validated = BulkFlagStudentSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Verify all status IDs belong to this sub-user
+    const { data: statusRecords, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id, assigned_sub_user_id")
+      .in("id", validated.statusIds);
+
+    if (statusError) {
+      throw new Error(`Failed to fetch student clearance statuses: ${statusError.message}`);
+    }
+
+    if (!statusRecords || statusRecords.length === 0) {
+      throw new Error("Student clearance statuses not found");
+    }
+
+    const unauthorizedIds = statusRecords
+      .filter((s: any) => s.assigned_sub_user_id !== session.subUserId)
+      .map((s: any) => s.id);
+
+    if (unauthorizedIds.length > 0) {
+      throw new Error("You are not assigned to some of these students' clearances");
+    }
+
+    // Bulk update the flag status
+    const { error: updateError } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        flagged_at: new Date().toISOString(),
+        flagged_by: null,
+        flagged_remarks: validated.remarks || null,
+      })
+      .in("id", validated.statusIds);
+
+    if (updateError) {
+      throw new Error(`Failed to bulk flag: ${updateError.message}`);
+    }
+
+    revalidatePath("/office-signatory/dashboard");
+
+    return { 
+      message: `Successfully flagged ${validated.statusIds.length} student clearances`
+    };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("officeSubUser.bulkFlagStudents", error);
     throw error;
   }
 }
@@ -232,9 +374,8 @@ export async function assignToExecutiveBoard(
       throw new Error("Student clearance status not found");
     }
 
-    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
-      throw new Error("You are not assigned to this student's clearance");
-    }
+    // Note: We don't check assigned_sub_user_id for Executive Board assignment
+    // Sub-users should be able to assign any student to Executive Board
 
     // Get the organization_id from the session
     const { data: subUser } = await supabase
@@ -371,7 +512,7 @@ export async function assignToExecutiveBoard(
       }
     }
 
-    revalidatePath("/office-sub-user/dashboard");
+    revalidatePath("/office-signatory/dashboard");
 
     return {
       message: validated.assign
@@ -526,7 +667,7 @@ export async function bulkAssignToExecutiveBoard(
       }
     }
 
-    revalidatePath("/office-sub-user/dashboard");
+    revalidatePath("/office-signatory/dashboard");
 
     return {
       message: validated.assign
@@ -558,6 +699,8 @@ export async function listAssignedStudents(
   executiveBoardApprovedAt: string | null;
   executiveBoardApprovalRemarks: string | null;
   assignmentId: number | null;
+  flaggedAt: string | null;
+  flaggedRemarks: string | null;
 }>> {
   const session = await getOfficeSubUserSession();
 
@@ -590,6 +733,8 @@ export async function listAssignedStudents(
             executive_board_assigned_at,
             executive_board_approved_at,
             executive_board_approval_remarks,
+            flagged_at,
+            flagged_remarks,
             student_clearances (
               school_id,
               clearances (
@@ -619,43 +764,95 @@ export async function listAssignedStudents(
         executive_board_assigned_at: a.student_clearance_statuses.executive_board_assigned_at,
         executive_board_approved_at: a.student_clearance_statuses.executive_board_approved_at,
         executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
+        flagged_at: a.student_clearance_statuses.flagged_at,
+        flagged_remarks: a.student_clearance_statuses.flagged_remarks,
         student_clearances: a.student_clearance_statuses.student_clearances,
       }));
     } else {
-      // For other offices: fetch from student_clearance_statuses (legacy single assignment)
-      const { data: legacyStatuses, error: statusesError } = await supabase
-        .from("student_clearance_statuses")
+      // For other offices: fetch from student_sub_user_assignments (new approach) AND student_clearance_statuses (legacy)
+      // First, fetch from student_sub_user_assignments
+      const { data: assignments, error: assignmentsError } = await supabase
+        .from("student_sub_user_assignments")
         .select(`
-          id,
-          assigned_sub_user_id,
-          sub_user_approved_at,
-          sub_user_approval_remarks,
-          executive_board_assigned_at,
-          executive_board_approved_at,
-          executive_board_approval_remarks,
-          student_clearances (
-            school_id,
-            clearances (
-              school_year,
-              semester,
-              clearance_type
+          assignment_id,
+          student_clearance_status_id,
+          approved_at,
+          approval_remarks,
+          student_clearance_statuses (
+            id,
+            executive_board_assigned_at,
+            executive_board_approved_at,
+            executive_board_approval_remarks,
+            flagged_at,
+            flagged_remarks,
+            student_clearances (
+              school_id,
+              clearances (
+                school_year,
+                semester,
+                clearance_type
+              )
             )
           )
         `)
-        .eq("assigned_sub_user_id", session.subUserId);
+        .eq("sub_user_id", session.subUserId);
 
-      if (statusesError) {
-        throw new Error(`Failed to fetch assigned students: ${statusesError.message}`);
+      if (assignmentsError) {
+        throw new Error(`Failed to fetch assigned students: ${assignmentsError.message}`);
       }
 
-      if (!legacyStatuses || legacyStatuses.length === 0) {
-        return [];
-      }
+      if (assignments && assignments.length > 0) {
+        // Map assignments to statuses format
+        statuses = assignments.map((a: any) => ({
+          id: a.student_clearance_statuses.id,
+          assignment_id: a.assignment_id,
+          sub_user_approved_at: a.approved_at,
+          sub_user_approval_remarks: a.approval_remarks,
+          executive_board_assigned_at: a.student_clearance_statuses.executive_board_assigned_at,
+          executive_board_approved_at: a.student_clearance_statuses.executive_board_approved_at,
+          executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
+          flagged_at: a.student_clearance_statuses.flagged_at,
+          flagged_remarks: a.student_clearance_statuses.flagged_remarks,
+          student_clearances: a.student_clearance_statuses.student_clearances,
+        }));
+      } else {
+        // Fallback to legacy student_clearance_statuses
+        const { data: legacyStatuses, error: statusesError } = await supabase
+          .from("student_clearance_statuses")
+          .select(`
+            id,
+            assigned_sub_user_id,
+            sub_user_approved_at,
+            sub_user_approval_remarks,
+            executive_board_assigned_at,
+            executive_board_approved_at,
+            executive_board_approval_remarks,
+            flagged_at,
+            flagged_remarks,
+            student_clearances (
+              school_id,
+              clearances (
+                school_year,
+                semester,
+                clearance_type
+              )
+            )
+          `)
+          .eq("assigned_sub_user_id", session.subUserId);
 
-      statuses = legacyStatuses.map((s: any) => ({
-        ...s,
-        assignment_id: null,
-      }));
+        if (statusesError) {
+          throw new Error(`Failed to fetch assigned students: ${statusesError.message}`);
+        }
+
+        if (!legacyStatuses || legacyStatuses.length === 0) {
+          return [];
+        }
+
+        statuses = legacyStatuses.map((s: any) => ({
+          ...s,
+          assignment_id: null,
+        }));
+      }
     }
 
     // Get student details
@@ -695,6 +892,8 @@ export async function listAssignedStudents(
         executiveBoardApprovedAt: s.executive_board_approved_at,
         executiveBoardApprovalRemarks: s.executive_board_approval_remarks,
         assignmentId: s.assignment_id,
+        flaggedAt: s.flagged_at,
+        flaggedRemarks: s.flagged_remarks,
       };
     });
   } catch (error) {
@@ -729,10 +928,11 @@ export async function getOfficeSubUserAssignment(
   }
 
   try {
-    // Build the query
-    let query = supabase
+    // First, get the student_clearance_status_id for this office and student
+    let statusQuery = supabase
       .from("student_clearance_statuses")
       .select(`
+        id,
         assigned_sub_user_id,
         sub_user_approved_at,
         sub_user_approval_remarks,
@@ -759,33 +959,79 @@ export async function getOfficeSubUserAssignment(
 
     // Filter by school year and semester if provided
     if (schoolYear && semester) {
-      query = query.eq("student_clearances.clearances.school_year", schoolYear)
-                  .eq("student_clearances.clearances.semester", semester);
+      statusQuery = statusQuery.eq("student_clearances.clearances.school_year", schoolYear)
+                      .eq("student_clearances.clearances.semester", semester);
     }
 
-    const { data: status, error: statusError } = await query.maybeSingle();
+    const { data: status, error: statusError } = await statusQuery.maybeSingle();
 
     if (statusError) {
-      throw new Error(`Failed to fetch assignment: ${statusError.message}`);
+      throw new Error(`Failed to fetch status: ${statusError.message}`);
     }
 
     if (!status) {
       return null;
     }
 
-    const subUser = (status as any).office_sub_users?.[0];
+    // Check for legacy assignment (assigned_sub_user_id field)
+    if (status.assigned_sub_user_id) {
+      const subUser = (status as any).office_sub_users?.[0];
+      const organization = subUser?.organizations?.[0];
+
+      return {
+        assignedSubUserId: status.assigned_sub_user_id,
+        subUserName: subUser ? `${subUser.first_name} ${subUser.last_name}` : null,
+        subUserOrganization: organization?.organization_code || null,
+        subUserOrganizationId: subUser?.organization_id || null,
+        subUserApprovedAt: status.sub_user_approved_at,
+        subUserApprovalRemarks: status.sub_user_approval_remarks,
+        executiveBoardAssignedAt: status.executive_board_assigned_at,
+        executiveBoardApprovedAt: status.executive_board_approved_at,
+        executiveBoardApprovalRemarks: status.executive_board_approval_remarks,
+      };
+    }
+
+    // Check for new assignment (student_sub_user_assignments table)
+    const { data: assignments, error: assignmentsError } = await supabase
+      .from("student_sub_user_assignments")
+      .select(`
+        assignment_id,
+        sub_user_id,
+        approved_at,
+        approval_remarks,
+        office_sub_users (
+          sub_user_id,
+          first_name,
+          last_name,
+          organization_id,
+          organizations (organization_code)
+        )
+      `)
+      .eq("student_clearance_status_id", status.id);
+
+    if (assignmentsError) {
+      throw new Error(`Failed to fetch assignments: ${assignmentsError.message}`);
+    }
+
+    if (!assignments || assignments.length === 0) {
+      return null;
+    }
+
+    // Get the first assignment (for now, assuming single assignment)
+    const assignment = assignments[0];
+    const subUser = (assignment as any).office_sub_users?.[0];
     const organization = subUser?.organizations?.[0];
 
     return {
-      assignedSubUserId: status.assigned_sub_user_id,
+      assignedSubUserId: assignment.sub_user_id,
       subUserName: subUser ? `${subUser.first_name} ${subUser.last_name}` : null,
       subUserOrganization: organization?.organization_code || null,
       subUserOrganizationId: subUser?.organization_id || null,
-      subUserApprovedAt: status.sub_user_approved_at,
-      subUserApprovalRemarks: status.sub_user_approval_remarks,
-      executiveBoardAssignedAt: status.executive_board_assigned_at,
-      executiveBoardApprovedAt: status.executive_board_approved_at,
-      executiveBoardApprovalRemarks: status.executive_board_approval_remarks,
+      subUserApprovedAt: assignment.approved_at,
+      subUserApprovalRemarks: assignment.approval_remarks,
+      executiveBoardAssignedAt: null, // Not stored in assignments table
+      executiveBoardApprovedAt: null,
+      executiveBoardApprovalRemarks: null,
     };
   } catch (error) {
     logServerError("officeSubUser.getAssignment", error);

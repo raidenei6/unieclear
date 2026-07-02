@@ -77,7 +77,7 @@ export async function createExecutiveBoardMember(
       throw new Error(`Failed to create executive board member: ${insertError.message}`);
     }
 
-    revalidatePath("/office-sub-user/executive-board");
+    revalidatePath("/office-signatory/executive-board");
 
     return { message: "Executive board member created successfully." };
   } catch (error) {
@@ -146,7 +146,7 @@ export async function updateExecutiveBoardMember(
       throw new Error(`Failed to update executive board member: ${updateError.message}`);
     }
 
-    revalidatePath("/office-sub-user/executive-board");
+    revalidatePath("/office-signatory/executive-board");
 
     return { message: "Executive board member updated successfully." };
   } catch (error) {
@@ -194,7 +194,7 @@ export async function deleteExecutiveBoardMember(boardMemberId: number): Promise
       throw new Error(`Failed to delete executive board member: ${deleteError.message}`);
     }
 
-    revalidatePath("/office-sub-user/executive-board");
+    revalidatePath("/office-signatory/executive-board");
 
     return { message: "Executive board member deleted successfully." };
   } catch (error) {

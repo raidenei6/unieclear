@@ -241,8 +241,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
           )}
 
-          {/* Approval Workflow */}
-          {(subUserAssignment?.assignedSubUserId || subUserAssignment?.executiveBoardAssignedAt || (office.countersignStatus && office.countersignStatus !== "countersigned")) && (
+          {/* Approval Workflow - Only show when signatory is assigned */}
+          {subUserAssignment?.assignedSubUserId && (
             <div className="mt-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
               <h4 className="font-semibold text-gray-800 text-sm mb-4 flex items-center gap-2">
                 <FileText className="w-4 h-4" />
@@ -265,126 +265,54 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                 </div>
 
                 {/* Step 2: Sub-user Approval */}
-                {subUserAssignment?.assignedSubUserId && (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <ArrowRight className="w-4 h-4 text-gray-300" />
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        subUserAssignment?.subUserApprovedAt ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'
-                      }`}>
-                        {subUserAssignment?.subUserApprovedAt ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-800">Sub-User Approval</p>
-                        <p className="text-xs text-gray-600">
-                          {subUserAssignment?.subUserApprovedAt 
-                            ? `Approved on ${formatDate(subUserAssignment.subUserApprovedAt)}` 
-                            : 'Pending approval'}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Step 3: Executive Board Assignment - Only for Student Organization */}
-                {office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <ArrowRight className="w-4 h-4 text-gray-300" />
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        subUserAssignment?.executiveBoardAssignedAt ? 'bg-green-100 text-green-600' : 'bg-gray-200 text-gray-400'
-                      }`}>
-                        {subUserAssignment?.executiveBoardAssignedAt ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-800">Executive Board Assignment</p>
-                        <p className="text-xs text-gray-600">
-                          {subUserAssignment?.executiveBoardAssignedAt
-                            ? `Assigned on ${formatDate(subUserAssignment.executiveBoardAssignedAt)}`
-                            : 'Not assigned'}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Step 4: Executive Board Approval - Only for Student Organization */}
-                {office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <ArrowRight className="w-4 h-4 text-gray-300" />
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        subUserAssignment?.executiveBoardApprovedAt ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'
-                      }`}>
-                        {subUserAssignment?.executiveBoardApprovedAt ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-800">Executive Board Approval</p>
-                        <p className="text-xs text-gray-600">
-                          {subUserAssignment?.executiveBoardApprovedAt
-                            ? `Approved on ${formatDate(subUserAssignment.executiveBoardApprovedAt)}`
-                            : 'Pending approval'}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Step 5: Countersign Approval - only show if office has countersigners */}
-                {office.countersignStatus && (
-                  <>
-                    <div className="flex items-center gap-3">
-                      <ArrowRight className="w-4 h-4 text-gray-300" />
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                        office.countersignStatus === 'countersigned' ? 'bg-green-100 text-green-600' : 
-                        office.countersignStatus === 'pending' ? 'bg-yellow-100 text-yellow-600' : 'bg-red-100 text-red-600'
-                      }`}>
-                        {office.countersignStatus === 'countersigned' ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm font-medium text-gray-800">Countersign Approval</p>
-                        <p className="text-xs text-gray-600">
-                          {office.countersignStatus === 'countersigned' ? 'Approved' : 
-                           office.countersignStatus === 'pending' ? 'Pending countersign' : 'Countersign rejected'}
-                        </p>
-                      </div>
-                    </div>
-                  </>
-                )}
-
-                {/* Step 6: Final Clearance */}
-                <div className="flex items-center gap-3">
-                  <ArrowRight className="w-4 h-4 text-gray-300" />
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                    office.status === 'Cleared' ? 'bg-green-100 text-green-600' : 
-                    office.status === 'Pending' ? 'bg-yellow-100 text-yellow-600' : 'bg-gray-200 text-gray-400'
-                  }`}>
-                    {office.status === 'Cleared' ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                <>
+                  <div className="flex items-center gap-3">
+                    <ArrowRight className="w-4 h-4 text-gray-300" />
                   </div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-800">Final Clearance</p>
-                    <p className="text-xs text-gray-600">
-                      {office.status === 'Cleared' ? `Cleared on ${formatDate(office.clearedDate)}` : 
-                       office.status === 'Pending' ? 'Pending' : office.status}
-                    </p>
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                      subUserAssignment?.subUserApprovedAt ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'
+                    }`}>
+                      {subUserAssignment?.subUserApprovedAt ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-gray-800">Sub-User Approval</p>
+                      <p className="text-xs text-gray-600">
+                        {subUserAssignment?.subUserApprovedAt 
+                          ? `Approved on ${formatDate(subUserAssignment.subUserApprovedAt)}` 
+                          : 'Pending approval'}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                </>
+
+                {/* Step 3: Final Clearance */}
+                <>
+                  <div className="flex items-center gap-3">
+                    <ArrowRight className="w-4 h-4 text-gray-300" />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                      office.status === 'Cleared' ? 'bg-green-100 text-green-600' : 
+                      office.status === 'Pending' ? 'bg-yellow-100 text-yellow-600' : 'bg-gray-200 text-gray-400'
+                    }`}>
+                      {office.status === 'Cleared' ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-gray-800">Final Clearance</p>
+                      <p className="text-xs text-gray-600">
+                        {office.status === 'Cleared' ? `Cleared on ${formatDate(office.clearedDate)}` : 
+                         office.status === 'Pending' ? 'Pending' : office.status}
+                      </p>
+                    </div>
+                  </div>
+                </>
               </div>
             </div>
           )}
 
-          {/* Executive Board Requirements - Only for Student Organization when executive is assigned */}
-          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && office.key === "student_organization" && subUserAssignment?.executiveBoardAssignedAt && (
+          {/* Executive Board Requirements - For all offices when executive is assigned */}
+          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && subUserAssignment?.executiveBoardAssignedAt && (
             <div className="mt-6 p-4 bg-purple-50 rounded-lg border border-purple-200">
               <h4 className="font-semibold text-purple-800 text-sm mb-3 flex items-center gap-2">
                 <FileText className="w-4 h-4" />
@@ -403,19 +331,58 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
           )}
 
-          {/* Flag Status - Only for Student Organization */}
-          {office.key === "student_organization" && office.flaggedAt && (
-            <div className="mt-6 p-4 bg-orange-50 rounded-lg border border-orange-200">
-              <h4 className="font-semibold text-orange-800 text-sm mb-2 flex items-center gap-2">
+          {/* Flag Status Table - Always show if there are flags */}
+          {(office.flaggedAt || office.executiveFlaggedAt) && (
+            <div className="mt-6">
+              <h4 className="font-semibold text-[#4a4452] text-sm mb-3 flex items-center gap-2">
                 <Flag className="w-4 h-4" />
-                Flagged by Executive Board
+                Flag Information
               </h4>
-              {office.flaggedRemarks && (
-                <p className="text-sm text-orange-700 mt-1">{office.flaggedRemarks}</p>
-              )}
-              <p className="text-xs text-orange-600 mt-2">
-                Flagged on {formatDate(office.flaggedAt)}
-              </p>
+              <div className="border border-gray-200 rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="text-left px-4 py-2 font-medium text-gray-700">Flag Type</th>
+                      <th className="text-left px-4 py-2 font-medium text-gray-700">Remarks</th>
+                      <th className="text-left px-4 py-2 font-medium text-gray-700">Date Flagged</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {office.flaggedAt && (
+                      <tr className="border-t border-gray-200">
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center gap-1 text-red-600 font-medium">
+                            <Flag className="w-3 h-3" />
+                            Signatory Flag
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-gray-700">
+                          {office.flaggedRemarks || "-"}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600">
+                          {formatDate(office.flaggedAt)}
+                        </td>
+                      </tr>
+                    )}
+                    {office.executiveFlaggedAt && (
+                      <tr className="border-t border-gray-200">
+                        <td className="px-4 py-3">
+                          <span className="inline-flex items-center gap-1 text-orange-600 font-medium">
+                            <Flag className="w-3 h-3" />
+                            Executive Board Flag
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-gray-700">
+                          {office.executiveFlaggedRemarks || "-"}
+                        </td>
+                        <td className="px-4 py-3 text-gray-600">
+                          {formatDate(office.executiveFlaggedAt)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -445,26 +412,42 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
 
       {/* Student Information Card */}
       <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden">
-        <CardHeader className="bg-[#4b1d8f] border-b border-[#4b1d8f]/20">
-          <CardTitle className="text-white">Student Information</CardTitle>
+        <CardHeader className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] border-b border-[#4b1d8f]/20">
+          <CardTitle className="text-white text-lg">Student Information</CardTitle>
         </CardHeader>
         <CardContent className="p-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Student ID</p>
-              <p className="text-sm font-bold text-[#330070]">{studentInfo.studentId}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="space-y-4">
+              <div className="flex items-start gap-3">
+                <User className="w-5 h-5 text-[#4a4452] mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Student ID</p>
+                  <p className="text-sm text-[#271900]">{studentInfo.studentId}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <User className="w-5 h-5 text-[#4a4452] mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Name</p>
+                  <p className="text-sm text-[#271900]">{studentInfo.name}</p>
+                </div>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Name</p>
-              <p className="text-sm font-bold text-[#330070]">{studentInfo.name}</p>
-            </div>
-            <div>
-              <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Course</p>
-              <p className="text-sm font-bold text-[#330070]">{studentInfo.course}</p>
-            </div>
-            <div>
-              <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Year</p>
-              <p className="text-sm font-bold text-[#330070]">{studentInfo.year}</p>
+            <div className="space-y-4">
+              <div className="flex items-start gap-3">
+                <FileText className="w-5 h-5 text-[#4a4452] mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Course</p>
+                  <p className="text-sm text-[#271900]">{studentInfo.course}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <Calendar className="w-5 h-5 text-[#4a4452] mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Year</p>
+                  <p className="text-sm text-[#271900]">{studentInfo.year}</p>
+                </div>
+              </div>
             </div>
           </div>
         </CardContent>

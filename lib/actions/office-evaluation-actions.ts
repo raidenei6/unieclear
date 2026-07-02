@@ -836,8 +836,8 @@ export async function assignSubUserToStudent(
     const isStudentOrg = officeKey === STUDENT_ORGANIZATION_OFFICE_KEY;
     const isStudentGov = officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg";
 
-    if (!officeKey || (!isStudentOrg && !isStudentGov)) {
-      throw new Error(`Sub-user assignment is only available for Student Organization and Student Government offices. Current office: ${officeKey || 'not found'}`);
+    if (!officeKey) {
+      throw new Error(`Office not found`);
     }
 
     // For Student Organization: use legacy single assignment
@@ -957,7 +957,87 @@ export async function assignSubUserToStudent(
       return { message: "Sub-user assigned successfully" };
     }
 
-    throw new Error("Invalid office type for sub-user assignment");
+    // For all other offices: use student_sub_user_assignments table
+    // If subUserId is null, remove all assignments for this student
+    if (subUserId === null) {
+      const { error: deleteError } = await supabase
+        .from("student_sub_user_assignments")
+        .delete()
+        .eq("student_clearance_status_id", evaluationId);
+
+      if (deleteError) {
+        throw new Error(`Failed to remove sub-user assignments: ${deleteError.message}`);
+      }
+
+      revalidatePath("/office/dashboard");
+      return { message: "Sub-user assignments removed" };
+    }
+
+    // Verify sub-user exists and is active
+    const { data: subUser, error: subUserError } = await supabase
+      .from("office_sub_users")
+      .select("sub_user_id, is_active, position_id")
+      .eq("sub_user_id", subUserId)
+      .maybeSingle();
+
+    if (subUserError || !subUser) {
+      throw new Error("Sub-user not found");
+    }
+
+    if (!subUser.is_active) {
+      throw new Error("Cannot assign an inactive sub-user");
+    }
+
+    // Check if this sub-user is already assigned
+    const { data: existingAssignment, error: existingError } = await supabase
+      .from("student_sub_user_assignments")
+      .select("assignment_id")
+      .eq("student_clearance_status_id", evaluationId)
+      .eq("sub_user_id", subUserId)
+      .maybeSingle();
+
+    if (existingAssignment) {
+      // Already assigned, no action needed
+      return { message: "Sub-user already assigned" };
+    }
+
+    // For offices without position_id, use the legacy assigned_sub_user_id field instead
+    if (!subUser.position_id) {
+      // Use the legacy approach for offices without positions
+      const { error: updateError } = await supabase
+        .from("student_clearance_statuses")
+        .update({
+          assigned_sub_user_id: subUserId,
+          sub_user_approved_at: null,
+          sub_user_approved_by: null,
+          sub_user_approval_remarks: null,
+        })
+        .eq("id", evaluationId);
+
+      if (updateError) {
+        throw new Error(`Failed to assign sub-user: ${updateError.message}`);
+      }
+
+      revalidatePath("/office/dashboard");
+      return { message: "Sub-user assigned successfully" };
+    }
+
+    // Insert new assignment with position_id
+    const { error: insertError } = await supabase
+      .from("student_sub_user_assignments")
+      .insert({
+        student_clearance_status_id: evaluationId,
+        sub_user_id: subUserId,
+        position_id: subUser.position_id,
+        approval_order: 1, // Default approval order for single assignments
+      });
+
+    if (insertError) {
+      throw new Error(`Failed to assign sub-user: ${insertError.message}`);
+    }
+
+    revalidatePath("/office/dashboard");
+    return { message: "Sub-user assigned successfully" };
   } catch (error) {
     logServerError("office.evaluations.assignSubUser", error);
     throw error;

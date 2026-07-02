@@ -71,14 +71,14 @@ export const MENU: Partial<
   ],
   office: [
     { href: "/office/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/office/users", label: "Users", icon: Users },
+    { href: "/office/users", label: "Create Signatory", icon: Users },
     { href: "/office/evaluations", label: "Student Evaluations", icon: FileCheck },
     { href: "/office/requirements", label: "Requirements", icon: ClipboardList },
   ],
   office_sub_user: [
-    { href: "/office-sub-user/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/office-sub-user/executive-board", label: "Executive Board", icon: Users },
-    { href: "/office-sub-user/clearances", label: "Clearances", icon: FileCheck },
+    { href: "/office-signatory/dashboard", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/office-signatory/executive-board", label: "Executive Board", icon: Users },
+    { href: "/office-signatory/clearances", label: "Clearances", icon: FileCheck },
   ],
   executive_board: [
     { href: "/executive-board/dashboard", label: "Dashboard", icon: LayoutDashboard },

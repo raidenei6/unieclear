@@ -199,7 +199,7 @@ export function ExecutiveBoardView({
         </div>
         <Button onClick={() => setIsModalOpen(true)}>
           <Plus className="w-4 h-4 mr-2" />
-          Add Member
+          Add Executive
         </Button>
       </div>
 
@@ -210,7 +210,7 @@ export function ExecutiveBoardView({
               <UserPlus className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
               <p className="text-muted-foreground">No executive board members yet</p>
               <p className="text-sm text-muted-foreground mt-2">
-                Click "Add Member" to create your first executive board member
+                Click "Add Executive" to create your first executive board member
               </p>
             </div>
           ) : (

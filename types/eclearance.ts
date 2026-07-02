@@ -34,8 +34,23 @@ export type OfficeClearanceStatus = {
   countersignStatus?: "pending" | "countersigned" | "not_cleared";
   flaggedAt?: string | null;
   flaggedRemarks?: string | null;
+  executiveFlaggedAt?: string | null;
+  executiveFlaggedRemarks?: string | null;
+  signatoryFlaggedAt?: string | null;
+  signatoryFlaggedRemarks?: string | null;
   organizationId?: number;
   key?: string;
+  subUserAssignments?: Array<{
+    subUserId: number;
+    subUserName: string;
+    subUserOrganization: string | null;
+    positionTitle: string | null;
+    approvedAt: string | null;
+    approvalRemarks: string | null;
+  }>;
+  executiveBoardAssignedAt?: string | null;
+  executiveBoardApprovedAt?: string | null;
+  executiveBoardApprovalRemarks?: string | null;
 };
 
 export type OfficeRequirement = {
@@ -266,6 +281,10 @@ export type OfficeStatusDetail = {
   status: "Cleared" | "Pending" | "Not Cleared" | "Hold";
   clearedAt?: string;
   remarks?: string;
+  flaggedAt?: string | null;
+  flaggedRemarks?: string | null;
+  executiveFlaggedAt?: string | null;
+  executiveFlaggedRemarks?: string | null;
 };
 
 export type CreateUserInput = {

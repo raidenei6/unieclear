@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
 
   if (!token) {
     console.log("No token provided");
-    return NextResponse.redirect(new URL("/sub-user", request.url));
+    return NextResponse.redirect(new URL("/signatory", request.url));
   }
 
   const verification = await verifyOfficeSubUserMagicLink(token);
@@ -19,18 +19,18 @@ export async function GET(request: NextRequest) {
 
   if (!verification) {
     console.log("Token verification failed - token not found");
-    return NextResponse.redirect(new URL("/sub-user?error=invalid", request.url));
+    return NextResponse.redirect(new URL("/signatory?error=invalid", request.url));
   }
 
   if (verification.expired) {
     console.log("Token expired");
-    return NextResponse.redirect(new URL("/sub-user?error=expired", request.url));
+    return NextResponse.redirect(new URL("/signatory?error=expired", request.url));
   }
 
   const supabase = createAdminClient();
   if (!supabase) {
     console.log("Supabase client not configured");
-    return NextResponse.redirect(new URL("/sub-user?error=system", request.url));
+    return NextResponse.redirect(new URL("/signatory?error=system", request.url));
   }
 
   const { data: subUser, error: subUserError } = await supabase
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
   if (!subUser) {
     console.log("Sub user not found");
-    return NextResponse.redirect(new URL("/sub-user?error=not_found", request.url));
+    return NextResponse.redirect(new URL("/signatory?error=not_found", request.url));
   }
 
   // Get campus name from campus_id
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
 
   console.log("Session payload created, redirecting to dashboard");
 
-  const response = NextResponse.redirect(new URL("/office-sub-user/dashboard", request.url));
+  const response = NextResponse.redirect(new URL("/office-signatory/dashboard", request.url));
   response.cookies.set(DEV_SESSION_COOKIE, JSON.stringify(sessionPayload), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

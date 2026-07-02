@@ -182,10 +182,10 @@ export function OfficeUsersPageView({
     <div className="p-8">
       <div className="mb-8">
         <h1 className="font-heading text-2xl font-semibold mb-2">
-          Sub-Users Management
+          Signatories Management
         </h1>
         <p className="text-muted-foreground">
-          Manage sub-users for {assignedOffice} office in {assignedCampus}
+          Manage signatories for {assignedOffice} office in {assignedCampus}
         </p>
       </div>
 
@@ -215,7 +215,7 @@ export function OfficeUsersPageView({
             </div>
             <Button onClick={handleAddUser}>
               <UserPlus className="w-4 h-4 mr-2" />
-              Add Sub-User
+              Add Signatory
             </Button>
           </div>
         </CardContent>
@@ -224,14 +224,14 @@ export function OfficeUsersPageView({
       {/* Users Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Sub-Users ({filteredUsers.length})</CardTitle>
+          <CardTitle>Signatories ({filteredUsers.length})</CardTitle>
         </CardHeader>
         <CardContent>
           {filteredUsers.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               {initialUsers.length === 0
-                ? "No sub-users found. Add your first sub-user to get started."
-                : "No users match your search criteria."}
+                ? "No signatories found. Add your first signatory to get started."
+                : "No signatories match your search criteria."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -296,7 +296,7 @@ export function OfficeUsersPageView({
       <Dialog
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        title="Create Sub-User"
+        title="Create Signatory"
       >
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -433,7 +433,7 @@ export function OfficeUsersPageView({
 
           <div className="flex items-center gap-4 pt-4">
             <Button type="submit" disabled={isPending}>
-              {isPending ? "Creating..." : "Create Sub-User"}
+              {isPending ? "Creating..." : "Create Signatory"}
             </Button>
             <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>
               Cancel
@@ -446,7 +446,7 @@ export function OfficeUsersPageView({
         isOpen={!!showDeleteConfirm}
         onClose={() => setShowDeleteConfirm(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete Sub-User"
+        title="Delete Signatory"
         message={`Are you sure you want to delete ${showDeleteConfirm?.userName}? This action cannot be undone.`}
         confirmText="Delete"
         variant="destructive"

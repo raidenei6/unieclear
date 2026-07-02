@@ -12,7 +12,7 @@ export default async function OfficeSubUserLayout({
   const session = await getOfficeSubUserSession();
 
   if (!session) {
-    redirect("/sub-user");
+    redirect("/signatory");
   }
 
   // Format office key to be more readable

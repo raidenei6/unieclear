@@ -153,9 +153,9 @@ export async function flagStudentClearanceByExecutiveBoard(
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
-        flagged_at: validated.flagged ? new Date().toISOString() : null,
-        flagged_by: null, // Executive board members may not have UUID user records
-        flagged_remarks: validated.remarks || null,
+        executive_board_flagged_at: validated.flagged ? new Date().toISOString() : null,
+        executive_board_flagged_by: null, // Executive board members may not have UUID user records
+        executive_board_flagged_remarks: validated.remarks || null,
       })
       .eq("id", validated.statusId);
 
@@ -305,9 +305,9 @@ export async function bulkFlagStudentsByExecutiveBoard(
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
-        flagged_at: new Date().toISOString(),
-        flagged_by: null, // Executive board members may not have UUID user records
-        flagged_remarks: remarks || null,
+        executive_board_flagged_at: new Date().toISOString(),
+        executive_board_flagged_by: null, // Executive board members may not have UUID user records
+        executive_board_flagged_remarks: remarks || null,
       })
       .in("id", statusIds);
 

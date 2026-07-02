@@ -2,7 +2,7 @@
 
 import React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle, AlertCircle, Clock, Calendar, User, Building } from "lucide-react";
+import { ArrowLeft, CheckCircle, AlertCircle, Clock, Calendar, User, Building, Flag } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -208,6 +208,8 @@ export function StudentClearanceDetails({
                 <TableHead>Office</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Date Cleared</TableHead>
+                <TableHead>Signatory Flag</TableHead>
+                <TableHead>Executive Flag</TableHead>
                 <TableHead>Remarks</TableHead>
               </TableRow>
             </TableHeader>
@@ -225,6 +227,26 @@ export function StudentClearanceDetails({
                       ? new Date(os.clearedAt).toLocaleDateString()
                       : "-"
                     }
+                  </TableCell>
+                  <TableCell>
+                    {os.flaggedAt ? (
+                      <div className="flex items-center gap-1 text-red-600">
+                        <Flag className="w-4 h-4" />
+                        <span className="text-xs">Flagged</span>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">-</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {os.executiveFlaggedAt ? (
+                      <div className="flex items-center gap-1 text-orange-600">
+                        <Flag className="w-4 h-4" />
+                        <span className="text-xs">Flagged</span>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground text-xs">-</span>
+                    )}
                   </TableCell>
                   <TableCell className="max-w-xs truncate">
                     {os.remarks || "-"}
