@@ -257,7 +257,7 @@ export async function listOfficeSubUsersDirect(
   // Fetch sub-users from the office_sub_users table for the specific office
   let query = supabase
     .from("office_sub_users")
-    .select("sub_user_id, campus_id, office_key, organization_id, first_name, middle_name, last_name, email, ismis_id, designation_id, is_countersigner, is_active, created_at, position_id")
+    .select("sub_user_id, campus_id, office_key, organization_id, first_name, middle_name, last_name, email, ismis_id, is_countersigner, is_active, created_at, position_id")
     .eq("campus_id", campusId)
     .eq("office_key", officeScope);
 
@@ -270,10 +270,6 @@ export async function listOfficeSubUsersDirect(
   // Fetch office titles for mapping
   const { data: offices } = await supabase.from("offices").select("office_key, title");
   const officeTitleMap = new Map((offices ?? []).map((o) => [o.office_key, o.title]));
-
-  // Fetch designation names for mapping
-  const { data: designations } = await supabase.from("designations").select("designation_id, display_name");
-  const designationMap = new Map((designations ?? []).map((d) => [d.designation_id, d.display_name]));
 
   // Fetch organization names for mapping
   const { data: organizations } = await supabase.from("organizations").select("organization_id, title");
@@ -289,7 +285,6 @@ export async function listOfficeSubUsersDirect(
   if (subUsersData) {
     subUsersData.forEach((subUser) => {
       const officeTitle = officeTitleMap.get(subUser.office_key);
-      const designationName = subUser.designation_id ? designationMap.get(subUser.designation_id) : undefined;
       const organizationName = subUser.organization_id ? organizationMap.get(subUser.organization_id) : undefined;
       const positionName = subUser.position_id ? positionMap.get(subUser.position_id) : undefined;
 
@@ -307,7 +302,6 @@ export async function listOfficeSubUsersDirect(
         email: subUser.email,
         office: subUser.office_key,
         officeTitle: officeTitle ?? undefined,
-        designation: designationName ?? undefined,
         organization: organizationName ?? undefined,
         position: positionName ?? undefined,
         isCountersigner: subUser.is_countersigner,
@@ -623,13 +617,12 @@ export async function listOfficeClearancesDirect(
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
-  // Get all clearance offices for this office that have a staff member assigned
-  // Only show clearances where this office has both a role AND an assigned head
+  // Get all clearance offices for this office
+  // Show clearances where this office has a role, even if no staff is assigned yet
   const { data: clearanceOffices, error: coError } = await supabase
     .from("clearance_offices")
     .select("clearance_id, office_key")
-    .eq("office_key", officeKey)
-    .not("staff_ismis_id", "is", null);
+    .eq("office_key", officeKey);
 
   if (coError) {
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);

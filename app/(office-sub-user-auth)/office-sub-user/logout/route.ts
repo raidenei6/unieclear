@@ -3,5 +3,5 @@ import { redirect } from "next/navigation";
 
 export async function POST() {
   await logoutOfficeSubUser();
-  redirect("/office-sub-user/login");
+  redirect("/sub-user");
 }

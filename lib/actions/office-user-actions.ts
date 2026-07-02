@@ -18,7 +18,6 @@ const CreateOfficeSubUserSchema = z.object({
   email: z.string().email("Invalid email format"),
   ismisId: z.string().min(1, "ISMIS ID is required"),
   password: z.string().min(8, "Password must be at least 8 characters").max(20, "Password must be at most 20 characters"),
-  designationId: z.number().optional(),
   organizationId: z.number().optional(),
   positionId: z.number().optional(),
   isCountersigner: z.boolean().default(false),
@@ -76,26 +75,6 @@ export async function createOfficeSubUser(
       throw new Error(`Campus "${campusScope}" not found.`);
     }
 
-    // For student organization office, automatically use ADVISER FOR ORG designation
-    let designationId = validated.designationId;
-    if (officeScope === "student_organization" && validated.organizationId) {
-      const { data: designationData } = await supabase
-        .from("designations")
-        .select("designation_id")
-        .eq("designation_key", "adviser_for_org")
-        .single();
-
-      if (designationData) {
-        designationId = designationData.designation_id;
-      }
-    }
-
-    // For student government office, use position_id instead of designation_id
-    let positionId = validated.positionId;
-    if (officeScope === "student_government" || officeScope === "ssg") {
-      designationId = undefined; // Clear designation_id for student government
-    }
-
     // Hash the password before storing
     const hashedPassword = await bcrypt.hash(validated.password, 10);
 
@@ -112,8 +91,7 @@ export async function createOfficeSubUser(
         email: validated.email,
         ismis_id: validated.ismisId,
         password: hashedPassword,
-        designation_id: designationId || null,
-        position_id: positionId || null,
+        position_id: validated.positionId || null,
         is_countersigner: validated.isCountersigner,
         created_by: session.uid || '',
       })
@@ -170,7 +148,6 @@ export async function createOfficeSubUserAndAssign(
     }
 
     // For all offices, lookup position_id from position_key and organization_id from organization_id
-    let designationId: number | undefined;
     let organizationId: number | null = null;
     let positionId: number | null = null;
 
@@ -208,19 +185,6 @@ export async function createOfficeSubUserAndAssign(
         } else {
           throw new Error(`Organization ID "${validated.organizationId}" not found in organizations table for this campus.`);
         }
-      }
-    }
-
-    // For student organization office, automatically use ADVISER FOR ORG designation
-    if (officeScope === "student_organization" && organizationId) {
-      const { data: designationData } = await supabase
-        .from("designations")
-        .select("designation_id")
-        .eq("designation_key", "adviser_for_org")
-        .single();
-
-      if (designationData) {
-        designationId = designationData.designation_id;
       }
     }
 
@@ -279,7 +243,6 @@ export async function createOfficeSubUserAndAssign(
         email: validated.email,
         ismis_id: validated.ismisId,
         password: hashedPassword,
-        designation_id: designationId || null,
         position_id: positionId,
         is_countersigner: validated.isCountersigner,
         created_by: session.uid || '',

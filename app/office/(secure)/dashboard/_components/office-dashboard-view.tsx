@@ -136,20 +136,26 @@ export function OfficeDashboardView({
   }
   
   // Prioritize URL params over active clearance when provided
-  const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear || activeClearance?.schoolYear;
-  const finalSemester = selectedSemesterParam || parsedSemester || activeClearance?.semester;
-  
+  const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear;
+  const finalSemester = selectedSemesterParam || parsedSemester;
+
   const filteredClearances = (finalSchoolYear || finalSemester) && officeClearances
-    ? officeClearances.filter(c => 
+    ? officeClearances.filter(c =>
         (finalSchoolYear ? c.schoolYear === finalSchoolYear : true) &&
         (finalSemester ? c.semester === finalSemester : true)
       )
-    : officeClearances;
+    : activeClearance
+    ? officeClearances.filter(c =>
+        c.schoolYear === activeClearance.schoolYear &&
+        c.semester === activeClearance.semester
+      )
+    : [];
 
   // Use filteredClearances directly - if empty, show empty state
   const displayClearances = filteredClearances;
   
-  // Initial state: select matching clearance if URL params provided, otherwise select first
+  // Initial state: select matching clearance if URL params provided, otherwise select active clearance
+  // Do NOT fall back to old clearances if no match for active period
   const [selectedClearance, setSelectedClearance] = useState(() => {
     if (finalSchoolYear && finalSemester && displayClearances && displayClearances.length > 0) {
       const matchingClearance = displayClearances.find(c =>
@@ -158,8 +164,37 @@ export function OfficeDashboardView({
       );
       return matchingClearance || null;
     }
-    return displayClearances && displayClearances.length > 0 ? displayClearances[0] : null;
+    // Try to select active clearance if no URL params
+    if (activeClearance && displayClearances && displayClearances.length > 0) {
+      const activeMatchingClearance = displayClearances.find(c =>
+        c.schoolYear === activeClearance.schoolYear &&
+        c.semester === activeClearance.semester
+      );
+      if (activeMatchingClearance) {
+        return activeMatchingClearance;
+      }
+    }
+    // Return null if no matching clearance (will show empty state)
+    return null;
   });
+
+  // Clear old URL params on mount if they don't match active clearance
+  useEffect(() => {
+    const urlSchoolYear = searchParams.get('schoolYear');
+    const urlSemester = searchParams.get('semester');
+    const urlClearanceId = searchParams.get('clearanceId');
+
+    // If URL params exist but don't match active clearance, clear them
+    if (activeClearance && (urlSchoolYear || urlSemester || urlClearanceId)) {
+      const matchesActive = urlSchoolYear === activeClearance.schoolYear &&
+                           urlSemester === activeClearance.semester;
+      if (!matchesActive) {
+        startTransition(() => {
+          router.push('/office/dashboard', { scroll: false });
+        });
+      }
+    }
+  }, [activeClearance?.schoolYear, activeClearance?.semester]);
 
   // Automatically select the first clearance when year/semester changes and reload data
   useEffect(() => {
@@ -186,8 +221,8 @@ export function OfficeDashboardView({
         return;
       }
 
-      // If no URL parameters, select the first available clearance
-      let clearanceToSelect = displayClearances[0];
+      // If no URL parameters, try to select active clearance
+      let clearanceToSelect = null;
       if (activeClearance) {
         const matchingClearance = displayClearances.find(c =>
           c.schoolYear === activeClearance.schoolYear &&
@@ -198,11 +233,17 @@ export function OfficeDashboardView({
           clearanceToSelect = matchingClearance;
         }
       }
+      // Only select first clearance if no active clearance match and no active clearance exists
+      if (!clearanceToSelect && !activeClearance && displayClearances.length > 0) {
+        clearanceToSelect = displayClearances[0];
+      }
       setSelectedClearance(clearanceToSelect);
       // Reload data with the selected clearance
-      startTransition(() => {
-        router.push(`/office/dashboard?clearanceId=${clearanceToSelect.clearanceId}&schoolYear=${clearanceToSelect.schoolYear}&semester=${clearanceToSelect.semester}`, { scroll: false });
-      });
+      if (clearanceToSelect) {
+        startTransition(() => {
+          router.push(`/office/dashboard?clearanceId=${clearanceToSelect.clearanceId}&schoolYear=${clearanceToSelect.schoolYear}&semester=${clearanceToSelect.semester}`, { scroll: false });
+        });
+      }
     } else if (activeClearance && !(finalSchoolYear || finalSemester)) {
       // If no clearances for active period and no manual selection, clear the selection
       setSelectedClearance(null);

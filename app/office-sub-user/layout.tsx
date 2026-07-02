@@ -10,9 +10,9 @@ export default async function OfficeSubUserLayout({
   children: React.ReactNode;
 }) {
   const session = await getOfficeSubUserSession();
-  
+
   if (!session) {
-    redirect("/office-sub-user/login");
+    redirect("/sub-user");
   }
 
   // Format office key to be more readable

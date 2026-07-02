@@ -257,11 +257,11 @@ export function OfficeUsersPageView({
                         <Badge variant="default">{user.role}</Badge>
                       </TableCell>
                       <TableCell>
-                        {isStudentGovernmentOffice ? (
-                          <span className="text-sm">{user.position || "-"}</span>
-                        ) : (
-                          <span className="text-sm">{user.organization || user.designation || "-"}</span>
-                        )}
+                        <span className="text-sm">
+                          {user.organization && user.position
+                            ? `${user.organization} (${user.position})`
+                            : user.organization || user.position || "-"}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <Badge variant={user.status === "Active" ? "active" : "inactive"}>

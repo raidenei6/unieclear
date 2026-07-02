@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
 
   if (!token) {
     console.log("No token provided");
-    return NextResponse.redirect(new URL("/office-sub-user-login", request.url));
+    return NextResponse.redirect(new URL("/sub-user", request.url));
   }
 
   const verification = await verifyOfficeSubUserMagicLink(token);
@@ -19,18 +19,18 @@ export async function GET(request: NextRequest) {
 
   if (!verification) {
     console.log("Token verification failed - token not found");
-    return NextResponse.redirect(new URL("/office-sub-user-login?error=invalid", request.url));
+    return NextResponse.redirect(new URL("/sub-user?error=invalid", request.url));
   }
 
   if (verification.expired) {
     console.log("Token expired");
-    return NextResponse.redirect(new URL("/office-sub-user-login?error=expired", request.url));
+    return NextResponse.redirect(new URL("/sub-user?error=expired", request.url));
   }
 
   const supabase = createAdminClient();
   if (!supabase) {
     console.log("Supabase client not configured");
-    return NextResponse.redirect(new URL("/office-sub-user-login?error=system", request.url));
+    return NextResponse.redirect(new URL("/sub-user?error=system", request.url));
   }
 
   const { data: subUser, error: subUserError } = await supabase
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
   if (!subUser) {
     console.log("Sub user not found");
-    return NextResponse.redirect(new URL("/office-sub-user-login?error=not_found", request.url));
+    return NextResponse.redirect(new URL("/sub-user?error=not_found", request.url));
   }
 
   // Get campus name from campus_id

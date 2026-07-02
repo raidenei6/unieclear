@@ -33,9 +33,17 @@ interface PositionOption {
   sortOrder: number;
 }
 
+interface OrganizationOption {
+  id: number;
+  title: string;
+  organizationCode: string;
+  isActive: boolean;
+}
+
 interface ExecutiveBoardViewProps {
   initialMembers: ExecutiveBoardMember[];
   positionOptions: PositionOption[];
+  organizationOptions: OrganizationOption[];
   onCreateMember: (data: any) => Promise<{ message: string }>;
   onUpdateMember: (id: number, data: any) => Promise<{ message: string }>;
   onDeleteMember: (id: number) => Promise<{ message: string }>;
@@ -44,6 +52,7 @@ interface ExecutiveBoardViewProps {
 export function ExecutiveBoardView({
   initialMembers,
   positionOptions,
+  organizationOptions,
   onCreateMember,
   onUpdateMember,
   onDeleteMember,
@@ -60,6 +69,7 @@ export function ExecutiveBoardView({
     email: "",
     ismisId: "",
     password: "",
+    organizationId: "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState<number | null>(null);
@@ -76,9 +86,6 @@ export function ExecutiveBoardView({
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
 
-    if (!formData.position.trim()) {
-      newErrors.position = "Position is required";
-    }
     if (!formData.firstName.trim()) {
       newErrors.firstName = "First name is required";
     }
@@ -130,6 +137,7 @@ export function ExecutiveBoardView({
           email: "",
           ismisId: "",
           password: "",
+          organizationId: "",
         });
         // Refresh the page to get updated data
         window.location.reload();
@@ -158,6 +166,7 @@ export function ExecutiveBoardView({
       email: member.email,
       ismisId: member.ismisId,
       password: "",
+      organizationId: "",
     });
     setIsModalOpen(true);
   };
@@ -271,27 +280,6 @@ export function ExecutiveBoardView({
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Position <span className="text-destructive">*</span>
-                  </label>
-                  <Select
-                    value={formData.position}
-                    onChange={(e) => handleChange("position", e.target.value)}
-                    className={errors.position ? "border-destructive" : ""}
-                  >
-                    <option value="">Select a position</option>
-                    {activePositions.map((position) => (
-                      <option key={position.id} value={position.title}>
-                        {position.title}
-                      </option>
-                    ))}
-                  </Select>
-                  {errors.position && (
-                    <p className="text-sm text-destructive mt-1">{errors.position}</p>
-                  )}
-                </div>
-
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium mb-2">
@@ -322,64 +310,106 @@ export function ExecutiveBoardView({
                       <p className="text-sm text-destructive mt-1">{errors.lastName}</p>
                     )}
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Middle Name (Optional)
-                  </label>
-                  <Input
-                    value={formData.middleName}
-                    onChange={(e) => handleChange("middleName", e.target.value)}
-                    placeholder="Enter middle name"
-                  />
-                </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Middle Name (Optional)
+                    </label>
+                    <Input
+                      value={formData.middleName}
+                      onChange={(e) => handleChange("middleName", e.target.value)}
+                      placeholder="Enter middle name"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Email <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => handleChange("email", e.target.value)}
-                    placeholder="Enter email address"
-                    className={errors.email ? "border-destructive" : ""}
-                  />
-                  {errors.email && (
-                    <p className="text-sm text-destructive mt-1">{errors.email}</p>
-                  )}
-                </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Email <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => handleChange("email", e.target.value)}
+                      placeholder="Enter email address"
+                      className={errors.email ? "border-destructive" : ""}
+                    />
+                    {errors.email && (
+                      <p className="text-sm text-destructive mt-1">{errors.email}</p>
+                    )}
+                  </div>
 
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    ISMIS ID <span className="text-destructive">*</span>
-                  </label>
-                  <Input
-                    value={formData.ismisId}
-                    onChange={(e) => handleChange("ismisId", e.target.value)}
-                    placeholder="Enter ISMIS ID"
-                    className={errors.ismisId ? "border-destructive" : ""}
-                  />
-                  {errors.ismisId && (
-                    <p className="text-sm text-destructive mt-1">{errors.ismisId}</p>
-                  )}
-                </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      ISMIS ID <span className="text-destructive">*</span>
+                    </label>
+                    <Input
+                      value={formData.ismisId}
+                      onChange={(e) => handleChange("ismisId", e.target.value)}
+                      placeholder="Enter ISMIS ID"
+                      className={errors.ismisId ? "border-destructive" : ""}
+                    />
+                    {errors.ismisId && (
+                      <p className="text-sm text-destructive mt-1">{errors.ismisId}</p>
+                    )}
+                  </div>
 
-                <div>
-                  <label className="block text-sm font-medium mb-2">
-                    Password {!editingMember && <span className="text-destructive">*</span>}
-                  </label>
-                  <Input
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) => handleChange("password", e.target.value)}
-                    placeholder={editingMember ? "Leave blank to keep current password" : "Enter password (8-20 characters)"}
-                    className={errors.password ? "border-destructive" : ""}
-                  />
-                  {errors.password && (
-                    <p className="text-sm text-destructive mt-1">{errors.password}</p>
-                  )}
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Password {!editingMember && <span className="text-destructive">*</span>}
+                    </label>
+                    <Input
+                      type="password"
+                      value={formData.password}
+                      onChange={(e) => handleChange("password", e.target.value)}
+                      placeholder={editingMember ? "Leave blank to keep current password" : "Enter password (8-20 characters)"}
+                      className={errors.password ? "border-destructive" : ""}
+                    />
+                    {errors.password && (
+                      <p className="text-sm text-destructive mt-1">{errors.password}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Position Key (Optional)
+                    </label>
+                    <Select
+                      value={formData.position}
+                      onChange={(e) => handleChange("position", e.target.value)}
+                      className={errors.position ? "border-destructive" : ""}
+                    >
+                      <option value="">Select position key</option>
+                      {activePositions.map((position) => (
+                        <option key={position.id} value={position.title}>
+                          {position.title}
+                        </option>
+                      ))}
+                    </Select>
+                    {errors.position && (
+                      <p className="text-sm text-destructive mt-1">{errors.position}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium mb-2">
+                      Organization (Optional)
+                    </label>
+                    <Select
+                      value={formData.organizationId}
+                      onChange={(e) => handleChange("organizationId", e.target.value)}
+                      className={errors.organizationId ? "border-destructive" : ""}
+                    >
+                      <option value="">Select organization</option>
+                      {organizationOptions.filter(o => o.isActive).map((org) => (
+                        <option key={org.id} value={String(org.id)}>
+                          {org.title} ({org.organizationCode})
+                        </option>
+                      ))}
+                    </Select>
+                    {errors.organizationId && (
+                      <p className="text-sm text-destructive mt-1">{errors.organizationId}</p>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-4 pt-4">
@@ -402,6 +432,7 @@ export function ExecutiveBoardView({
                         email: "",
                         ismisId: "",
                         password: "",
+                        organizationId: "",
                       });
                     }}
                   >

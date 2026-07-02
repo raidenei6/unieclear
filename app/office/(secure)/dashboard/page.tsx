@@ -70,8 +70,16 @@ export default async function OfficeDashboardPage({
     }
     // If no matching clearance found, keep clearanceId as undefined to show empty state
   } else if (!clearanceId && !schoolYear && !semester && officeClearances.length > 0) {
-    // Only fall back to first available clearance if no parameters provided at all
-    clearanceId = officeClearances[0].clearanceId;
+    // Try to find active clearance first
+    const activeClearance = officeClearances.find(
+      c => c.schoolYear === DEFAULT_SCHOOL_YEAR && c.semester === DEFAULT_SEMESTER
+    );
+    if (activeClearance) {
+      clearanceId = activeClearance.clearanceId;
+    } else {
+      // Only fall back to first available clearance if no active clearance found
+      clearanceId = officeClearances[0].clearanceId;
+    }
   }
 
   const data = await listOfficeEvaluationsDirect(
