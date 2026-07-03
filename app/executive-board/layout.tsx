@@ -12,7 +12,7 @@ export default async function ExecutiveBoardLayout({
   const session = await getExecutiveBoardSession();
   
   if (!session) {
-    redirect("/executive-board-login");
+    redirect("/executive");
   }
 
   return (

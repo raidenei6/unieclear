@@ -65,17 +65,49 @@ export async function approveStudentClearance(
     const isPresident = currentPositionTitle === "President";
 
     // Verify this sub-user is assigned to this student clearance status
-    const { data: statusRecord, error: statusError } = await supabase
-      .from("student_clearance_statuses")
-      .select("assigned_sub_user_id, executive_board_approved_at")
-      .eq("id", validated.statusId)
-      .single();
+    let isAssigned = false;
+    let executiveBoardApprovedAt = null;
 
-    if (statusError || !statusRecord) {
-      throw new Error("Student clearance status not found");
+    // First, check the assignment table (new approach)
+    const { data: assignment, error: assignmentError } = await supabase
+      .from("student_sub_user_assignments")
+      .select("sub_user_id")
+      .eq("student_clearance_status_id", validated.statusId)
+      .eq("sub_user_id", session.subUserId)
+      .maybeSingle();
+
+    if (!assignmentError && assignment) {
+      isAssigned = true;
     }
 
-    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
+    // If not found in assignment table, check legacy assigned_sub_user_id
+    if (!isAssigned) {
+      const { data: statusRecord, error: statusError } = await supabase
+        .from("student_clearance_statuses")
+        .select("assigned_sub_user_id, executive_board_approved_at")
+        .eq("id", validated.statusId)
+        .maybeSingle();
+
+      if (!statusError && statusRecord) {
+        if (statusRecord.assigned_sub_user_id === session.subUserId) {
+          isAssigned = true;
+        }
+        executiveBoardApprovedAt = statusRecord.executive_board_approved_at;
+      }
+    }
+
+    // Get executive board approval status if not already fetched
+    if (executiveBoardApprovedAt === null) {
+      const { data: statusRecord } = await supabase
+        .from("student_clearance_statuses")
+        .select("executive_board_approved_at")
+        .eq("id", validated.statusId)
+        .maybeSingle();
+
+      executiveBoardApprovedAt = statusRecord?.executive_board_approved_at;
+    }
+
+    if (!isAssigned) {
       throw new Error("You are not assigned to this student's clearance");
     }
 
@@ -195,18 +227,54 @@ export async function flagStudentClearance(
       throw new Error("Database is not configured.");
     }
 
-    // Verify this sub-user is assigned to this student clearance status
-    const { data: statusRecord, error: statusError } = await supabase
-      .from("student_clearance_statuses")
-      .select("assigned_sub_user_id")
-      .eq("id", validated.statusId)
+    // Get current sub-user's office
+    const { data: subUserData, error: subUserError } = await supabase
+      .from("office_sub_users")
+      .select("office_key")
+      .eq("sub_user_id", session.subUserId)
       .single();
 
-    if (statusError || !statusRecord) {
-      throw new Error("Student clearance status not found");
+    if (subUserError || !subUserData) {
+      throw new Error("Sub-user not found");
     }
 
-    if (statusRecord.assigned_sub_user_id !== session.subUserId) {
+    const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
+
+    // Verify this sub-user is assigned to this student clearance status
+    let isAssigned = false;
+
+    console.log("[flagStudent] Checking assignment for statusId:", validated.statusId, "subUserId:", session.subUserId, "office:", subUserData.office_key);
+
+    // First, check the assignment table (new approach)
+    const { data: assignment, error: assignmentError } = await supabase
+      .from("student_sub_user_assignments")
+      .select("sub_user_id")
+      .eq("student_clearance_status_id", validated.statusId)
+      .eq("sub_user_id", session.subUserId)
+      .maybeSingle();
+
+    console.log("[flagStudent] Assignment check:", { assignment, assignmentError });
+
+    if (!assignmentError && assignment) {
+      isAssigned = true;
+    }
+
+    // If not found in assignment table, check legacy assigned_sub_user_id
+    if (!isAssigned) {
+      const { data: statusRecord, error: statusError } = await supabase
+        .from("student_clearance_statuses")
+        .select("assigned_sub_user_id")
+        .eq("id", validated.statusId)
+        .maybeSingle();
+
+      console.log("[flagStudent] Legacy assignment check:", { statusRecord, statusError });
+
+      if (!statusError && statusRecord && statusRecord.assigned_sub_user_id === session.subUserId) {
+        isAssigned = true;
+      }
+    }
+
+    if (!isAssigned) {
       throw new Error("You are not assigned to this student's clearance");
     }
 
@@ -263,23 +331,55 @@ export async function bulkFlagStudents(
       throw new Error("Database is not configured.");
     }
 
+    // Get current sub-user's office
+    const { data: subUserData, error: subUserError } = await supabase
+      .from("office_sub_users")
+      .select("office_key")
+      .eq("sub_user_id", session.subUserId)
+      .single();
+
+    if (subUserError || !subUserData) {
+      throw new Error("Sub-user not found");
+    }
+
+    const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
+
     // Verify all status IDs belong to this sub-user
-    const { data: statusRecords, error: statusError } = await supabase
-      .from("student_clearance_statuses")
-      .select("id, assigned_sub_user_id")
-      .in("id", validated.statusIds);
+    let unauthorizedIds: number[] = [];
 
-    if (statusError) {
-      throw new Error(`Failed to fetch student clearance statuses: ${statusError.message}`);
+    if (isStudentGovernment) {
+      // For Student Government, check the assignment table
+      const { data: assignments, error: assignmentError } = await supabase
+        .from("student_sub_user_assignments")
+        .select("student_clearance_status_id")
+        .in("student_clearance_status_id", validated.statusIds)
+        .eq("sub_user_id", session.subUserId);
+
+      if (assignmentError) {
+        throw new Error(`Failed to fetch assignments: ${assignmentError.message}`);
+      }
+
+      const assignedStatusIds = assignments?.map((a: any) => a.student_clearance_status_id) || [];
+      unauthorizedIds = validated.statusIds.filter((id: number) => !assignedStatusIds.includes(id));
+    } else {
+      // For other offices, check the legacy assigned_sub_user_id
+      const { data: statusRecords, error: statusError } = await supabase
+        .from("student_clearance_statuses")
+        .select("id, assigned_sub_user_id")
+        .in("id", validated.statusIds);
+
+      if (statusError) {
+        throw new Error(`Failed to fetch student clearance statuses: ${statusError.message}`);
+      }
+
+      if (!statusRecords || statusRecords.length === 0) {
+        throw new Error("Student clearance statuses not found");
+      }
+
+      unauthorizedIds = statusRecords
+        .filter((s: any) => s.assigned_sub_user_id !== session.subUserId)
+        .map((s: any) => s.id);
     }
-
-    if (!statusRecords || statusRecords.length === 0) {
-      throw new Error("Student clearance statuses not found");
-    }
-
-    const unauthorizedIds = statusRecords
-      .filter((s: any) => s.assigned_sub_user_id !== session.subUserId)
-      .map((s: any) => s.id);
 
     if (unauthorizedIds.length > 0) {
       throw new Error("You are not assigned to some of these students' clearances");

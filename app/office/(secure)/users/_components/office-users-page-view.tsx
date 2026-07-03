@@ -241,7 +241,6 @@ export function OfficeUsersPageView({
                     <TableHead>Name</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>ISMIS ID</TableHead>
-                    <TableHead>Role</TableHead>
                     <TableHead>Position/Organization</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Actions</TableHead>
@@ -253,9 +252,6 @@ export function OfficeUsersPageView({
                       <TableCell className="font-medium">{user.name}</TableCell>
                       <TableCell>{user.email || "-"}</TableCell>
                       <TableCell className="font-mono">{user.ismisId || "-"}</TableCell>
-                      <TableCell>
-                        <Badge variant="default">{user.role}</Badge>
-                      </TableCell>
                       <TableCell>
                         <span className="text-sm">
                           {user.organization && user.position
@@ -273,9 +269,9 @@ export function OfficeUsersPageView({
                           <Button variant="ghost" size="sm">
                             <Edit className="w-4 h-4" />
                           </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             className="text-destructive"
                             onClick={() => handleDeleteUser(user.id, user.name)}
                           >

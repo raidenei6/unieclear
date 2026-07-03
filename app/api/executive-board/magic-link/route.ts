@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
 
   if (!token) {
     console.log("No token provided");
-    return NextResponse.redirect(new URL("/executive-board-login", request.url));
+    return NextResponse.redirect(new URL("/executive", request.url));
   }
 
   const verification = await verifyExecutiveBoardMagicLink(token);
@@ -19,18 +19,18 @@ export async function GET(request: NextRequest) {
 
   if (!verification) {
     console.log("Token verification failed - token not found");
-    return NextResponse.redirect(new URL("/executive-board-login?error=invalid", request.url));
+    return NextResponse.redirect(new URL("/executive?error=invalid", request.url));
   }
 
   if (verification.expired) {
     console.log("Token expired");
-    return NextResponse.redirect(new URL("/executive-board-login?error=expired", request.url));
+    return NextResponse.redirect(new URL("/executive?error=expired", request.url));
   }
 
   const supabase = createAdminClient();
   if (!supabase) {
     console.log("Supabase client not configured");
-    return NextResponse.redirect(new URL("/executive-board-login?error=system", request.url));
+    return NextResponse.redirect(new URL("/executive?error=system", request.url));
   }
 
   const { data: boardMember, error: boardMemberError } = await supabase
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
 
   if (!boardMember) {
     console.log("Board member not found");
-    return NextResponse.redirect(new URL("/executive-board-login?error=not_found", request.url));
+    return NextResponse.redirect(new URL("/executive?error=not_found", request.url));
   }
 
   // Get organization name and campus from organization
