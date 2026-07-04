@@ -869,16 +869,13 @@ export function OfficeDashboardView({
                           student.subUserAssignments && student.subUserAssignments.length > 0 ? (
                             <div className="space-y-1">
                               {student.subUserAssignments.map((assignment) => (
-                                <div key={assignment.subUserId} className="flex items-center gap-2 text-xs">
-                                  <span className="text-gray-600">
-                                    {assignment.subUserName} ({assignment.positionTitle})
-                                  </span>
+                                <div key={assignment.subUserId}>
                                   {assignment.approvedAt ? (
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-green-100 text-green-700 font-medium">
+                                    <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
                                       Approved
                                     </span>
                                   ) : (
-                                    <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-yellow-100 text-yellow-700 font-medium">
+                                    <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
                                       Pending
                                     </span>
                                   )}
@@ -893,25 +890,15 @@ export function OfficeDashboardView({
                         ) : (
                           // Student Organization and other offices: Show single assignment
                           student.assignedSubUserId ? (
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                {student.subUserApprovedAt ? (
-                                  <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
-                                    Approved
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
-                                    Pending
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-gray-600">
-                                {student.assignedSubUserName}
-                                {student.assignedSubUserOrganization && (
-                                  <span className="ml-1 text-gray-500">({student.assignedSubUserOrganization})</span>
-                                )}
-                              </div>
-                            </div>
+                            student.subUserApprovedAt ? (
+                              <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
+                                Approved
+                              </span>
+                            ) : (
+                              <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
+                                Pending
+                              </span>
+                            )
                           ) : (
                             <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
                               Not Assigned

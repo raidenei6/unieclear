@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@/components/shared/eclearance/Table";
 import { approveStudentClearance, assignToExecutiveBoard, bulkAssignToExecutiveBoard, flagStudentClearance, bulkFlagStudents } from "@/lib/actions/office-sub-user-approval-actions";
-import { approveStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
+import { approveStudentBySubUser, revokeStudentBySubUser } from "@/lib/actions/sub-user-approval-actions";
 import { createGovernorByPresident } from "@/lib/actions/office-user-actions";
 
 interface AssignedStudent {
@@ -111,6 +111,7 @@ export function SubUserDashboardView({
   });
   const [governorDetailsErrors, setGovernorDetailsErrors] = useState<Record<string, string>>({});
   const [errorModal, setErrorModal] = useState<{ message: string } | null>(null);
+  const [successModal, setSuccessModal] = useState<{ message: string } | null>(null);
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -528,10 +529,11 @@ export function SubUserDashboardView({
                         try {
                           for (const student of filtered) {
                             if (student.assignmentId) {
-                              await approveStudentBySubUser(
-                                student.assignmentId,
-                                bulkApproveAction === "approve" ? "" : undefined
-                              );
+                              if (bulkApproveAction === "approve") {
+                                await approveStudentBySubUser(student.assignmentId, "");
+                              } else {
+                                await revokeStudentBySubUser(student.assignmentId);
+                              }
                             } else {
                               await approveStudentClearance({
                                 statusId: student.statusId,
@@ -659,6 +661,11 @@ export function SubUserDashboardView({
                           setShowBulkAssignModal(false);
                           setExecutiveDetails({
                             boardMemberId: "",
+                          });
+                          setSuccessModal({
+                            message: bulkAssignAction === "assign"
+                              ? `Successfully assigned ${filtered.length} student(s) to Executive Board`
+                              : `Successfully un-assigned ${filtered.length} student(s) from Executive Board`
                           });
                           window.location.reload();
                         } catch (error) {
@@ -873,6 +880,28 @@ export function SubUserDashboardView({
               <div className="flex gap-3 justify-end pt-4">
                 <Button
                   onClick={() => setErrorModal(null)}
+                  disabled={isPending}
+                >
+                  OK
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Success Modal */}
+      {successModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>Success</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm">{successModal.message}</p>
+              <div className="flex gap-3 justify-end pt-4">
+                <Button
+                  onClick={() => setSuccessModal(null)}
                   disabled={isPending}
                 >
                   OK

@@ -1054,8 +1054,10 @@ export async function listMonitoringStudentsDirect(
         countersign_remarks,
         flagged_at,
         flagged_remarks,
-        executive_board_flagged_at,
-        executive_board_flagged_remarks
+        flagger_name,
+        executive_flagged_at,
+        executive_flagged_remarks,
+        executive_flagger_name
       )
     `)
     .in("clearance_id", clearanceIds);
@@ -1173,8 +1175,10 @@ export async function listMonitoringStudentsDirect(
         countersignRemarks: s.countersign_remarks,
         flaggedAt: s.flagged_at,
         flaggedRemarks: s.flagged_remarks,
-        executiveFlaggedAt: s.executive_board_flagged_at,
-        executiveFlaggedRemarks: s.executive_board_flagged_remarks,
+        flaggerName: s.flagger_name,
+        executiveFlaggedAt: s.executive_flagged_at,
+        executiveFlaggedRemarks: s.executive_flagged_remarks,
+        executiveFlaggerName: s.executive_flagger_name,
       };
     });
 
@@ -3026,17 +3030,31 @@ export async function getStudentClearanceDirect(
       // Add flag information
       let flaggedAt: string | null = null;
       let flaggedRemarks: string | null = null;
+      let flaggedByType: string | null = null;
+      let flaggerPosition: string | null = null;
+      let flaggerOrganization: string | null = null;
+      let flaggerName: string | null = null;
       let executiveFlaggedAt: string | null = null;
       let executiveFlaggedRemarks: string | null = null;
+      let executiveFlaggerPosition: string | null = null;
+      let executiveFlaggerOrganization: string | null = null;
+      let executiveFlaggerName: string | null = null;
 
       if (status?.flagged_at) {
         flaggedAt = status.flagged_at;
         flaggedRemarks = status.flagged_remarks;
+        flaggedByType = status.flagged_by_type;
+        flaggerPosition = status.flagger_position;
+        flaggerOrganization = status.flagger_organization;
+        flaggerName = status.flagger_name;
       }
 
-      if (status?.executive_board_flagged_at) {
-        executiveFlaggedAt = status.executive_board_flagged_at;
-        executiveFlaggedRemarks = status.executive_board_flagged_remarks;
+      if (status?.executive_flagged_at) {
+        executiveFlaggedAt = status.executive_flagged_at;
+        executiveFlaggedRemarks = status.executive_flagged_remarks;
+        executiveFlaggerPosition = status.executive_flagger_position;
+        executiveFlaggerOrganization = status.executive_flagger_organization;
+        executiveFlaggerName = status.executive_flagger_name;
       }
 
       // Add sub-user assignment information
@@ -3067,8 +3085,15 @@ export async function getStudentClearanceDirect(
         countersignRemarks,
         flaggedAt,
         flaggedRemarks,
+        flaggedByType,
+        flaggerPosition,
+        flaggerOrganization,
+        flaggerName,
         executiveFlaggedAt,
         executiveFlaggedRemarks,
+        executiveFlaggerPosition,
+        executiveFlaggerOrganization,
+        executiveFlaggerName,
         organizationId: officeOrgMap.get(co.office_key),
         key: co.office_key,
         subUserAssignments,

@@ -106,24 +106,47 @@ async function evaluateSubUserApprovalGate(
     return { applies: false };
   }
 
-  // Get the assigned sub-user and approval status for this student clearance status
-  const { data: statusRecord, error: statusError } = await supabase
-    .from("student_clearance_statuses")
-    .select("assigned_sub_user_id, sub_user_approved_at")
-    .eq("id", statusId)
+  // Check both the assignment table (new approach) and legacy assigned_sub_user_id
+  let hasAssignment = false;
+  let subUserApproved = false;
+
+  // First, check the assignment table
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("student_sub_user_assignments")
+    .select("approved_at")
+    .eq("student_clearance_status_id", statusId)
     .maybeSingle();
 
-  if (statusError || !statusRecord) {
-    return { applies: false };
+  if (!assignmentError && assignment) {
+    hasAssignment = true;
+    subUserApproved = assignment.approved_at !== null;
+  }
+
+  // If not found in assignment table, check legacy assigned_sub_user_id
+  if (!hasAssignment) {
+    const { data: statusRecord, error: statusError } = await supabase
+      .from("student_clearance_statuses")
+      .select("assigned_sub_user_id, sub_user_approved_at")
+      .eq("id", statusId)
+      .maybeSingle();
+
+    if (statusError || !statusRecord) {
+      return { applies: false };
+    }
+
+    if (statusRecord.assigned_sub_user_id) {
+      hasAssignment = true;
+      subUserApproved = statusRecord.sub_user_approved_at !== null;
+    }
   }
 
   // If no sub-user is assigned, gate doesn't apply (fallback to office approval)
-  if (!statusRecord.assigned_sub_user_id) {
+  if (!hasAssignment) {
     return { applies: false };
   }
 
   // Gate applies - check if sub-user has approved
-  const isBlocked = statusRecord.sub_user_approved_at === null;
+  const isBlocked = !subUserApproved;
   return {
     applies: true,
     blocked: isBlocked,
@@ -223,6 +246,69 @@ async function evaluateSdsInternalGate(
 
   console.log("[SDS Gate] Blocking SDS clearance, pending offices:", pendingOffices);
   return { applies: true, blocked: true, pendingOffices };
+}
+
+/**
+ * Bulk variant of the sub-user approval gate for Student Organization office.
+ * Returns the set of status IDs that must NOT be cleared because the assigned
+ * sub-user has not yet approved. Returns an empty set when the gate does not
+ * apply (office isn't Student Organization, or no sub-user is assigned).
+ */
+async function subUserApprovalBulkIneligibleStatusIds(
+  supabase: ReturnType<typeof createAdminClient>,
+  officeId: number,
+  statusRecords: { id: number }[]
+): Promise<Set<number>> {
+  const ineligible = new Set<number>();
+  if (!supabase || statusRecords.length === 0) return ineligible;
+
+  // Check if this is the Student Organization office
+  const { data: office } = await supabase
+    .from("offices")
+    .select("office_key")
+    .eq("office_id", officeId)
+    .maybeSingle();
+
+  if (office?.office_key !== STUDENT_ORGANIZATION_OFFICE_KEY) {
+    return ineligible;
+  }
+
+  const statusIds = statusRecords.map((s) => s.id);
+
+  // Check the assignment table for pending approvals
+  const { data: assignments } = await supabase
+    .from("student_sub_user_assignments")
+    .select("student_clearance_status_id, approved_at")
+    .in("student_clearance_status_id", statusIds);
+
+  if (assignments) {
+    for (const assignment of assignments) {
+      if (assignment.approved_at === null) {
+        ineligible.add(assignment.student_clearance_status_id);
+      }
+    }
+  }
+
+  // Also check legacy assigned_sub_user_id for statuses not in assignment table
+  const assignedStatusIds = new Set(assignments?.map((a) => a.student_clearance_status_id) || []);
+  const legacyStatusIds = statusIds.filter((id) => !assignedStatusIds.has(id));
+
+  if (legacyStatusIds.length > 0) {
+    const { data: legacyStatuses } = await supabase
+      .from("student_clearance_statuses")
+      .select("id, assigned_sub_user_id, sub_user_approved_at")
+      .in("id", legacyStatusIds);
+
+    if (legacyStatuses) {
+      for (const status of legacyStatuses) {
+        if (status.assigned_sub_user_id && status.sub_user_approved_at === null) {
+          ineligible.add(status.id);
+        }
+      }
+    }
+  }
+
+  return ineligible;
 }
 
 /**
@@ -394,6 +480,34 @@ export async function saveOfficeEvaluation(
       }
     }
 
+    // Flag gate: prevent clearing/approving students who are flagged by signatory or executive board
+    if (validated.status === "cleared") {
+      console.log("[Flag Gate] Checking flag status for evaluationId:", validated.evaluationId);
+      const { data: flaggedStatus, error: flaggedError } = await supabase
+        .from("student_clearance_statuses")
+        .select("flagged_at, executive_flagged_at, flagger_name, executive_flagger_name")
+        .eq("id", validated.evaluationId)
+        .single();
+
+      console.log("[Flag Gate] Flagged status check:", { flaggedStatus, flaggedError });
+
+      if (!flaggedError && flaggedStatus) {
+        if (flaggedStatus.flagged_at || flaggedStatus.executive_flagged_at) {
+          const flaggers = [];
+          if (flaggedStatus.flagged_at && flaggedStatus.flagger_name) {
+            flaggers.push(`Signatory (${flaggedStatus.flagger_name})`);
+          }
+          if (flaggedStatus.executive_flagged_at && flaggedStatus.executive_flagger_name) {
+            flaggers.push(`Executive Board (${flaggedStatus.executive_flagger_name})`);
+          }
+          console.log("[Flag Gate] Student is flagged by:", flaggers);
+          throw new Error(
+            `This student cannot be cleared because they are flagged by: ${flaggers.join(", ")}. The flag must be removed before clearing.`
+          );
+        }
+      }
+    }
+
     // Get the school_id from student_clearances
     const { data: studentClearance, error: scError } = await supabase
       .from("student_clearances")
@@ -561,18 +675,40 @@ export async function clearAllStudents(
 
     const heldStatusIds = new Set((heldRecords ?? []).map((h) => h.student_clearance_status_id));
 
-    // Internal-clearance gate: if this is the Student Development Services office
-    // on an internal clearance, only clear students who are already cleared by
-    // every other office. Others are skipped (left as-is) rather than cleared.
-    const ineligibleStatusIds = await sdsBulkIneligibleStatusIds(
+    // Sub-user approval gate: if this is the Student Organization office,
+    // only clear students whose assigned sub-user has approved.
+    const subUserApprovalIneligibleIds = await subUserApprovalBulkIneligibleStatusIds(
       supabase,
       clearanceOffice.office_id,
       statusRecords ?? []
     );
 
+    // Internal-clearance gate: if this is the Student Development Services office
+    // on an internal clearance, only clear students who are already cleared by
+    // every other office. Others are skipped (left as-is) rather than cleared.
+    const sdsIneligibleStatusIds = await sdsBulkIneligibleStatusIds(
+      supabase,
+      clearanceOffice.office_id,
+      statusRecords ?? []
+    );
+
+    // Flag check: skip students who are flagged by signatory or executive board
+    const flaggedStatusIds = new Set<number>();
+    const { data: flaggedRecords, error: flaggedError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id")
+      .in("id", statusIds)
+      .or("flagged_at.is.not.null,executive_flagged_at.is.not.null");
+
+    if (!flaggedError && flaggedRecords) {
+      flaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
+    }
+
     const skipStatusIds = new Set<number>([
       ...heldStatusIds,
-      ...ineligibleStatusIds,
+      ...subUserApprovalIneligibleIds,
+      ...sdsIneligibleStatusIds,
+      ...flaggedStatusIds,
     ]);
 
     // Check if this office has countersigners - if so, bulk clear should not be allowed
@@ -947,6 +1083,7 @@ export async function assignSubUserToStudent(
           sub_user_id: subUserId,
           position_id: subUser.position_id,
           approval_order: position.sort_order,
+          assigned_at: new Date().toISOString(),
         });
 
       if (insertError) {
@@ -1030,6 +1167,7 @@ export async function assignSubUserToStudent(
         sub_user_id: subUserId,
         position_id: subUser.position_id,
         approval_order: 1, // Default approval order for single assignments
+        assigned_at: new Date().toISOString(),
       });
 
     if (insertError) {

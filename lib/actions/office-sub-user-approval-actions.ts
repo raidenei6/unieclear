@@ -7,8 +7,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logServerError } from "@/lib/logging";
 import { z } from "zod";
 import bcrypt from "bcrypt";
-import { createExecutiveBoardMagicLink, buildExecutiveBoardMagicLinkUrl } from "@/lib/magic-link";
-import { sendEmail, generateExecutiveBoardMagicLinkEmailHtml } from "@/lib/email";
 
 const ApproveStudentSchema = z.object({
   statusId: z.number(),
@@ -149,6 +147,30 @@ export async function approveStudentClearance(
     // Sub-users can approve regardless of executive board status
     // Executive board approval is optional and independent
 
+    // Flag gate: prevent approving students who are flagged by signatory or executive board
+    if (validated.approved) {
+      const { data: flaggedStatus, error: flaggedError } = await supabase
+        .from("student_clearance_statuses")
+        .select("flagged_at, executive_flagged_at, flagger_name, executive_flagger_name")
+        .eq("id", validated.statusId)
+        .single();
+
+      if (!flaggedError && flaggedStatus) {
+        if (flaggedStatus.flagged_at || flaggedStatus.executive_flagged_at) {
+          const flaggers = [];
+          if (flaggedStatus.flagged_at && flaggedStatus.flagger_name) {
+            flaggers.push(`Signatory (${flaggedStatus.flagger_name})`);
+          }
+          if (flaggedStatus.executive_flagged_at && flaggedStatus.executive_flagger_name) {
+            flaggers.push(`Executive Board (${flaggedStatus.executive_flagger_name})`);
+          }
+          throw new Error(
+            `This student cannot be approved because they are flagged by: ${flaggers.join(", ")}. The flag must be removed before approval.`
+          );
+        }
+      }
+    }
+
     // For Student Government, update the assignment record
     if (isStudentGovernment) {
       const { error: assignmentUpdateError } = await supabase
@@ -165,32 +187,77 @@ export async function approveStudentClearance(
       }
 
       // Also update the main status record for backward compatibility
+      const statusUpdateData: any = {
+        sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
+        sub_user_approved_by: null,
+        sub_user_approval_remarks: validated.remarks || null,
+      };
+
+      // When revoking approval, also clear the office status
+      if (!validated.approved) {
+        statusUpdateData.cleared_at = null;
+        statusUpdateData.status = 'not_cleared';
+      }
+
       const { error: statusUpdateError } = await supabase
         .from("student_clearance_statuses")
-        .update({
-          sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
-          sub_user_approved_by: null,
-          sub_user_approval_remarks: validated.remarks || null,
-        })
+        .update(statusUpdateData)
         .eq("id", validated.statusId);
 
       if (statusUpdateError) {
         throw new Error(`Failed to update status approval: ${statusUpdateError.message}`);
       }
     } else {
-      // For other offices, update the main status record only
+      // Check if this office uses the new assignment system (student_sub_user_assignments)
+      const { data: assignmentRecord } = await supabase
+        .from("student_sub_user_assignments")
+        .select("assignment_id")
+        .eq("student_clearance_status_id", validated.statusId)
+        .eq("sub_user_id", session.subUserId)
+        .maybeSingle();
+
+      console.log("Assignment record found:", assignmentRecord);
+
+      if (assignmentRecord) {
+        // Office uses new assignment system - update assignment record
+        const { error: assignmentUpdateError } = await supabase
+          .from("student_sub_user_assignments")
+          .update({
+            approved_at: validated.approved ? new Date().toISOString() : null,
+            approval_remarks: validated.remarks || null,
+          })
+          .eq("assignment_id", assignmentRecord.assignment_id);
+
+        if (assignmentUpdateError) {
+          throw new Error(`Failed to update assignment approval: ${assignmentUpdateError.message}`);
+        }
+        console.log("Assignment record updated successfully");
+      }
+
+      // Always update the main status record for backward compatibility
+      const updateData: any = {
+        sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
+        sub_user_approved_by: null, // Sub-users may not have UUID user records
+        sub_user_approval_remarks: validated.remarks || null,
+      };
+
+      // When revoking approval, also clear the office status
+      if (!validated.approved) {
+        updateData.cleared_at = null;
+        updateData.status = 'not_cleared';
+      }
+
+      console.log("Updating status record with:", updateData);
+
       const { error: updateError } = await supabase
         .from("student_clearance_statuses")
-        .update({
-          sub_user_approved_at: validated.approved ? new Date().toISOString() : null,
-          sub_user_approved_by: null, // Sub-users may not have UUID user records
-          sub_user_approval_remarks: validated.remarks || null,
-        })
+        .update(updateData)
         .eq("id", validated.statusId);
 
       if (updateError) {
         throw new Error(`Failed to update approval: ${updateError.message}`);
       }
+      console.log("Status record updated successfully");
     }
 
     revalidatePath("/office-signatory/dashboard");
@@ -227,16 +294,41 @@ export async function flagStudentClearance(
       throw new Error("Database is not configured.");
     }
 
-    // Get current sub-user's office
+    // Get current sub-user's office and position
     const { data: subUserData, error: subUserError } = await supabase
       .from("office_sub_users")
-      .select("office_key")
+      .select("office_key, position_id, organization_id, first_name, last_name")
       .eq("sub_user_id", session.subUserId)
       .single();
 
     if (subUserError || !subUserData) {
       throw new Error("Sub-user not found");
     }
+
+    // Get position title
+    let currentPositionTitle = null;
+    if (subUserData.position_id) {
+      const { data: positionData } = await supabase
+        .from("positions")
+        .select("title")
+        .eq("position_id", subUserData.position_id)
+        .single();
+      currentPositionTitle = positionData?.title;
+    }
+
+    // Get organization title
+    let organizationTitle = null;
+    if (subUserData.organization_id) {
+      const { data: organizationData } = await supabase
+        .from("organizations")
+        .select("title")
+        .eq("organization_id", subUserData.organization_id)
+        .single();
+      organizationTitle = organizationData?.title;
+    }
+
+    // Get flagger name
+    const flaggerName = `${subUserData.first_name} ${subUserData.last_name}`;
 
     const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
 
@@ -285,6 +377,10 @@ export async function flagStudentClearance(
         flagged_at: validated.flagged ? new Date().toISOString() : null,
         flagged_by: null, // Sub-users may not have UUID user records
         flagged_remarks: validated.remarks || null,
+        flagged_by_type: validated.flagged ? "signatory" : null,
+        flagger_position: validated.flagged ? currentPositionTitle : null,
+        flagger_organization: validated.flagged ? organizationTitle : null,
+        flagger_name: validated.flagged ? flaggerName : null,
       })
       .eq("id", validated.statusId);
 
@@ -331,16 +427,41 @@ export async function bulkFlagStudents(
       throw new Error("Database is not configured.");
     }
 
-    // Get current sub-user's office
+    // Get current sub-user's office and position
     const { data: subUserData, error: subUserError } = await supabase
       .from("office_sub_users")
-      .select("office_key")
+      .select("office_key, position_id, organization_id, first_name, last_name")
       .eq("sub_user_id", session.subUserId)
       .single();
 
     if (subUserError || !subUserData) {
       throw new Error("Sub-user not found");
     }
+
+    // Get position title
+    let currentPositionTitle = null;
+    if (subUserData.position_id) {
+      const { data: positionData } = await supabase
+        .from("positions")
+        .select("title")
+        .eq("position_id", subUserData.position_id)
+        .single();
+      currentPositionTitle = positionData?.title;
+    }
+
+    // Get organization title
+    let organizationTitle = null;
+    if (subUserData.organization_id) {
+      const { data: organizationData } = await supabase
+        .from("organizations")
+        .select("title")
+        .eq("organization_id", subUserData.organization_id)
+        .single();
+      organizationTitle = organizationData?.title;
+    }
+
+    // Get flagger name
+    const flaggerName = `${subUserData.first_name} ${subUserData.last_name}`;
 
     const isStudentGovernment = subUserData.office_key?.toLowerCase()?.includes("student_government") || subUserData.office_key === "ssg";
 
@@ -392,6 +513,10 @@ export async function bulkFlagStudents(
         flagged_at: new Date().toISOString(),
         flagged_by: null,
         flagged_remarks: validated.remarks || null,
+        flagged_by_type: "signatory",
+        flagger_position: currentPositionTitle,
+        flagger_organization: organizationTitle,
+        flagger_name: flaggerName,
       })
       .in("id", validated.statusIds);
 
@@ -587,25 +712,6 @@ export async function assignToExecutiveBoard(
       throw new Error(`Failed to update assignment: ${updateError.message}`);
     }
 
-    // If assigning, send magic link email to the specific executive
-    if (validated.assign && executiveBoardMemberId && validated.executiveDetails) {
-      try {
-        const execDetails = validated.executiveDetails;
-        const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, execDetails.email);
-        const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
-        const executiveName = `${execDetails.lastName}, ${execDetails.firstName}`;
-        const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(magicLinkUrl, executiveName, studentName);
-        await sendEmail({
-          to: execDetails.email,
-          subject: "BISU E-Clearance - Student Assigned for Executive Board Review",
-          html: emailHtml,
-        });
-      } catch (emailError) {
-        console.error("Failed to send email to executive:", emailError);
-        // Don't fail the assignment if email fails
-      }
-    }
-
     revalidatePath("/office-signatory/dashboard");
 
     return {
@@ -673,38 +779,6 @@ export async function bulkAssignToExecutiveBoard(
 
     if (updateError) {
       throw new Error(`Failed to update assignments: ${updateError.message}`);
-    }
-
-    // Send only one email if assigning
-    if (validated.assign && executiveBoardMemberId) {
-      try {
-        // Fetch executive board member details
-        const { data: executiveMember } = await supabase
-          .from("executive_board")
-          .select("email, first_name, last_name")
-          .eq("board_member_id", executiveBoardMemberId)
-          .single();
-
-        if (executiveMember) {
-          const token = await createExecutiveBoardMagicLink(executiveBoardMemberId, executiveMember.email);
-          const magicLinkUrl = buildExecutiveBoardMagicLinkUrl(token);
-          const executiveName = `${executiveMember.last_name}, ${executiveMember.first_name}`;
-          const studentCount = validated.statusIds.length;
-          const emailHtml = generateExecutiveBoardMagicLinkEmailHtml(
-            magicLinkUrl,
-            executiveName,
-            `${studentCount} student${studentCount > 1 ? 's' : ''}`
-          );
-          await sendEmail({
-            to: executiveMember.email,
-            subject: "BISU E-Clearance - Students Assigned for Executive Board Review",
-            html: emailHtml,
-          });
-        }
-      } catch (emailError) {
-        console.error("Failed to send email to executive:", emailError);
-        // Don't fail the assignment if email fails
-      }
     }
 
     revalidatePath("/office-signatory/dashboard");
@@ -993,6 +1067,7 @@ export async function getOfficeSubUserAssignment(
   subUserOrganizationId: number | null;
   subUserApprovedAt: string | null;
   subUserApprovalRemarks: string | null;
+  subUserAssignedAt: string | null;
   executiveBoardAssignedAt: string | null;
   executiveBoardApprovedAt: string | null;
   executiveBoardApprovalRemarks: string | null;
@@ -1006,6 +1081,8 @@ export async function getOfficeSubUserAssignment(
   if (!supabase) {
     throw new Error("Database is not configured.");
   }
+
+  console.log("getOfficeSubUserAssignment called with:", { officeId, schoolYear, semester, userId: session.userId });
 
   try {
     // First, get the student_clearance_status_id for this office and student
@@ -1045,6 +1122,8 @@ export async function getOfficeSubUserAssignment(
 
     const { data: status, error: statusError } = await statusQuery.maybeSingle();
 
+    console.log("Status query result:", { status, error: statusError });
+
     if (statusError) {
       throw new Error(`Failed to fetch status: ${statusError.message}`);
     }
@@ -1058,6 +1137,12 @@ export async function getOfficeSubUserAssignment(
       const subUser = (status as any).office_sub_users?.[0];
       const organization = subUser?.organizations?.[0];
 
+      console.log("Legacy assignment found:", {
+        assignedSubUserId: status.assigned_sub_user_id,
+        subUser,
+        organization,
+      });
+
       return {
         assignedSubUserId: status.assigned_sub_user_id,
         subUserName: subUser ? `${subUser.first_name} ${subUser.last_name}` : null,
@@ -1065,6 +1150,7 @@ export async function getOfficeSubUserAssignment(
         subUserOrganizationId: subUser?.organization_id || null,
         subUserApprovedAt: status.sub_user_approved_at,
         subUserApprovalRemarks: status.sub_user_approval_remarks,
+        subUserAssignedAt: null, // Will be added after migration
         executiveBoardAssignedAt: status.executive_board_assigned_at,
         executiveBoardApprovedAt: status.executive_board_approved_at,
         executiveBoardApprovalRemarks: status.executive_board_approval_remarks,
@@ -1077,6 +1163,7 @@ export async function getOfficeSubUserAssignment(
       .select(`
         assignment_id,
         sub_user_id,
+        assigned_at,
         approved_at,
         approval_remarks,
         office_sub_users (
@@ -1094,6 +1181,7 @@ export async function getOfficeSubUserAssignment(
     }
 
     if (!assignments || assignments.length === 0) {
+      // No assignments found in new table, return null
       return null;
     }
 
@@ -1109,9 +1197,10 @@ export async function getOfficeSubUserAssignment(
       subUserOrganizationId: subUser?.organization_id || null,
       subUserApprovedAt: assignment.approved_at,
       subUserApprovalRemarks: assignment.approval_remarks,
-      executiveBoardAssignedAt: null, // Not stored in assignments table
-      executiveBoardApprovedAt: null,
-      executiveBoardApprovalRemarks: null,
+      subUserAssignedAt: assignment.assigned_at,
+      executiveBoardAssignedAt: status.executive_board_assigned_at,
+      executiveBoardApprovedAt: status.executive_board_approved_at,
+      executiveBoardApprovalRemarks: status.executive_board_approval_remarks,
     };
   } catch (error) {
     logServerError("officeSubUser.getAssignment", error);

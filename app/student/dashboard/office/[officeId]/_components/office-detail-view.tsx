@@ -23,6 +23,7 @@ interface OfficeDetailViewProps {
     subUserOrganization: string | null;
     subUserApprovedAt: string | null;
     subUserApprovalRemarks: string | null;
+    subUserAssignedAt: string | null;
     executiveBoardAssignedAt: string | null;
     executiveBoardApprovedAt: string | null;
     executiveBoardApprovalRemarks: string | null;
@@ -248,65 +249,105 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                 <FileText className="w-4 h-4" />
                 Approval Workflow
               </h4>
-              <div className="space-y-3">
+              <div className="space-y-0">
                 {/* Step 1: Sub-user Assignment */}
-                <div className="flex items-center gap-3">
-                  <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                    subUserAssignment?.assignedSubUserId ? 'bg-green-100 text-green-600' : 'bg-gray-200 text-gray-400'
+                <div className="flex items-center gap-3 animate-fade-in" style={{ animationDelay: '0ms' }}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
+                    subUserAssignment?.assignedSubUserId ? 'bg-green-500 text-white shadow-lg shadow-green-200' : 'bg-gray-200 text-gray-400'
                   }`}>
-                    {subUserAssignment?.assignedSubUserId ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                    {subUserAssignment?.assignedSubUserId ? <Check className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
                   </div>
                   <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-800">Sub-User Assignment</p>
+                    <p className="text-sm font-medium text-gray-800">Signatory Assignment</p>
                     <p className="text-xs text-gray-600">
-                      {subUserAssignment?.subUserName ? `Assigned to ${subUserAssignment.subUserName} (${subUserAssignment.subUserOrganization})` : 'Not assigned'}
+                      {subUserAssignment?.subUserAssignedAt || subUserAssignment?.assignedSubUserId || subUserAssignment?.subUserName ? 'Assigned' : 'Not assigned'}
                     </p>
                   </div>
                 </div>
 
-                {/* Step 2: Sub-user Approval */}
-                <>
-                  <div className="flex items-center gap-3">
-                    <ArrowRight className="w-4 h-4 text-gray-300" />
+                {/* Connector Line */}
+                <div className="ml-5 w-0.5 h-6 bg-gray-200 transition-all duration-300"></div>
+
+                {/* Step 2: Signatory Approval */}
+                <div className="flex items-center gap-3 animate-fade-in" style={{ animationDelay: '100ms' }}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
+                    subUserAssignment?.subUserApprovedAt ? 'bg-green-500 text-white shadow-lg shadow-green-200' : 'bg-yellow-400 text-white shadow-lg shadow-yellow-200'
+                  }`}>
+                    {subUserAssignment?.subUserApprovedAt ? <Check className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      subUserAssignment?.subUserApprovedAt ? 'bg-green-100 text-green-600' : 'bg-yellow-100 text-yellow-600'
-                    }`}>
-                      {subUserAssignment?.subUserApprovedAt ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-gray-800">Signatory Approval</p>
+                    <p className="text-xs text-gray-600">
+                      {subUserAssignment?.subUserApprovedAt
+                        ? `Approved on ${formatDate(subUserAssignment.subUserApprovedAt)}`
+                        : 'Pending approval'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Connector Line - Only if executive board is assigned */}
+                {office.executiveBoardAssignedAt && (
+                  <div className="ml-5 w-0.5 h-6 bg-gray-200 transition-all duration-300"></div>
+                )}
+
+                {/* Step 3: Executive Board Assignment */}
+                {office.executiveBoardAssignedAt && (
+                  <div className="flex items-center gap-3 animate-fade-in" style={{ animationDelay: '200ms' }}>
+                    <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-green-500 text-white shadow-lg shadow-green-200 transition-all duration-300">
+                      <Check className="w-5 h-5" />
                     </div>
                     <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-800">Sub-User Approval</p>
+                      <p className="text-sm font-medium text-gray-800">Executive Board Assignment</p>
                       <p className="text-xs text-gray-600">
-                        {subUserAssignment?.subUserApprovedAt 
-                          ? `Approved on ${formatDate(subUserAssignment.subUserApprovedAt)}` 
+                        Assigned
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Connector Line - Only if executive board is assigned */}
+                {office.executiveBoardAssignedAt && (
+                  <div className="ml-5 w-0.5 h-6 bg-gray-200 transition-all duration-300"></div>
+                )}
+
+                {/* Step 4: Executive Board Approval */}
+                {office.executiveBoardAssignedAt && (
+                  <div className="flex items-center gap-3 animate-fade-in" style={{ animationDelay: '300ms' }}>
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
+                      office.executiveBoardApprovedAt ? 'bg-green-500 text-white shadow-lg shadow-green-200' : 'bg-yellow-400 text-white shadow-lg shadow-yellow-200'
+                    }`}>
+                      {office.executiveBoardApprovedAt ? <Check className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-gray-800">Executive Board Approval</p>
+                      <p className="text-xs text-gray-600">
+                        {office.executiveBoardApprovedAt
+                          ? `Approved on ${formatDate(office.executiveBoardApprovedAt)}`
                           : 'Pending approval'}
                       </p>
                     </div>
                   </div>
-                </>
+                )}
 
-                {/* Step 3: Final Clearance */}
-                <>
-                  <div className="flex items-center gap-3">
-                    <ArrowRight className="w-4 h-4 text-gray-300" />
+                {/* Connector Line */}
+                <div className="ml-5 w-0.5 h-6 bg-gray-200 transition-all duration-300"></div>
+
+                {/* Step 5: Final Clearance */}
+                <div className="flex items-center gap-3 animate-fade-in" style={{ animationDelay: '400ms' }}>
+                  <div className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all duration-300 ${
+                    office.status === 'Cleared' || office.clearedDate ? 'bg-green-500 text-white shadow-lg shadow-green-200' :
+                    office.status === 'Pending' ? 'bg-yellow-400 text-white shadow-lg shadow-yellow-200' : 'bg-gray-200 text-gray-400'
+                  }`}>
+                    {office.status === 'Cleared' || office.clearedDate ? <Check className="w-5 h-5" /> : <Clock className="w-5 h-5" />}
                   </div>
-                  <div className="flex items-center gap-3">
-                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      office.status === 'Cleared' ? 'bg-green-100 text-green-600' : 
-                      office.status === 'Pending' ? 'bg-yellow-100 text-yellow-600' : 'bg-gray-200 text-gray-400'
-                    }`}>
-                      {office.status === 'Cleared' ? <Check className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                    </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-gray-800">Final Clearance</p>
-                      <p className="text-xs text-gray-600">
-                        {office.status === 'Cleared' ? `Cleared on ${formatDate(office.clearedDate)}` : 
-                         office.status === 'Pending' ? 'Pending' : office.status}
-                      </p>
-                    </div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-gray-800">Final Clearance</p>
+                    <p className="text-xs text-gray-600">
+                      {office.status === 'Cleared' || office.clearedDate ? `Cleared on ${formatDate(office.clearedDate)}` :
+                       office.status === 'Pending' ? 'Pending' : office.status}
+                    </p>
                   </div>
-                </>
+                </div>
               </div>
             </div>
           )}
@@ -339,49 +380,65 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                 Flag Information
               </h4>
               <div className="border border-gray-200 rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      <th className="text-left px-4 py-2 font-medium text-gray-700">Flag Type</th>
-                      <th className="text-left px-4 py-2 font-medium text-gray-700">Remarks</th>
-                      <th className="text-left px-4 py-2 font-medium text-gray-700">Date Flagged</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {office.flaggedAt && (
-                      <tr className="border-t border-gray-200">
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1 text-red-600 font-medium">
-                            <Flag className="w-3 h-3" />
-                            Signatory Flag
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-gray-700">
-                          {office.flaggedRemarks || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-gray-600">
-                          {formatDate(office.flaggedAt)}
-                        </td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm min-w-[600px]">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="text-left px-4 py-2 font-medium text-gray-700 whitespace-nowrap">Flag Type</th>
+                        <th className="text-left px-4 py-2 font-medium text-gray-700 whitespace-nowrap">Position</th>
+                        <th className="text-left px-4 py-2 font-medium text-gray-700 whitespace-nowrap">Flagged By</th>
+                        <th className="text-left px-4 py-2 font-medium text-gray-700 whitespace-nowrap">Remarks</th>
+                        <th className="text-left px-4 py-2 font-medium text-gray-700 whitespace-nowrap">Date Flagged</th>
                       </tr>
-                    )}
-                    {office.executiveFlaggedAt && (
-                      <tr className="border-t border-gray-200">
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center gap-1 text-orange-600 font-medium">
-                            <Flag className="w-3 h-3" />
-                            Executive Board Flag
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-gray-700">
-                          {office.executiveFlaggedRemarks || "-"}
-                        </td>
-                        <td className="px-4 py-3 text-gray-600">
-                          {formatDate(office.executiveFlaggedAt)}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {office.flaggedAt && (
+                        <tr className="border-t border-gray-200">
+                          <td className="px-4 py-3">
+                            <span className="inline-flex items-center gap-1 text-red-600 font-medium">
+                              <Flag className="w-3 h-3" />
+                              Signatory Flag
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.flaggerPosition || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.flaggerName || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.flaggedRemarks || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">
+                            {formatDate(office.flaggedAt)}
+                          </td>
+                        </tr>
+                      )}
+                      {office.executiveFlaggedAt && (
+                        <tr className="border-t border-gray-200">
+                          <td className="px-4 py-3">
+                            <span className="inline-flex items-center gap-1 text-orange-600 font-medium">
+                              <Flag className="w-3 h-3" />
+                              Executive Board Flag
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.executiveFlaggerPosition || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.executiveFlaggerName || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-700">
+                            {office.executiveFlaggedRemarks || "-"}
+                          </td>
+                          <td className="px-4 py-3 text-gray-600">
+                            {formatDate(office.executiveFlaggedAt)}
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           )}

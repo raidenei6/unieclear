@@ -30,8 +30,8 @@ interface AssignedStudent {
   statusId: number;
   approvedAt: string | null;
   remarks: string | null;
-  flaggedAt: string | null;
-  flaggedRemarks: string | null;
+  executiveFlaggedAt: string | null;
+  executiveFlaggedRemarks: string | null;
 }
 
 interface ExecutiveBoardDashboardViewProps {
@@ -58,6 +58,7 @@ export function ExecutiveBoardDashboardView({
   const [modalType, setModalType] = useState<"approve" | "flag" | null>(null);
   const [showRejectConfirm, setShowRejectConfirm] = useState<AssignedStudent | null>(null);
   const [showUnflagConfirm, setShowUnflagConfirm] = useState<AssignedStudent | null>(null);
+  const [errorModal, setErrorModal] = useState<{ message: string } | null>(null);
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -93,7 +94,7 @@ export function ExecutiveBoardDashboardView({
         setModalType(null);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to approve student");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to approve student" });
       }
     });
   };
@@ -115,14 +116,14 @@ export function ExecutiveBoardDashboardView({
         setShowRejectConfirm(null);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to revoke approval");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to revoke approval" });
       }
     });
   };
 
   const handleFlag = (student: AssignedStudent) => {
     setSelectedStudent(student);
-    setFlagRemarks(student.flaggedRemarks || "");
+    setFlagRemarks(student.executiveFlaggedRemarks || "");
     setModalType("flag");
   };
 
@@ -141,7 +142,7 @@ export function ExecutiveBoardDashboardView({
         setModalType(null);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to flag student");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to flag student" });
       }
     });
   };
@@ -163,7 +164,7 @@ export function ExecutiveBoardDashboardView({
         setShowUnflagConfirm(null);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to remove flag");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to remove flag" });
       }
     });
   };
@@ -173,7 +174,7 @@ export function ExecutiveBoardDashboardView({
     if (bulkApproveAction === "approve") {
       const pendingStudents = filtered.filter((s) => !s.approvedAt);
       if (pendingStudents.length === 0) {
-        alert("No pending students to approve");
+        setErrorModal({ message: "No pending students to approve" });
         return;
       }
     }
@@ -199,14 +200,14 @@ export function ExecutiveBoardDashboardView({
         setShowBulkApproveModal(false);
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to bulk approve students");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to bulk approve students" });
       }
     });
   };
 
   const handleBulkFlag = () => {
     if (filtered.length === 0) {
-      alert("No students to flag");
+      setErrorModal({ message: "No students to flag" });
       return;
     }
     setShowBulkFlagModal(true);
@@ -221,7 +222,7 @@ export function ExecutiveBoardDashboardView({
             flagRemarks.trim() || undefined
           );
         } else {
-          const flaggedStudents = filtered.filter((s) => s.flaggedAt);
+          const flaggedStudents = filtered.filter((s) => s.executiveFlaggedAt);
           for (const student of flaggedStudents) {
             await flagStudentClearanceByExecutiveBoard({
               statusId: student.statusId,
@@ -234,7 +235,7 @@ export function ExecutiveBoardDashboardView({
         setFlagRemarks("");
         window.location.reload();
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to bulk flag students");
+        setErrorModal({ message: error instanceof Error ? error.message : "Failed to bulk flag students" });
       }
     });
   };
@@ -317,13 +318,13 @@ export function ExecutiveBoardDashboardView({
             <Button
               variant="outline"
               onClick={() => {
-                const allFlaggedStudents = filtered.length > 0 && filtered.every(s => s.flaggedAt);
+                const allFlaggedStudents = filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt);
                 setBulkFlagAction(allFlaggedStudents ? "unflag" : "flag");
                 setShowBulkFlagModal(true);
               }}
               disabled={isPending}
             >
-              {filtered.length > 0 && filtered.every(s => s.flaggedAt)
+              {filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt)
                 ? "Un-Flag All"
                 : "Flag All"}
             </Button>
@@ -392,7 +393,7 @@ export function ExecutiveBoardDashboardView({
                             <X className="h-5 w-5" />
                           </Button>
                         )}
-                        {!student.flaggedAt ? (
+                        {!student.executiveFlaggedAt ? (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -600,7 +601,7 @@ export function ExecutiveBoardDashboardView({
                 <p className="text-sm text-muted-foreground">
                   {bulkFlagAction === "flag"
                     ? `Are you sure you want to flag all ${filtered.length} students?`
-                    : `Are you sure you want to remove flags from ${filtered.filter((s) => s.flaggedAt).length} students?`}
+                    : `Are you sure you want to remove flags from ${filtered.filter((s) => s.executiveFlaggedAt).length} students?`}
                 </p>
                 {bulkFlagAction === "flag" && (
                   <div>
@@ -665,6 +666,30 @@ export function ExecutiveBoardDashboardView({
         variant="destructive"
         isSubmitting={isPending}
       />
+
+      {/* Error Modal */}
+      {errorModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>Error</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <p className="text-sm text-muted-foreground">{errorModal.message}</p>
+                <div className="flex gap-3 pt-4">
+                  <Button
+                    onClick={() => setErrorModal(null)}
+                    className="flex-1"
+                  >
+                    OK
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

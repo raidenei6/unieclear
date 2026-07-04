@@ -34,8 +34,15 @@ export type OfficeClearanceStatus = {
   countersignStatus?: "pending" | "countersigned" | "not_cleared";
   flaggedAt?: string | null;
   flaggedRemarks?: string | null;
+  flaggedByType?: string | null;
+  flaggerPosition?: string | null;
+  flaggerOrganization?: string | null;
+  flaggerName?: string | null;
   executiveFlaggedAt?: string | null;
   executiveFlaggedRemarks?: string | null;
+  executiveFlaggerPosition?: string | null;
+  executiveFlaggerOrganization?: string | null;
+  executiveFlaggerName?: string | null;
   signatoryFlaggedAt?: string | null;
   signatoryFlaggedRemarks?: string | null;
   organizationId?: number;

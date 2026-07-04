@@ -68,14 +68,53 @@ export async function approveStudentClearanceByExecutiveBoard(
       throw new Error("Only YTAB organization can approve student clearances");
     }
 
+    // Flag gate: prevent approving students who are flagged by signatory or executive board
+    if (validated.approved) {
+      console.log("[Exec Board Flag Gate] Checking flag status for statusId:", validated.statusId);
+      const { data: flaggedStatus, error: flaggedError } = await supabase
+        .from("student_clearance_statuses")
+        .select("flagged_at, executive_flagged_at, flagger_name, executive_flagger_name")
+        .eq("id", validated.statusId)
+        .single();
+
+      console.log("[Exec Board Flag Gate] Flagged status check:", { flaggedStatus, flaggedError });
+
+      if (!flaggedError && flaggedStatus) {
+        if (flaggedStatus.flagged_at || flaggedStatus.executive_flagged_at) {
+          const flaggers = [];
+          if (flaggedStatus.flagged_at && flaggedStatus.flagger_name) {
+            flaggers.push(`Signatory (${flaggedStatus.flagger_name})`);
+          }
+          if (flaggedStatus.executive_flagged_at && flaggedStatus.executive_flagger_name) {
+            flaggers.push(`Executive Board (${flaggedStatus.executive_flagger_name})`);
+          }
+          console.log("[Exec Board Flag Gate] Student is flagged by:", flaggers);
+          throw new Error(
+            `This student cannot be approved because they are flagged by: ${flaggers.join(", ")}. The flag must be removed before approval.`
+          );
+        }
+      }
+    }
+
     // Update the executive board approval status
+    const updateData: any = {
+      executive_board_approved_at: validated.approved ? new Date().toISOString() : null,
+      executive_board_approved_by: validated.approved ? null : null, // Executive board members may not have UUID user records
+      executive_board_approval_remarks: validated.remarks || null,
+    };
+
+    // When revoking approval, also clear the office status and reset signatory approval
+    if (!validated.approved) {
+      updateData.cleared_at = null;
+      updateData.status = 'not_cleared';
+      updateData.sub_user_approved_at = null;
+      updateData.sub_user_approved_by = null;
+      updateData.sub_user_approval_remarks = null;
+    }
+
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
-      .update({
-        executive_board_approved_at: validated.approved ? new Date().toISOString() : null,
-        executive_board_approved_by: validated.approved ? null : null, // Executive board members may not have UUID user records
-        executive_board_approval_remarks: validated.remarks || null,
-      })
+      .update(updateData)
       .eq("id", validated.statusId);
 
     if (updateError) {
@@ -119,7 +158,7 @@ export async function flagStudentClearanceByExecutiveBoard(
     // Verify this executive board member is from YTAB organization and is President
     const { data: executiveBoardMember, error: memberError } = await supabase
       .from("executive_board")
-      .select("board_member_id, position, organization_id")
+      .select("board_member_id, position, organization_id, first_name, last_name")
       .eq("board_member_id", session.boardMemberId)
       .maybeSingle();
 
@@ -127,10 +166,10 @@ export async function flagStudentClearanceByExecutiveBoard(
       throw new Error("Executive board member not found");
     }
 
-    // Get organization code separately
+    // Get organization details separately
     const { data: organization, error: orgError } = await supabase
       .from("organizations")
-      .select("organization_code")
+      .select("organization_code, title")
       .eq("organization_id", executiveBoardMember.organization_id)
       .maybeSingle();
 
@@ -140,6 +179,8 @@ export async function flagStudentClearanceByExecutiveBoard(
 
     const position = (executiveBoardMember as any).position;
     const organizationCode = (organization as any).organization_code;
+    const organizationTitle = (organization as any).title;
+    const flaggerName = `${(executiveBoardMember as any).last_name}, ${(executiveBoardMember as any).first_name}`;
 
     if (position?.toLowerCase() !== "president" && position?.toUpperCase() !== "ADVISER FOR ORG") {
       throw new Error("Only President or Adviser for Org can flag student clearances");
@@ -153,9 +194,12 @@ export async function flagStudentClearanceByExecutiveBoard(
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
-        executive_board_flagged_at: validated.flagged ? new Date().toISOString() : null,
-        executive_board_flagged_by: null, // Executive board members may not have UUID user records
-        executive_board_flagged_remarks: validated.remarks || null,
+        executive_flagged_at: validated.flagged ? new Date().toISOString() : null,
+        executive_flagged_by: null, // Executive board members may not have UUID user records
+        executive_flagged_remarks: validated.remarks || null,
+        executive_flagger_position: validated.flagged ? position : null,
+        executive_flagger_organization: validated.flagged ? organizationTitle : null,
+        executive_flagger_name: validated.flagged ? flaggerName : null,
       })
       .eq("id", validated.statusId);
 
@@ -228,14 +272,36 @@ export async function bulkApproveStudentsByExecutiveBoard(
       throw new Error("Only YTAB organization can approve student clearances");
     }
 
-    // Update all students in bulk
+    // Flag gate: filter out flagged students from bulk approval
+    const { data: flaggedRecords, error: flaggedError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id")
+      .in("id", statusIds)
+      .or("flagged_at.is.not.null,executive_flagged_at.is.not.null");
+
+    const flaggedStatusIds = new Set<number>();
+    if (!flaggedError && flaggedRecords) {
+      flaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
+    }
+
+    const eligibleStatusIds = statusIds.filter(id => !flaggedStatusIds.has(id));
+
+    if (eligibleStatusIds.length === 0) {
+      throw new Error("No students can be approved because all are flagged. Flags must be removed before approval.");
+    }
+
+    if (flaggedStatusIds.size > 0) {
+      console.log(`[Bulk Approve] Skipping ${flaggedStatusIds.size} flagged students`);
+    }
+
+    // Update all eligible students in bulk
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
         executive_board_approved_at: new Date().toISOString(),
         executive_board_approved_by: null, // Executive board members may not have UUID user records
       })
-      .in("id", statusIds);
+      .in("id", eligibleStatusIds);
 
     if (updateError) {
       throw new Error(`Failed to bulk approve: ${updateError.message}`);
@@ -244,7 +310,9 @@ export async function bulkApproveStudentsByExecutiveBoard(
     revalidatePath("/executive-board/dashboard");
 
     return {
-      message: `Successfully approved ${statusIds.length} student clearances`
+      message: flaggedStatusIds.size > 0
+        ? `Successfully approved ${eligibleStatusIds.length} student clearances. Skipped ${flaggedStatusIds.size} flagged students.`
+        : `Successfully approved ${eligibleStatusIds.length} student clearances`
     };
   } catch (error) {
     logServerError("executiveBoard.bulkApproveStudents", error);
@@ -337,8 +405,8 @@ export async function listAssignedStudentsForExecutiveBoard(
   statusId: number;
   approvedAt: string | null;
   remarks: string | null;
-  flaggedAt: string | null;
-  flaggedRemarks: string | null;
+  executiveFlaggedAt: string | null;
+  executiveFlaggedRemarks: string | null;
 }>> {
   const session = await getExecutiveBoardSession();
   
@@ -393,8 +461,8 @@ export async function listAssignedStudentsForExecutiveBoard(
         executive_board_assigned_at,
         executive_board_approved_at,
         executive_board_approval_remarks,
-        flagged_at,
-        flagged_remarks,
+        executive_flagged_at,
+        executive_flagged_remarks,
         student_clearances (
           school_id,
           clearances (
@@ -457,8 +525,8 @@ export async function listAssignedStudentsForExecutiveBoard(
         statusId: s.id,
         approvedAt: s.executive_board_approved_at,
         remarks: s.executive_board_approval_remarks,
-        flaggedAt: s.flagged_at,
-        flaggedRemarks: s.flagged_remarks,
+        executiveFlaggedAt: s.executive_flagged_at,
+        executiveFlaggedRemarks: s.executive_flagged_remarks,
       };
     });
   } catch (error) {
