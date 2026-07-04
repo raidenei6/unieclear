@@ -78,6 +78,7 @@ export const MENU: Partial<
   office_sub_user: [
     { href: "/office-signatory/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/office-signatory/executive-board", label: "Executive Board", icon: Users },
+    { href: "/office-signatory/requirements", label: "Requirements", icon: ClipboardList },
     { href: "/office-signatory/clearances", label: "Clearances", icon: FileCheck },
   ],
   executive_board: [

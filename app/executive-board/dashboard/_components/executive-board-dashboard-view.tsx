@@ -170,11 +170,17 @@ export function ExecutiveBoardDashboardView({
   };
 
   const handleBulkApprove = () => {
-    const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
+    const hasApprovedStudents = filtered.some(s => s.approvedAt);
+    const hasPendingStudents = filtered.some(s => !s.approvedAt);
+    
     if (bulkApproveAction === "approve") {
-      const pendingStudents = filtered.filter((s) => !s.approvedAt);
-      if (pendingStudents.length === 0) {
+      if (!hasPendingStudents) {
         setErrorModal({ message: "No pending students to approve" });
+        return;
+      }
+    } else {
+      if (!hasApprovedStudents) {
+        setErrorModal({ message: "No approved students to un-approve" });
         return;
       }
     }
@@ -304,14 +310,14 @@ export function ExecutiveBoardDashboardView({
             <Button
               variant="outline"
               onClick={() => {
-                const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
-                setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
+                const hasApprovedStudents = filtered.some(s => s.approvedAt);
+                setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
                 setShowBulkApproveModal(true);
               }}
               disabled={isPending || !hasAssignedStudents}
               title={!hasAssignedStudents ? "You must assign students to the executive board before approving" : undefined}
             >
-              {filtered.length > 0 && filtered.every(s => s.approvedAt)
+              {filtered.some(s => s.approvedAt)
                 ? "Un-Approve All"
                 : "Approve All"}
             </Button>
@@ -398,9 +404,9 @@ export function ExecutiveBoardDashboardView({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleFlag(student)}
-                            disabled={isPending}
+                            disabled={isPending || !!student.approvedAt}
                             className="p-2 text-orange-600 hover:bg-orange-50 rounded-full"
-                            title="Flag student"
+                            title={student.approvedAt ? "Cannot flag approved students" : "Flag student"}
                           >
                             <Flag className="h-5 w-5" />
                           </Button>
@@ -672,7 +678,9 @@ export function ExecutiveBoardDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle>Error</CardTitle>
+              <CardTitle>
+                {errorModal.message.includes("flagged") ? "Message" : "Error"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">

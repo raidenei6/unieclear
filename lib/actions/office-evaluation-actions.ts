@@ -698,10 +698,21 @@ export async function clearAllStudents(
       .from("student_clearance_statuses")
       .select("id")
       .in("id", statusIds)
-      .or("flagged_at.is.not.null,executive_flagged_at.is.not.null");
+      .not("flagged_at", "is", null);
 
     if (!flaggedError && flaggedRecords) {
       flaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
+    }
+
+    // Also check for executive flags
+    const { data: executiveFlaggedRecords, error: executiveFlaggedError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id")
+      .in("id", statusIds)
+      .not("executive_flagged_at", "is", null);
+
+    if (!executiveFlaggedError && executiveFlaggedRecords) {
+      executiveFlaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
     }
 
     const skipStatusIds = new Set<number>([
@@ -729,7 +740,10 @@ export async function clearAllStudents(
       .from("student_clearance_statuses")
       .update({ 
         status: "cleared",
-        cleared_at: new Date().toISOString()
+        cleared_at: new Date().toISOString(),
+        sub_user_approved_at: null,
+        sub_user_approved_by: null,
+        sub_user_approval_remarks: null,
       })
       .eq("office_id", clearanceOffice.office_id)
       .not("id", "in", `(${Array.from(skipStatusIds).join(',') || "0"})`);
@@ -740,6 +754,21 @@ export async function clearAllStudents(
 
     // Get the status IDs that were actually cleared
     const clearedStatusIds = statusIds.filter(id => !skipStatusIds.has(id));
+
+    // Clear sub-user assignments for the cleared students (for offices using assignment system)
+    if (clearedStatusIds.length > 0) {
+      const { error: assignmentClearError } = await supabase
+        .from("student_sub_user_assignments")
+        .update({
+          approved_at: null,
+          approval_remarks: null,
+        })
+        .in("student_clearance_status_id", clearedStatusIds);
+
+      if (assignmentClearError) {
+        throw new Error(`Failed to clear sub-user assignments: ${assignmentClearError.message}`);
+      }
+    }
 
     // Insert cleared records into cleared_students table
     if (clearedStatusIds.length > 0) {

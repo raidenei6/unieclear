@@ -34,9 +34,27 @@ interface OfficeDetailViewProps {
     description: string | null;
     createdAt: string;
   }>;
+  officeRequirements?: Array<{
+    id: number;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    createdByPosition: string | null;
+    createdByOrganization: string | null;
+    createdByName: string | null;
+  }>;
+  signatoryRequirements?: Array<{
+    id: number;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    createdByPosition: string | null;
+    createdByOrganization: string | null;
+    createdByName: string | null;
+  }>;
 }
 
-function renderStatusBadge(status: string, countersignStatus?: "pending" | "countersigned" | "not_cleared") {
+function renderStatusBadge(status: string, countersignStatus?: "pending" | "countersigned" | "not_cleared", variant: "header" | "inline" = "header") {
   if (countersignStatus && countersignStatus !== "countersigned") {
     return (
       <Badge
@@ -47,23 +65,47 @@ function renderStatusBadge(status: string, countersignStatus?: "pending" | "coun
       </Badge>
     );
   }
-  
-  return (
-    <Badge
-      variant={
-        status === "Cleared"
-          ? "cleared"
-          : status === "Not Cleared"
-            ? "not-cleared"
-            : status === "Hold"
-              ? "on-hold"
-              : "not-cleared"
-      }
-      className="px-3 py-1 bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20 rounded text-xs font-bold uppercase"
-    >
-      {status === "Hold" ? "On-Hold" : status === "Pending" ? "Not Cleared" : status}
-    </Badge>
-  );
+
+  const baseClassName = "px-3 py-1 rounded text-xs font-bold uppercase";
+  const statusText = status === "Hold" ? "On-Hold" : status === "Pending" ? "Not Cleared" : status;
+
+  if (variant === "header") {
+    // For header section with purple background - use white text
+    return (
+      <Badge
+        variant={
+          status === "Cleared"
+            ? "cleared"
+            : status === "Not Cleared"
+              ? "not-cleared"
+              : status === "Hold"
+                ? "on-hold"
+                : "not-cleared"
+        }
+        className={`${baseClassName} bg-white/20 text-white border border-white/30`}
+      >
+        {statusText}
+      </Badge>
+    );
+  } else {
+    // For inline section with white background - use dark text
+    return (
+      <Badge
+        variant={
+          status === "Cleared"
+            ? "cleared"
+            : status === "Not Cleared"
+              ? "not-cleared"
+              : status === "Hold"
+                ? "on-hold"
+                : "not-cleared"
+        }
+        className={`${baseClassName} bg-[#4b1d8f]/10 text-[#271900] border border-[#4b1d8f]/20`}
+      >
+        {statusText}
+      </Badge>
+    );
+  }
 }
 
 function formatDate(dateString: string | null | undefined): string {
@@ -82,7 +124,7 @@ function formatDate(dateString: string | null | undefined): string {
   }
 }
 
-export function OfficeDetailView({ data, officeId, schoolYear, semester, subUserAssignment, executiveBoardRequirements }: OfficeDetailViewProps) {
+export function OfficeDetailView({ data, officeId, schoolYear, semester, subUserAssignment, executiveBoardRequirements, officeRequirements, signatoryRequirements }: OfficeDetailViewProps) {
   const router = useRouter();
   const { studentInfo, offices, allClearances, officesByClearance } = data;
 
@@ -166,8 +208,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
       </div>
 
       {/* Office Details Card */}
-      <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden mb-6">
-        <CardHeader className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] border-b border-[#4b1d8f]/20">
+      <Card className="rounded-xl shadow-lg border border-[#7b7483] overflow-hidden mb-6">
+        <div className="bg-gradient-to-r from-[#4b1d8f] to-[#330070] p-6 rounded-t-xl">
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-white text-2xl">{office.name}</CardTitle>
@@ -177,7 +219,7 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
             {renderStatusBadge(office.status, office.countersignStatus)}
           </div>
-        </CardHeader>
+        </div>
         <CardContent className="p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Office Information */}
@@ -198,7 +240,7 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                   <CheckCircle className="w-5 h-5 text-[#4a4452] mt-0.5 shrink-0" />
                   <div>
                     <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Status</p>
-                    <p className="text-sm text-[#271900]">{renderStatusBadge(office.status, office.countersignStatus)}</p>
+                    <p className="text-sm text-[#271900]">{renderStatusBadge(office.status, office.countersignStatus, "inline")}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-3">
@@ -222,6 +264,37 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                   {office.remarks || "No remarks provided"}
                 </p>
               </div>
+
+              {/* Office Requirements - Display under Remarks when not cleared */}
+              {officeRequirements && officeRequirements.length > 0 && office.status !== "Cleared" && (
+                <div className="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
+                  <h4 className="font-semibold text-blue-800 text-sm mb-3 flex items-center gap-2">
+                    <FileText className="w-4 h-4" />
+                    Office Requirements
+                  </h4>
+                  <div className="space-y-3">
+                    {officeRequirements.map((req) => (
+                      <div key={req.id} className="bg-white p-3 rounded-lg border border-blue-100">
+                        <p className="font-medium text-blue-900 text-sm">{req.title}</p>
+                        {req.description && (
+                          <p className="text-xs text-blue-700 mt-1">{req.description}</p>
+                        )}
+                        {(req.createdByName || req.createdByPosition || req.createdByOrganization) && (
+                          <div className="mt-2 pt-2 border-t border-blue-100">
+                            <p className="text-xs text-blue-600">
+                              {req.createdByName && <span>By: {req.createdByName}</span>}
+                              {(req.createdByName && req.createdByPosition) && <span> · </span>}
+                              {req.createdByPosition && <span>{req.createdByPosition}</span>}
+                              {(req.createdByPosition && req.createdByOrganization) && <span> · </span>}
+                              {req.createdByOrganization && <span>{req.createdByOrganization}</span>}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -352,8 +425,8 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             </div>
           )}
 
-          {/* Executive Board Requirements - For all offices when executive is assigned */}
-          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && subUserAssignment?.executiveBoardAssignedAt && (
+          {/* Executive Board Requirements - For all offices when executive is assigned but not yet approved */}
+          {executiveBoardRequirements && executiveBoardRequirements.length > 0 && subUserAssignment?.executiveBoardAssignedAt && !subUserAssignment?.executiveBoardApprovedAt && (
             <div className="mt-6 p-4 bg-purple-50 rounded-lg border border-purple-200">
               <h4 className="font-semibold text-purple-800 text-sm mb-3 flex items-center gap-2">
                 <FileText className="w-4 h-4" />
@@ -365,6 +438,37 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
                     <p className="font-medium text-purple-900 text-sm">{req.title}</p>
                     {req.description && (
                       <p className="text-xs text-purple-700 mt-1">{req.description}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Signatory Requirements - Display under Approval Workflow when signatory has created requirements and not approved */}
+          {signatoryRequirements && signatoryRequirements.length > 0 && !subUserAssignment?.subUserApprovedAt && (
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+              <h4 className="font-semibold text-blue-800 text-sm mb-3 flex items-center gap-2">
+                <FileText className="w-4 h-4" />
+                Signatory Requirements
+              </h4>
+              <div className="space-y-3">
+                {signatoryRequirements.map((req) => (
+                  <div key={req.id} className="bg-white p-3 rounded-lg border border-blue-100">
+                    <p className="font-medium text-blue-900 text-sm">{req.title}</p>
+                    {req.description && (
+                      <p className="text-xs text-blue-700 mt-1">{req.description}</p>
+                    )}
+                    {(req.createdByName || req.createdByPosition || req.createdByOrganization) && (
+                      <div className="mt-2 pt-2 border-t border-blue-100">
+                        <p className="text-xs text-blue-600">
+                          {req.createdByName && <span>By: {req.createdByName}</span>}
+                          {(req.createdByName && req.createdByPosition) && <span> · </span>}
+                          {req.createdByPosition && <span>{req.createdByPosition}</span>}
+                          {(req.createdByPosition && req.createdByOrganization) && <span> · </span>}
+                          {req.createdByOrganization && <span>{req.createdByOrganization}</span>}
+                        </p>
+                      </div>
                     )}
                   </div>
                 ))}

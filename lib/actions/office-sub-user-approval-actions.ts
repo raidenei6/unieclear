@@ -407,6 +407,7 @@ export async function flagStudentClearance(
 
 const BulkFlagStudentSchema = z.object({
   statusIds: z.array(z.number()),
+  flagged: z.boolean(),
   remarks: z.string().optional(),
 });
 
@@ -510,13 +511,13 @@ export async function bulkFlagStudents(
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
-        flagged_at: new Date().toISOString(),
+        flagged_at: validated.flagged ? new Date().toISOString() : null,
         flagged_by: null,
-        flagged_remarks: validated.remarks || null,
-        flagged_by_type: "signatory",
-        flagger_position: currentPositionTitle,
-        flagger_organization: organizationTitle,
-        flagger_name: flaggerName,
+        flagged_remarks: validated.flagged ? (validated.remarks || null) : null,
+        flagged_by_type: validated.flagged ? "signatory" : null,
+        flagger_position: validated.flagged ? currentPositionTitle : null,
+        flagger_organization: validated.flagged ? organizationTitle : null,
+        flagger_name: validated.flagged ? flaggerName : null,
       })
       .in("id", validated.statusIds);
 
@@ -526,8 +527,10 @@ export async function bulkFlagStudents(
 
     revalidatePath("/office-signatory/dashboard");
 
-    return { 
-      message: `Successfully flagged ${validated.statusIds.length} student clearances`
+    return {
+      message: validated.flagged
+        ? `Successfully flagged ${validated.statusIds.length} student clearances`
+        : `Successfully unflagged ${validated.statusIds.length} student clearances`
     };
   } catch (error) {
     if (error instanceof z.ZodError) {

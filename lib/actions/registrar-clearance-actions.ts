@@ -789,6 +789,143 @@ export async function updateClearanceCycle(
       throw new Error(`Failed to update clearance: ${error?.message}`);
     }
 
+    // If roster period is provided, update the students in the clearance
+    if (validated.rosterSchoolYear && validated.rosterSemester) {
+      const rosterYear = validated.rosterSchoolYear;
+      const rosterSem = validated.rosterSemester;
+
+      // Fetch students from the new roster period
+      const students = await getRosterStudentsForPeriod(
+        campus,
+        campusId,
+        rosterYear,
+        rosterSem
+      );
+
+      // Filter students by year level based on clearance type
+      let filteredStudents = students;
+      if (validated.clearanceType === 'graduating') {
+        filteredStudents = students.filter((s: any) => s.year_level === '4th Year');
+      }
+
+      // Delete existing student clearances for this clearance
+      const { error: deleteStudentClearancesError } = await supabase
+        .from("student_clearances")
+        .delete()
+        .eq("clearance_id", validated.id);
+
+      if (deleteStudentClearancesError) {
+        throw new Error(`Failed to delete existing student clearances: ${deleteStudentClearancesError.message}`);
+      }
+
+      // Create new student clearance records
+      const studentClearanceInserts = filteredStudents.map((student) => ({
+        school_id: student.school_id,
+        clearance_id: validated.id,
+        overall_status: "pending",
+      }));
+
+      const { data: studentClearances, error: studentClearancesError } = await supabase
+        .from("student_clearances")
+        .insert(studentClearanceInserts)
+        .select("student_clearance_id, school_id");
+
+      if (studentClearancesError) {
+        throw new Error(`Failed to create student clearances: ${studentClearancesError.message}`);
+      }
+
+      // Get the office slots for this clearance
+      const { data: clearanceOffices, error: fetchOfficesError } = await supabase
+        .from("clearance_offices")
+        .select("office_id")
+        .eq("clearance_id", validated.id);
+
+      if (fetchOfficesError || !clearanceOffices) {
+        throw new Error(`Failed to fetch office slots: ${fetchOfficesError?.message}`);
+      }
+
+      // Create student clearance status records for each student-office combination
+      const statusInserts: Array<{
+        student_clearance_id: number;
+        office_id: number;
+        status: string;
+      }> = [];
+
+      // Fetch student college information for dean assignment
+      const studentSchoolIds = filteredStudents.map((s: any) => s.school_id);
+      const { data: studentsData, error: studentsDataError } = await supabase
+        .from("students")
+        .select("school_id, college")
+        .in("school_id", studentSchoolIds);
+
+      if (studentsDataError) {
+        throw new Error(`Failed to fetch student college data: ${studentsDataError.message}`);
+      }
+
+      const studentCollegeMap = new Map(
+        (studentsData ?? []).map((s: any) => [s.school_id, s.college])
+      );
+
+      // Fetch clearance offices with college_id information
+      const { data: clearanceOfficesWithCollege, error: officesWithCollegeError } = await supabase
+        .from("clearance_offices")
+        .select("office_id, office_key, college_id")
+        .eq("clearance_id", validated.id);
+
+      if (officesWithCollegeError) {
+        throw new Error(`Failed to fetch clearance offices: ${officesWithCollegeError.message}`);
+      }
+
+      // Fetch colleges to get college_key for each college_id
+      const { data: allColleges, error: collegesError } = await supabase
+        .from("colleges")
+        .select("id, college_key");
+
+      if (collegesError) {
+        throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
+      }
+
+      const collegeIdToKeyMap = new Map(
+        (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+      );
+
+      for (const studentClearance of studentClearances ?? []) {
+        const studentSchoolId = studentClearance.school_id;
+        const studentCollege = studentCollegeMap.get(studentSchoolId) || "";
+
+        for (const office of clearanceOfficesWithCollege ?? []) {
+          // For dean roles, only assign if student's college matches the dean's college
+          if (office.office_key === "dean" && office.college_id) {
+            const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
+            if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
+              statusInserts.push({
+                student_clearance_id: studentClearance.student_clearance_id,
+                office_id: office.office_id,
+                status: "pending",
+              });
+            }
+          } else {
+            // For non-dean roles, assign all students
+            statusInserts.push({
+              student_clearance_id: studentClearance.student_clearance_id,
+              office_id: office.office_id,
+              status: "pending",
+            });
+          }
+        }
+      }
+
+      if (statusInserts.length > 0) {
+        const { error: statusesError } = await supabase
+          .from("student_clearance_statuses")
+          .insert(statusInserts);
+
+        if (statusesError) {
+          throw new Error(`Failed to create clearance statuses: ${statusesError.message}`);
+        }
+      }
+    }
+
     // Update roles if provided
     if (validated.roles) {
       // Fetch users with role='office' OR designation='head'/'director'

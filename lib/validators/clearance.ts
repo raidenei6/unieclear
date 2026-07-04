@@ -51,6 +51,8 @@ export const UpdateClearanceSchema = z
     campus: z.string().min(1, "Campus is required"),
     clearanceType: z.string().min(1, "Clearance type is required"),
     roles: z.array(clearanceRoleField).min(1, "Add at least one role").optional(),
+    rosterSchoolYear: z.string().optional(), // Optional: use this roster period's school year for loading students
+    rosterSemester: z.string().optional(), // Optional: use this roster period's semester for loading students
   })
   .superRefine((data, ctx) => {
     // Check for duplicate roles based on officeKey + designationId combination

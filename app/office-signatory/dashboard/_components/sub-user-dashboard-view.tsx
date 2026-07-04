@@ -39,6 +39,7 @@ interface AssignedStudent {
   assignmentId: number | null;
   flaggedAt: string | null;
   flaggedRemarks: string | null;
+  executiveFlaggedAt: string | null;
 }
 
 interface SubUserDashboardViewProps {
@@ -96,6 +97,8 @@ export function SubUserDashboardView({
   const [showFlagModal, setShowFlagModal] = useState<AssignedStudent | null>(null);
   const [flagRemarks, setFlagRemarks] = useState("");
   const [showBulkFlagModal, setShowBulkFlagModal] = useState(false);
+  const [bulkFlagAction, setBulkFlagAction] = useState<"flag" | "unflag">("flag");
+  const [bulkFlagRemarks, setBulkFlagRemarks] = useState("");
   const [executiveDetails, setExecutiveDetails] = useState({
     boardMemberId: "",
   });
@@ -208,9 +211,11 @@ export function SubUserDashboardView({
         const statusIds = filtered.map(s => s.statusId);
         await bulkFlagStudents({
           statusIds,
-          remarks: undefined,
+          flagged: bulkFlagAction === "flag",
+          remarks: bulkFlagRemarks.trim() || undefined,
         });
         setShowBulkFlagModal(false);
+        setBulkFlagRemarks("");
         window.location.reload();
       } catch (error) {
         setErrorModal({ message: error instanceof Error ? error.message : "Failed to flag students" });
@@ -299,8 +304,8 @@ export function SubUserDashboardView({
               variant="outline"
               onClick={() => {
                 // Determine if we should approve or unapprove based on filtered students
-                const allApprovedStudents = filtered.length > 0 && filtered.every(s => s.approvedAt);
-                setBulkApproveAction(allApprovedStudents ? "unapprove" : "approve");
+                const hasApprovedStudents = filtered.some(s => s.approvedAt);
+                setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
                 setShowBulkApproveModal(true);
               }}
               disabled={isPending || filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)}
@@ -308,16 +313,24 @@ export function SubUserDashboardView({
                 ? "Cannot approve: Executive Board must approve first"
                 : undefined}
             >
-              {filtered.length > 0 && filtered.every(s => s.approvedAt)
+              {filtered.some(s => s.approvedAt)
                 ? "Un-Approve All"
                 : "Approve All"}
             </Button>
             <Button
               variant="outline"
-              onClick={() => setShowBulkFlagModal(true)}
+              onClick={() => {
+                // Determine if we should flag or unflag based on filtered students
+                const hasFlaggedStudents = filtered.some(s => s.flaggedAt);
+                setBulkFlagAction(hasFlaggedStudents ? "unflag" : "flag");
+                setBulkFlagRemarks("");
+                setShowBulkFlagModal(true);
+              }}
               disabled={isPending}
             >
-              Flag All
+              {filtered.some(s => s.flaggedAt)
+                ? "Unflag All"
+                : "Flag All"}
             </Button>
             {/* Show Assign Governor button only for Student Government */}
             {session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg" ? (
@@ -419,9 +432,9 @@ export function SubUserDashboardView({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleFlag(student)}
-                          disabled={isPending}
+                          disabled={isPending || !!student.approvedAt}
                           className={`p-2 rounded-full ${student.flaggedAt ? 'text-red-600 hover:bg-red-50' : 'text-gray-600 hover:bg-gray-50'}`}
-                          title={student.flaggedAt ? "View/Update flag" : "Flag student"}
+                          title={student.approvedAt ? "Cannot flag approved students" : (student.flaggedAt ? "View/Update flag" : "Flag student")}
                         >
                           <Flag className="h-5 w-5" />
                         </Button>
@@ -527,7 +540,13 @@ export function SubUserDashboardView({
                     onClick={() => {
                       startTransition(async () => {
                         try {
+                          let skippedCount = 0;
                           for (const student of filtered) {
+                            // Skip flagged students during bulk approve
+                            if (bulkApproveAction === "approve" && (student.flaggedAt || student.executiveFlaggedAt)) {
+                              skippedCount++;
+                              continue;
+                            }
                             if (student.assignmentId) {
                               if (bulkApproveAction === "approve") {
                                 await approveStudentBySubUser(student.assignmentId, "");
@@ -873,7 +892,9 @@ export function SubUserDashboardView({
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <Card className="max-w-md w-full">
             <CardHeader>
-              <CardTitle>Error</CardTitle>
+              <CardTitle>
+                {errorModal.message.includes("flagged") ? "Message" : "Error"}
+              </CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm">{errorModal.message}</p>
@@ -981,16 +1002,63 @@ export function SubUserDashboardView({
       )}
 
       {/* Bulk Flag Modal */}
-      <ConfirmationDialog
-        isOpen={showBulkFlagModal}
-        onClose={() => setShowBulkFlagModal(false)}
-        onConfirm={handleBulkFlag}
-        title="Flag All Students"
-        message={`Are you sure you want to flag all ${filtered.length} student(s)? This action cannot be undone.`}
-        confirmText="Flag All"
-        variant="destructive"
-        isSubmitting={isPending}
-      />
+      {showBulkFlagModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <Card className="max-w-md w-full">
+            <CardHeader>
+              <CardTitle>
+                {bulkFlagAction === "flag" ? "Flag All Students" : "Unflag All Students"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">
+                    {bulkFlagAction === "flag"
+                      ? `This will flag ${filtered.length} student(s).`
+                      : `This will unflag ${filtered.length} student(s).`}
+                  </p>
+                </div>
+                {bulkFlagAction === "flag" && (
+                  <div>
+                    <label className="block text-sm mb-2">Remarks</label>
+                    <textarea
+                      className="w-full px-3 py-2 bg-input-background border border-input rounded outline-none focus:border-ring focus:ring-2 focus:ring-ring/20 resize-none"
+                      rows={4}
+                      value={bulkFlagRemarks}
+                      onChange={(e) => setBulkFlagRemarks(e.target.value)}
+                      placeholder="Enter remarks for flag..."
+                    />
+                  </div>
+                )}
+                <div className="flex gap-3 pt-4">
+                  <Button
+                    onClick={handleBulkFlag}
+                    disabled={isPending}
+                    variant={bulkFlagAction === "flag" ? "primary" : "outline"}
+                    className="flex-1"
+                  >
+                    {isPending
+                      ? (bulkFlagAction === "flag" ? "Flagging..." : "Unflagging...")
+                      : (bulkFlagAction === "flag" ? "Flag All" : "Unflag All")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setShowBulkFlagModal(false);
+                      setBulkFlagRemarks("");
+                    }}
+                    className="flex-1"
+                    disabled={isPending}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

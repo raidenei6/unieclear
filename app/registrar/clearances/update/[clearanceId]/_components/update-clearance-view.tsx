@@ -43,6 +43,8 @@ interface UpdateClearanceViewProps {
     semester: string;
     clearanceType: string;
     roles: ClearanceRoleLine[];
+    rosterSchoolYear?: string;
+    rosterSemester?: string;
   }) => Promise<any>;
   onLoadTemplate: (type: string) => Promise<
     Array<{ officeKey: string; title: string; sortOrder: number } | ClearanceRoleLine>
@@ -88,6 +90,8 @@ export function UpdateClearanceView({
   const [selectedRosterPeriodId, setSelectedRosterPeriodId] = useState<number | null>(null);
   const [schoolYear, setSchoolYear] = useState(existingClearance.schoolYear);
   const [semester, setSemester] = useState(existingClearance.semester);
+  const [rosterSchoolYear, setRosterSchoolYear] = useState<string>("");
+  const [rosterSemester, setRosterSemester] = useState<string>("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [savedTemplates, setSavedTemplates] = useState<Array<{ id: number; name: string; clearanceType: string }>>([]);
@@ -288,6 +292,8 @@ export function UpdateClearanceView({
     if (period) {
       setSchoolYear(period.schoolYear);
       setSemester(period.semester);
+      setRosterSchoolYear(period.schoolYear);
+      setRosterSemester(period.semester);
     }
   };
 
@@ -328,6 +334,8 @@ export function UpdateClearanceView({
         semester: semester || "1",
         clearanceType: section.type,
         roles: section.roles,
+        rosterSchoolYear: rosterSchoolYear || undefined,
+        rosterSemester: rosterSemester || undefined,
       });
       router.push("/registrar/clearances");
     } catch (error) {

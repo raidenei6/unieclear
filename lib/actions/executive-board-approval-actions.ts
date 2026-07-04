@@ -273,18 +273,37 @@ export async function bulkApproveStudentsByExecutiveBoard(
     }
 
     // Flag gate: filter out flagged students from bulk approval
+    console.log("[Bulk Approve] Checking flags for statusIds:", statusIds);
     const { data: flaggedRecords, error: flaggedError } = await supabase
       .from("student_clearance_statuses")
       .select("id")
       .in("id", statusIds)
-      .or("flagged_at.is.not.null,executive_flagged_at.is.not.null");
+      .not("flagged_at", "is", null);
+
+    console.log("[Bulk Approve] Flagged records (signatory):", { flaggedRecords, flaggedError });
 
     const flaggedStatusIds = new Set<number>();
     if (!flaggedError && flaggedRecords) {
       flaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
     }
 
+    // Also check for executive flags
+    const { data: executiveFlaggedRecords, error: executiveFlaggedError } = await supabase
+      .from("student_clearance_statuses")
+      .select("id")
+      .in("id", statusIds)
+      .not("executive_flagged_at", "is", null);
+
+    console.log("[Bulk Approve] Flagged records (executive):", { executiveFlaggedRecords, executiveFlaggedError });
+
+    if (!executiveFlaggedError && executiveFlaggedRecords) {
+      executiveFlaggedRecords.forEach((record: any) => flaggedStatusIds.add(record.id));
+    }
+
     const eligibleStatusIds = statusIds.filter(id => !flaggedStatusIds.has(id));
+
+    console.log("[Bulk Approve] Flagged statusIds:", Array.from(flaggedStatusIds));
+    console.log("[Bulk Approve] Eligible statusIds:", eligibleStatusIds);
 
     if (eligibleStatusIds.length === 0) {
       throw new Error("No students can be approved because all are flagged. Flags must be removed before approval.");
@@ -339,7 +358,7 @@ export async function bulkFlagStudentsByExecutiveBoard(
     // Verify this executive board member is from YTAB organization and is President
     const { data: executiveBoardMember, error: memberError } = await supabase
       .from("executive_board")
-      .select("board_member_id, position, organization_id")
+      .select("board_member_id, position, organization_id, first_name, last_name")
       .eq("board_member_id", session.boardMemberId)
       .maybeSingle();
 
@@ -347,10 +366,10 @@ export async function bulkFlagStudentsByExecutiveBoard(
       throw new Error("Executive board member not found");
     }
 
-    // Get organization code separately
+    // Get organization details separately
     const { data: organization, error: orgError } = await supabase
       .from("organizations")
-      .select("organization_code")
+      .select("organization_code, title")
       .eq("organization_id", executiveBoardMember.organization_id)
       .maybeSingle();
 
@@ -360,6 +379,8 @@ export async function bulkFlagStudentsByExecutiveBoard(
 
     const position = (executiveBoardMember as any).position;
     const organizationCode = (organization as any).organization_code;
+    const organizationTitle = (organization as any).title;
+    const flaggerName = `${(executiveBoardMember as any).last_name}, ${(executiveBoardMember as any).first_name}`;
 
     if (position?.toLowerCase() !== "president" && position?.toUpperCase() !== "ADVISER FOR ORG") {
       throw new Error("Only President or Adviser for Org can flag student clearances");
@@ -373,9 +394,12 @@ export async function bulkFlagStudentsByExecutiveBoard(
     const { error: updateError } = await supabase
       .from("student_clearance_statuses")
       .update({
-        executive_board_flagged_at: new Date().toISOString(),
-        executive_board_flagged_by: null, // Executive board members may not have UUID user records
-        executive_board_flagged_remarks: remarks || null,
+        executive_flagged_at: new Date().toISOString(),
+        executive_flagged_by: null, // Executive board members may not have UUID user records
+        executive_flagged_remarks: remarks || null,
+        executive_flagger_position: position,
+        executive_flagger_organization: organizationTitle,
+        executive_flagger_name: flaggerName,
       })
       .in("id", statusIds);
 

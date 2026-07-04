@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     // it on for `next build`.)
     turbopackFileSystemCacheForDev: true,
     turbopackFileSystemCacheForBuild: true,
+    serverActions: {
+      allowedOrigins: ['localhost:3000', 'snq51vwm-3000.asse.devtunnels.ms'],
+    },
   },
 };
 

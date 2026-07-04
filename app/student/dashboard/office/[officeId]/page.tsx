@@ -5,6 +5,8 @@ import { useSearchParams, useRouter, useParams } from "next/navigation";
 import { getStudentClearanceData } from "@/lib/actions/student-clearance-actions";
 import { getOfficeSubUserAssignment } from "@/lib/actions/office-sub-user-approval-actions";
 import { getActiveExecutiveBoardRequirements } from "@/lib/actions/executive-board-requirements-actions";
+import { getActiveOfficeRequirementsByOfficeKey } from "@/lib/actions/office-requirements-office-actions";
+import { getActiveOfficeRequirementsByOfficeKey as getActiveSignatoryRequirementsByOfficeKey } from "@/lib/actions/office-requirements-actions";
 import type { StudentClearanceData } from "@/types/eclearance";
 import { OfficeDetailView } from "./_components/office-detail-view";
 import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
@@ -26,6 +28,24 @@ export default function OfficeDetailPage() {
     description: string | null;
     createdAt: string;
   }>>([]);
+  const [officeRequirements, setOfficeRequirements] = useState<Array<{
+    id: number;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    createdByPosition: string | null;
+    createdByOrganization: string | null;
+    createdByName: string | null;
+  }>>([]);
+  const [signatoryRequirements, setSignatoryRequirements] = useState<Array<{
+    id: number;
+    title: string;
+    description: string | null;
+    createdAt: string;
+    createdByPosition: string | null;
+    createdByOrganization: string | null;
+    createdByName: string | null;
+  }>>([]);
 
   const fetchData = async () => {
     try {
@@ -39,6 +59,23 @@ export default function OfficeDetailPage() {
 
       const clearanceData = await getStudentClearanceData(year);
       setData(clearanceData);
+
+      // Find the office to get its office_key
+      // Need to search across all offices in all clearances, not just current clearance
+      let office = clearanceData.offices.find(o => o.id === parseInt(officeId));
+      let officeKey = office?.key;
+
+      // If not found in current clearance, search in officesByClearance
+      if (!office && clearanceData.officesByClearance) {
+        for (const clearanceId in clearanceData.officesByClearance) {
+          const found = clearanceData.officesByClearance[clearanceId].find(o => o.id === parseInt(officeId));
+          if (found) {
+            office = found;
+            officeKey = found.key;
+            break;
+          }
+        }
+      }
 
       // Fetch sub-user assignment if officeId is provided
       let assignment = null;
@@ -59,6 +96,28 @@ export default function OfficeDetailPage() {
         setExecutiveBoardRequirements(requirements);
       } catch (err) {
         console.log("Failed to fetch executive board requirements");
+      }
+
+      // Fetch office requirements if we have the office_key
+      if (officeKey) {
+        try {
+          console.log("Fetching office requirements for officeKey:", officeKey);
+          const requirements = await getActiveOfficeRequirementsByOfficeKey(officeKey);
+          console.log("Office requirements fetched:", requirements);
+          setOfficeRequirements(requirements);
+        } catch (err) {
+          console.log("Failed to fetch office requirements:", err);
+        }
+
+        // Fetch signatory requirements
+        try {
+          const signatoryReqs = await getActiveSignatoryRequirementsByOfficeKey(officeKey);
+          setSignatoryRequirements(signatoryReqs);
+        } catch (err) {
+          console.log("Failed to fetch signatory requirements:", err);
+        }
+      } else {
+        console.log("No officeKey found, skipping office requirements fetch");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load clearance data");
@@ -112,13 +171,15 @@ export default function OfficeDetailPage() {
   }
 
   return (
-    <OfficeDetailView 
-      data={data} 
+    <OfficeDetailView
+      data={data}
       officeId={parseInt(officeId)}
       schoolYear={schoolYear || undefined}
       semester={semester || undefined}
       subUserAssignment={subUserAssignment}
       executiveBoardRequirements={executiveBoardRequirements}
+      officeRequirements={officeRequirements}
+      signatoryRequirements={signatoryRequirements}
     />
   );
 }
