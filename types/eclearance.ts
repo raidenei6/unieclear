@@ -58,6 +58,7 @@ export type OfficeClearanceStatus = {
   executiveBoardAssignedAt?: string | null;
   executiveBoardApprovedAt?: string | null;
   executiveBoardApprovalRemarks?: string | null;
+  clearanceType?: string;
 };
 
 export type OfficeRequirement = {

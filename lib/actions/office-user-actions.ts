@@ -44,6 +44,17 @@ const UnassignSubUsersSchema = z.object({
   studentIds: z.array(z.number()),
 });
 
+const BatchAssignSubUsersSchema = z.object({
+  officeKey: z.string(),
+  studentIds: z.array(z.number()),
+  subUserId: z.number(),
+});
+
+const BatchUnassignSubUsersSchema = z.object({
+  officeKey: z.string(),
+  studentIds: z.array(z.number()),
+});
+
 export async function createOfficeSubUser(
   data: z.infer<typeof CreateOfficeSubUserSchema>
 ): Promise<{ message: string; subUserId?: number }> {
@@ -372,6 +383,20 @@ export async function unassignSubUsers(
             executive_board_approval_remarks: null,
           })
           .eq("id", studentId);
+      } else {
+        // For all other offices, remove both sub-user and executive board assignments
+        await supabase
+          .from("student_clearance_statuses")
+          .update({
+            assigned_sub_user_id: null,
+            sub_user_approved_at: null,
+            sub_user_approved_by: null,
+            sub_user_approval_remarks: null,
+            executive_board_assigned_at: null,
+            executive_board_approved_at: null,
+            executive_board_approval_remarks: null,
+          })
+          .eq("id", studentId);
       }
     }
 
@@ -385,6 +410,105 @@ export async function unassignSubUsers(
       throw new Error(`${firstError.message}`);
     }
     logServerError("office.users.unassignSubUsers", error);
+    throw error;
+  }
+}
+
+/**
+ * Batch assign sub-users to multiple students at once
+ */
+export async function batchAssignSubUsers(
+  data: z.infer<typeof BatchAssignSubUsersSchema>
+): Promise<{ message: string }> {
+  const session = await getSession();
+
+  if (!session || session.role !== ROLES.OFFICE) {
+    throw new Error("Forbidden: Only office users can assign sub-users");
+  }
+
+  try {
+    const validated = BatchAssignSubUsersSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Batch update using Supabase's in() clause
+    const { error } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        assigned_sub_user_id: validated.subUserId,
+        sub_user_approved_at: null,
+        sub_user_approved_by: null,
+        sub_user_approval_remarks: null,
+      })
+      .in("id", validated.studentIds);
+
+    if (error) {
+      throw new Error(`Failed to batch assign sub-users: ${error.message}`);
+    }
+
+    revalidatePath("/office/dashboard");
+
+    return { message: `Successfully assigned sub-user to ${validated.studentIds.length} student(s).` };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("office.users.batchAssignSubUsers", error);
+    throw error;
+  }
+}
+
+/**
+ * Batch unassign sub-users from multiple students at once
+ */
+export async function batchUnassignSubUsers(
+  data: z.infer<typeof BatchUnassignSubUsersSchema>
+): Promise<{ message: string }> {
+  const session = await getSession();
+
+  if (!session || session.role !== ROLES.OFFICE) {
+    throw new Error("Forbidden: Only office users can un-assign sub-users");
+  }
+
+  try {
+    const validated = BatchUnassignSubUsersSchema.parse(data);
+
+    const supabase = createAdminClient();
+    if (!supabase) {
+      throw new Error("Database is not configured.");
+    }
+
+    // Batch update using Supabase's in() clause
+    const { error } = await supabase
+      .from("student_clearance_statuses")
+      .update({
+        assigned_sub_user_id: null,
+        sub_user_approved_at: null,
+        sub_user_approved_by: null,
+        sub_user_approval_remarks: null,
+        executive_board_assigned_at: null,
+        executive_board_approved_at: null,
+        executive_board_approval_remarks: null,
+      })
+      .in("id", validated.studentIds);
+
+    if (error) {
+      throw new Error(`Failed to batch unassign sub-users: ${error.message}`);
+    }
+
+    revalidatePath("/office/dashboard");
+
+    return { message: `Successfully unassigned sub-user from ${validated.studentIds.length} student(s).` };
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      const firstError = error.issues[0];
+      throw new Error(`${firstError.message}`);
+    }
+    logServerError("office.users.batchUnassignSubUsers", error);
     throw error;
   }
 }

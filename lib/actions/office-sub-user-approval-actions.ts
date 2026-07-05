@@ -818,6 +818,7 @@ export async function listAssignedStudents(
   assignmentId: number | null;
   flaggedAt: string | null;
   flaggedRemarks: string | null;
+  executiveFlaggedAt: string | null;
 }>> {
   const session = await getOfficeSubUserSession();
 
@@ -852,6 +853,7 @@ export async function listAssignedStudents(
             executive_board_approval_remarks,
             flagged_at,
             flagged_remarks,
+            executive_flagged_at,
             student_clearances (
               school_id,
               clearances (
@@ -905,6 +907,7 @@ export async function listAssignedStudents(
         executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
         flagged_at: a.student_clearance_statuses.flagged_at,
         flagged_remarks: a.student_clearance_statuses.flagged_remarks,
+        executive_flagged_at: a.student_clearance_statuses.executive_flagged_at,
         student_clearances: a.student_clearance_statuses.student_clearances,
       }));
     } else {
@@ -924,6 +927,7 @@ export async function listAssignedStudents(
             executive_board_approval_remarks,
             flagged_at,
             flagged_remarks,
+            executive_flagged_at,
             student_clearances (
               school_id,
               clearances (
@@ -959,6 +963,7 @@ export async function listAssignedStudents(
             executive_board_approval_remarks: a.student_clearance_statuses.executive_board_approval_remarks,
             flagged_at: a.student_clearance_statuses.flagged_at,
             flagged_remarks: a.student_clearance_statuses.flagged_remarks,
+            executive_flagged_at: a.student_clearance_statuses.executive_flagged_at,
             student_clearances: a.student_clearance_statuses.student_clearances,
           }));
         }
@@ -976,6 +981,7 @@ export async function listAssignedStudents(
             executive_board_approval_remarks,
             flagged_at,
             flagged_remarks,
+            executive_flagged_at,
             student_clearances (
               school_id,
               clearances (
@@ -1051,6 +1057,7 @@ export async function listAssignedStudents(
         assignmentId: s.assignment_id,
         flaggedAt: s.flagged_at,
         flaggedRemarks: s.flagged_remarks,
+        executiveFlaggedAt: s.executive_flagged_at,
       };
     });
   } catch (error) {

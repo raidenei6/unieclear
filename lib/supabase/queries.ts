@@ -2868,6 +2868,7 @@ export async function getStudentClearanceDirect(
       countersignStatus: undefined as "pending" | "countersigned" | "not_cleared" | undefined,
       countersignedAt: null,
       countersignRemarks: null,
+      clearanceType: clearance.clearance_type,
     }));
 
     console.log("Offices for non-enrolled student:", offices);
@@ -3100,6 +3101,7 @@ export async function getStudentClearanceDirect(
         executiveBoardAssignedAt,
         executiveBoardApprovedAt,
         executiveBoardApprovalRemarks,
+        clearanceType: clearanceInfo.clearance_type,
       };
     });
 

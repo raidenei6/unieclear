@@ -886,13 +886,15 @@ export async function checkStudentClearableBySDS(
     }
 
     // Check if this is SDS office
-    const { data: office } = await supabase
-      .from("offices")
+    // The office_id in student_clearance_statuses references clearance_offices, not offices
+    const { data: clearanceOffice } = await supabase
+      .from("clearance_offices")
       .select("office_key")
       .eq("office_id", statusRecord.office_id)
       .maybeSingle();
 
-    const isSds = office?.office_key === SDS_OFFICE_KEY;
+    const isSds = clearanceOffice?.office_key === SDS_OFFICE_KEY;
+
     if (!isSds) {
       // Not SDS, so always clearable
       return { clearable: true };
@@ -921,33 +923,60 @@ export async function checkStudentClearableBySDS(
     }
 
     // Check if all other offices have cleared this student
+    // We need to filter to only check offices that are part of the same clearance
     const { data: otherStatuses } = await supabase
       .from("student_clearance_statuses")
       .select("office_id, status")
       .eq("student_clearance_id", statusRecord.student_clearance_id)
       .neq("office_id", statusRecord.office_id);
 
-    const pending = (otherStatuses ?? []).filter((s) => s.status !== "cleared");
+    // Filter to only include offices that are part of this clearance period
+    // Get the clearance_id from student_clearances
+    const { data: studentClearanceWithClearanceId } = await supabase
+      .from("student_clearances")
+      .select("clearance_id")
+      .eq("student_clearance_id", statusRecord.student_clearance_id)
+      .maybeSingle();
+
+    if (!studentClearanceWithClearanceId) {
+      return { clearable: true };
+    }
+
+    // Get all office_ids for this clearance period
+    const { data: clearanceOffices } = await supabase
+      .from("clearance_offices")
+      .select("office_id")
+      .eq("clearance_id", studentClearanceWithClearanceId.clearance_id);
+
+    const clearanceOfficeIds = new Set((clearanceOffices ?? []).map((co) => co.office_id));
+
+    // Filter otherStatuses to only include offices in this clearance period
+    const relevantStatuses = (otherStatuses ?? []).filter((s) =>
+      clearanceOfficeIds.has(s.office_id)
+    );
+
+    const pending = relevantStatuses.filter((s) => s.status !== "cleared");
+
     if (pending.length === 0) {
       return { clearable: true };
     }
 
-    // Get pending office names
+    // Get pending office names from clearance_offices table
     const pendingOfficeIds = Array.from(
       new Set(pending.map((s) => s.office_id).filter((v) => v != null))
     );
     const { data: pendingOfficeRows } = pendingOfficeIds.length
       ? await supabase
-          .from("offices")
-          .select("office_id, title")
+          .from("clearance_offices")
+          .select("office_id, office_name")
           .in("office_id", pendingOfficeIds)
       : { data: [] };
 
-    const titleById = new Map(
-      (pendingOfficeRows ?? []).map((o) => [o.office_id, o.title])
+    const nameById = new Map(
+      (pendingOfficeRows ?? []).map((o) => [o.office_id, o.office_name])
     );
     const pendingOffices = pendingOfficeIds.map(
-      (id) => titleById.get(id) ?? `Office #${id}`
+      (id) => nameById.get(id) ?? `Office #${id}`
     );
 
     return { clearable: false, pendingOffices };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX } from "lucide-react";
 import {
@@ -28,7 +28,7 @@ import {
   DEFAULT_SEMESTER,
   SEMESTER_OPTIONS,
 } from "@/lib/constants";
-import { createOfficeSubUser, createOfficeSubUserAndAssign, unassignSubUsers } from "@/lib/actions/office-user-actions";
+import { createOfficeSubUser, createOfficeSubUserAndAssign, unassignSubUsers, batchAssignSubUsers, batchUnassignSubUsers } from "@/lib/actions/office-user-actions";
 import type {
   ClearanceCycle,
   EvaluationStudent,
@@ -122,39 +122,53 @@ export function OfficeDashboardView({
   );
   const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
   const [selectedClearanceType, setSelectedClearanceType] = useState<string | null>(null);
-  // Filter clearances by selected school year and semester
-  // Handle both separate params (schoolYear, semester) and combined param (year)
-  const selectedSchoolYearParam = searchParams.get("schoolYear");
-  const selectedSemesterParam = searchParams.get("semester");
-  const selectedYearParam = searchParams.get("year");
-  
+  const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
+  const [pendingOfficesMap, setPendingOfficesMap] = useState<Record<number, string[]>>({});
+  const [isCheckingClearable, setIsCheckingClearable] = useState(false);
+
+  // Memoize search params to avoid recalculating on every render
+  const selectedSchoolYearParam = useMemo(() => searchParams.get("schoolYear"), [searchParams]);
+  const selectedSemesterParam = useMemo(() => searchParams.get("semester"), [searchParams]);
+  const selectedYearParam = useMemo(() => searchParams.get("year"), [searchParams]);
+
   // Parse combined year parameter if present (e.g., "2028-2029-1" -> schoolYear: "2028-2029", semester: "1")
-  let parsedSchoolYear: string | undefined;
-  let parsedSemester: string | undefined;
-  if (selectedYearParam) {
+  const parsedSchoolYear = useMemo(() => {
+    if (!selectedYearParam) return undefined;
     const parts = selectedYearParam.split('-');
     if (parts.length >= 3) {
-      // Format: "2028-2029-1" -> schoolYear: "2028-2029", semester: "1"
-      parsedSchoolYear = `${parts[0]}-${parts[1]}`;
-      parsedSemester = parts[2];
+      return `${parts[0]}-${parts[1]}`;
     }
-  }
-  
+    return undefined;
+  }, [selectedYearParam]);
+
+  const parsedSemester = useMemo(() => {
+    if (!selectedYearParam) return undefined;
+    const parts = selectedYearParam.split('-');
+    if (parts.length >= 3) {
+      return parts[2];
+    }
+    return undefined;
+  }, [selectedYearParam]);
+
   // Prioritize URL params over active clearance when provided
   const finalSchoolYear = selectedSchoolYearParam || parsedSchoolYear;
   const finalSemester = selectedSemesterParam || parsedSemester;
 
-  const filteredClearances = (finalSchoolYear || finalSemester) && officeClearances
-    ? officeClearances.filter(c =>
+  const filteredClearances = useMemo(() => {
+    if ((finalSchoolYear || finalSemester) && officeClearances) {
+      return officeClearances.filter(c =>
         (finalSchoolYear ? c.schoolYear === finalSchoolYear : true) &&
         (finalSemester ? c.semester === finalSemester : true)
-      )
-    : activeClearance
-    ? officeClearances.filter(c =>
+      );
+    }
+    if (activeClearance) {
+      return officeClearances.filter(c =>
         c.schoolYear === activeClearance.schoolYear &&
         c.semester === activeClearance.semester
-      )
-    : [];
+      );
+    }
+    return [];
+  }, [finalSchoolYear, finalSemester, officeClearances, activeClearance]);
 
   // Use filteredClearances directly - if empty, show empty state
   const displayClearances = filteredClearances;
@@ -268,8 +282,6 @@ export function OfficeDashboardView({
   const [isSaving, startSaveTransition] = useTransition();
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 7;
-  const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
-  const [isCheckingClearable, setIsCheckingClearable] = useState(false);
   const [assigningStudent, setAssigningStudent] = useState<EvaluationStudent | null>(null);
   const [selectedSubUserId, setSelectedSubUserId] = useState<number | null>(null);
   const [selectedSubUserIds, setSelectedSubUserIds] = useState<number[]>([]);
@@ -323,23 +335,36 @@ export function OfficeDashboardView({
     const checkClearableStatus = async () => {
       if (officeKey !== "student_development_services") {
         setClearableStatuses({});
+        setPendingOfficesMap({});
         return;
       }
 
       setIsCheckingClearable(true);
       const statuses: Record<number, boolean> = {};
+      const pendingOffices: Record<number, string[]> = {};
 
-      for (const student of initialStudents) {
+      // Run all SDS checks in parallel for faster execution
+      const checkPromises = initialStudents.map(async (student) => {
         try {
           const result = await onCheckClearableBySDS(student.id);
-          statuses[student.id] = result.clearable;
+          return { studentId: student.id, clearable: result.clearable, pendingOffices: result.pendingOffices };
         } catch (error) {
           // On error, default to clearable
-          statuses[student.id] = true;
+          return { studentId: student.id, clearable: true, pendingOffices: undefined };
         }
-      }
+      });
+
+      const results = await Promise.all(checkPromises);
+
+      results.forEach(({ studentId, clearable, pendingOffices: pending }) => {
+        statuses[studentId] = clearable;
+        if (pending) {
+          pendingOffices[studentId] = pending;
+        }
+      });
 
       setClearableStatuses(statuses);
+      setPendingOfficesMap(pendingOffices);
       setIsCheckingClearable(false);
     };
 
@@ -375,25 +400,27 @@ export function OfficeDashboardView({
     pushPeriod(activeClearance.schoolYear, activeClearance.semester);
   };
 
-  const filtered = students.filter(
-    (s) =>
-      (s.studentId.includes(searchQuery) ||
-      s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
-      (filterStatus === "all" ||
-       (filterStatus === "hold" && s.status === "hold") ||
-       (filterStatus === "cleared" && s.status === "cleared")) &&
-      (!selectedClearanceType || s.clearanceType === selectedClearanceType) &&
-      (!selectedClearance || s.clearanceType === selectedClearance.clearanceType)
-  );
+  const filtered = useMemo(() => {
+    return students.filter(
+      (s) =>
+        (s.studentId.includes(searchQuery) ||
+        s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+        (filterStatus === "all" ||
+         (filterStatus === "hold" && s.status === "hold") ||
+         (filterStatus === "cleared" && s.status === "cleared")) &&
+        (!selectedClearanceType || s.clearanceType === selectedClearanceType) &&
+        (!selectedClearance || s.clearanceType === selectedClearance.clearanceType)
+    );
+  }, [students, searchQuery, filterStatus, selectedClearanceType, selectedClearance]);
 
-  const openEvaluate = (student: EvaluationStudent) => {
+  const openEvaluate = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
     setSelectedStudent(student);
     setRemarks(student.remarks ?? "");
     setFormError(null);
-  };
+  }, [canEdit]);
 
-  const handleQuickClear = (student: EvaluationStudent) => {
+  const handleQuickClear = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
     startSaveTransition(async () => {
       try {
@@ -411,9 +438,9 @@ export function OfficeDashboardView({
         );
       }
     });
-  };
+  }, [canEdit, onSaveEvaluation]);
 
-  const handleNotCleared = (student: EvaluationStudent) => {
+  const handleNotCleared = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
     startSaveTransition(async () => {
       try {
@@ -431,9 +458,9 @@ export function OfficeDashboardView({
         );
       }
     });
-  };
+  }, [canEdit, onSaveEvaluation]);
 
-  const handleSave = () => {
+  const handleSave = useCallback(() => {
     if (!selectedStudent || !canEdit) return;
     setFormError(null);
     startSaveTransition(async () => {
@@ -469,12 +496,12 @@ export function OfficeDashboardView({
         );
       }
     });
-  };
+  }, [selectedStudent, canEdit, remarks, onSaveEvaluation]);
 
-  const handleAssignSubUser = (student: EvaluationStudent) => {
+  const handleAssignSubUser = useCallback((student: EvaluationStudent) => {
     setAssigningStudent(student);
     setSelectedSubUserId(null);
-  };
+  }, []);
 
   const handleSaveSubUserAssignment = () => {
     if (!assigningStudent || !onAssignSubUser) return;
@@ -483,9 +510,10 @@ export function OfficeDashboardView({
       try {
         // Handle bulk unassign for "All Students"
         if (assigningStudent.id === -1 && bulkAssignAction === "unassign") {
-          for (const student of filtered) {
-            await onAssignSubUser(student.id, null);
-          }
+          await batchUnassignSubUsers({
+            officeKey: officeKey || "",
+            studentIds: filtered.map(s => s.id),
+          });
           setAssigningStudent(null);
           setSelectedSubUserId(null);
           setSelectedSubUserIds([]);
@@ -498,11 +526,20 @@ export function OfficeDashboardView({
         if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
           // If assigning to "All Students" (id: -1), assign all filtered students
           if (assigningStudent.id === -1) {
-            for (const student of filtered) {
-              await onAssignSubUser(student.id, selectedSubUserId);
+            // Skip students who are already cleared
+            const notClearedStudents = filtered.filter(s => s.status !== "cleared");
+            if (notClearedStudents.length > 0) {
+              await batchAssignSubUsers({
+                officeKey: officeKey || "",
+                studentIds: notClearedStudents.map(s => s.id),
+                subUserId: selectedSubUserId!,
+              });
             }
           } else {
-            await onAssignSubUser(assigningStudent.id, selectedSubUserId);
+            // Skip if student is already cleared
+            if (assigningStudent.status !== "cleared") {
+              await onAssignSubUser(assigningStudent.id, selectedSubUserId);
+            }
           }
           setAssigningStudent(null);
           setSelectedSubUserId(null);
@@ -521,18 +558,28 @@ export function OfficeDashboardView({
               const mappedCourses = courseOrganizationMappings
                 .filter(mapping => mapping.organizationCode === organization)
                 .map(mapping => mapping.course);
-              
+
               if (mappedCourses.length > 0) {
                 // Only assign students with courses mapped to this organization
                 studentsToAssign = filtered.filter(s => mappedCourses.includes(s.course));
               }
             }
 
-            for (const student of studentsToAssign) {
-              await onAssignSubUser(student.id, selectedSubUserId);
+            // Skip students who are already cleared
+            studentsToAssign = studentsToAssign.filter(s => s.status !== "cleared");
+
+            if (studentsToAssign.length > 0) {
+              await batchAssignSubUsers({
+                officeKey: officeKey || "",
+                studentIds: studentsToAssign.map(s => s.id),
+                subUserId: selectedSubUserId!,
+              });
             }
           } else {
-            await onAssignSubUser(assigningStudent.id, selectedSubUserId);
+            // Skip if student is already cleared
+            if (assigningStudent.status !== "cleared") {
+              await onAssignSubUser(assigningStudent.id, selectedSubUserId);
+            }
           }
           setAssigningStudent(null);
           setSelectedSubUserId(null);
@@ -818,6 +865,9 @@ export function OfficeDashboardView({
                   <TableHead>Clearance Type</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Sub-User Approval</TableHead>
+                  {officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" && (
+                    <TableHead>Pending Offices</TableHead>
+                  )}
                   {canEdit && (
                     <TableHead className="text-right">Actions</TableHead>
                   )}
@@ -826,7 +876,7 @@ export function OfficeDashboardView({
               <TableBody>
                 {filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? (officeKey === "student_development_services" ? 9 : 8) : (officeKey === "student_development_services" ? 8 : 7)} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -906,6 +956,22 @@ export function OfficeDashboardView({
                           )
                         )}
                       </TableCell>
+                      {officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" && (
+                        <TableCell>
+                          {pendingOfficesMap[student.id] && pendingOfficesMap[student.id].length > 0 ? (
+                            <span 
+                              className="text-xs text-red-600 font-medium"
+                              title={pendingOfficesMap[student.id].join(", ")}
+                            >
+                              {pendingOfficesMap[student.id].length} pending
+                            </span>
+                          ) : (
+                            <span className="text-xs text-green-600 font-medium">
+                              All Cleared
+                            </span>
+                          )}
+                        </TableCell>
+                      )}
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -1209,46 +1275,41 @@ export function OfficeDashboardView({
                 </select>
               </div>
 
-              {selectedSubUserId && courseOrganizationMappings && (
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg">
-                  <p className="text-sm text-blue-800 font-medium mb-1">Course Mapping Preview:</p>
-                  {(() => {
-                    const selectedSubUser = subUsers?.find(su => su.id === selectedSubUserId);
-                    const organization = selectedSubUser?.organization;
-                    if (!organization) return null;
-                    
-                    const mappedCourses = courseOrganizationMappings
-                      .filter(mapping => mapping.organizationCode === organization)
-                      .map(mapping => mapping.course);
-                    
-                    if (mappedCourses.length === 0) {
-                      return <p className="text-sm text-blue-600">No courses mapped to this organization. All students will be assigned.</p>;
-                    }
-                    
-                    // Filter to only show courses that have students in the current filtered list
-                    const availableCourses = mappedCourses.filter(course => 
-                      filtered.some(s => s.course === course)
+              {selectedSubUserId && courseOrganizationMappings && (() => {
+                const selectedSubUser = subUsers?.find(su => su.id === selectedSubUserId);
+                const organization = selectedSubUser?.organization;
+                if (!organization) return null;
+
+                const mappedCourses = courseOrganizationMappings
+                  .filter(mapping => mapping.organizationCode === organization)
+                  .map(mapping => mapping.course);
+
+                if (mappedCourses.length === 0) {
+                  return <p className="text-sm text-blue-600">No courses mapped to this organization. All students will be assigned.</p>;
+                }
+
+                // Filter to only show courses that have students in the current filtered list
+                const availableCourses = mappedCourses.filter(course =>
+                      filtered.some((s) => s.course === course)
                     );
-                    
-                    if (availableCourses.length === 0) {
-                      return <p className="text-sm text-blue-600">No students with mapped courses in current list.</p>;
-                    }
-                    
-                    return (
-                      <div className="text-sm text-blue-600">
-                        <p>This signatory will be assigned to students with courses:</p>
-                        <p className="font-medium mt-1">{availableCourses.join(', ')}</p>
-                        <p className="text-xs mt-1 text-blue-500">
-                          {assigningStudent.id === -1 
-                            ? `Approximately ${filtered.filter(s => availableCourses.includes(s.course)).length} of ${filtered.length} students will be assigned.`
-                            : `Student course: ${assigningStudent.course}`
-                          }
-                        </p>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
+
+                if (availableCourses.length === 0) {
+                  return <p className="text-sm text-blue-600">No students with mapped courses in current list.</p>;
+                }
+
+                return (
+                  <div className="text-sm text-blue-600">
+                    <p>This signatory will be assigned to students with courses:</p>
+                    <p className="font-medium mt-1">{availableCourses.join(', ')}</p>
+                    <p className="text-xs mt-1 text-blue-500">
+                      {assigningStudent.id === -1
+                        ? `Approximately ${filtered.filter((s) => availableCourses.includes(s.course)).length} of ${filtered.length} students will be assigned.`
+                        : `Student course: ${assigningStudent.course}`
+                      }
+                    </p>
+                  </div>
+                );
+              })()}
 
               <div className="flex gap-3 justify-end pt-4">
                 <Button
@@ -1316,11 +1377,14 @@ export function OfficeDashboardView({
                   return true;
                 });
 
-                // Clear each eligible student individually
-                for (const student of studentsToClear) {
-                  if (student.status !== "hold") {
-                    await onSaveEvaluation(student.id, "cleared", "");
-                  }
+                // Batch clear all eligible students at once
+                const studentIdsToClear = studentsToClear
+                  .filter(s => s.status !== "hold")
+                  .map(s => s.id);
+
+                if (studentIdsToClear.length > 0) {
+                  // Use the existing clearAllStudents function which is already optimized
+                  await onClearAll(clearance.id, officeKey);
                 }
 
                 // Update local state
@@ -1435,14 +1499,11 @@ export function OfficeDashboardView({
                   onClick={() => {
                     startSaveTransition(async () => {
                       try {
-                        // Un-assign each selected signatory from all filtered students
-                        for (const subUserId of selectedUnassignSubUserIds) {
-                          for (const student of filtered) {
-                            if (onAssignSubUser) {
-                              await onAssignSubUser(student.id, null);
-                            }
-                          }
-                        }
+                        // Batch un-assign all selected signatories from all filtered students
+                        await batchUnassignSubUsers({
+                          officeKey: officeKey || "",
+                          studentIds: filtered.map(s => s.id),
+                        });
 
                         setShowUnassignConfirm(false);
                         setSelectedUnassignSubUserIds([]);

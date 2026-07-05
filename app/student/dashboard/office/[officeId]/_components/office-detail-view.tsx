@@ -214,7 +214,7 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
             <div>
               <CardTitle className="text-white text-2xl">{office.name}</CardTitle>
               <p className="text-white/80 text-sm mt-1">
-                {currentClearance?.schoolYear} - {currentClearance?.semester} · {currentClearance?.clearanceType.replace('_', ' ').toUpperCase()}
+                {currentClearance?.schoolYear} - {currentClearance?.semester} · {(office.clearanceType || currentClearance?.clearanceType)?.replace('_', ' ').toUpperCase()}
               </p>
             </div>
             {renderStatusBadge(office.status, office.countersignStatus)}
@@ -556,7 +556,7 @@ export function OfficeDetailView({ data, officeId, schoolYear, semester, subUser
               </div>
               <div className="text-center p-3 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">Clearance Type</p>
-                <p className="text-sm font-bold text-[#330070]">{currentClearance?.clearanceType.replace('_', ' ').toUpperCase() || "-"}</p>
+                <p className="text-sm font-bold text-[#330070]">{(office.clearanceType || currentClearance?.clearanceType)?.replace('_', ' ').toUpperCase() || "-"}</p>
               </div>
               <div className="text-center p-3 bg-[#4b1d8f]/5 rounded-lg border border-[#4b1d8f]/10">
                 <p className="text-xs text-[#4a4452] uppercase tracking-wide font-semibold">School Year</p>
