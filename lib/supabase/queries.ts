@@ -1892,7 +1892,15 @@ export async function listOfficeEvaluationsDirect(
 
   const office = clearanceOffices?.[0];
   if (!office) {
-    return await buildRosterPreview();
+    console.warn(`Office "${officeKey}" not found in clearance_offices for clearance_id ${clearance.clearance_id}. Returning empty result.`);
+    return {
+      clearance: null,
+      students: [],
+      activeClearance: null,
+      periods: allPeriods,
+      canEdit: false,
+      isRosterPreview: false,
+    };
   }
 
   // Get student clearance statuses for this office.
