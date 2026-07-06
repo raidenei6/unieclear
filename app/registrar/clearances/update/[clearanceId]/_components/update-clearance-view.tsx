@@ -372,9 +372,9 @@ export function UpdateClearanceView({
         <h1 className="font-heading text-2xl font-semibold mb-2">
           Update Clearance
         </h1>
-        <p className="text-muted-foreground">
+        {/* <p className="text-muted-foreground">
           Modify the clearance configuration, roles, and office assignments. Changes will update the existing clearance and reassign office heads accordingly.
-        </p>
+        </p> */}
       </div>
 
       <div className="grid grid-cols-1 gap-6">

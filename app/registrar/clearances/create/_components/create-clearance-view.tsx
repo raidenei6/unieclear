@@ -861,12 +861,6 @@ export function CreateClearanceView({
                 </div>
 
                 <div className="relative">
-                  {loadingSectionId === section.id && (
-                    <div className="absolute inset-0 bg-white/90 flex items-center justify-center z-10 min-h-[400px]">
-                      <BisuLoadingSpinner text="Loading template..." />
-                    </div>
-                  )}
-
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {section.roles.map((role, index) => (
                     <div key={index} className="relative flex items-start gap-3 p-3 border rounded-lg">

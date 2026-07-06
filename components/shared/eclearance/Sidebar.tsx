@@ -22,7 +22,7 @@ import {
   Star,
 } from "lucide-react";
 import { ROLE_LABELS, type Role } from "@/lib/constants";
-import { useEffect } from "react";
+import { useEffect, useMemo, useCallback, useState } from "react";
 
 interface SidebarProps {
   role: Role;
@@ -90,9 +90,32 @@ export const MENU: Partial<
 
 export function Sidebar({ role, userName, campus, designation, onSignOut, mobileOpen = false, onClose }: SidebarProps) {
   const pathname = usePathname();
-  let menuItems = MENU[role] ?? [];
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  
+  // Memoize menu items to prevent recalculation
+  const menuItems = useMemo(() => MENU[role] ?? [], [role]);
 
-  // Hide scrollbar for all browsers
+  // Memoize active state calculation for each menu item
+  const getActiveState = useCallback((href: string) => {
+    const isExactMatch = pathname === href;
+    const isPrefixMatch = pathname.startsWith(`${href}/`);
+    const hasMoreSpecificMatch = menuItems.some(
+      (other) => other.href !== href && (pathname === other.href || pathname.startsWith(`${other.href}/`))
+    );
+    return isExactMatch || (isPrefixMatch && !hasMoreSpecificMatch);
+  }, [pathname, menuItems]);
+
+  const handleLogoutClick = (e: React.FormEvent) => {
+    e.preventDefault();
+    setShowLogoutConfirm(true);
+  };
+
+  const handleLogoutConfirm = async () => {
+    setShowLogoutConfirm(false);
+    await onSignOut();
+  };
+
+  // Hide scrollbar for all browsers - only run once
   useEffect(() => {
     const style = document.createElement('style');
     style.textContent = `
@@ -146,13 +169,7 @@ export function Sidebar({ role, userName, campus, designation, onSignOut, mobile
       {/* Nav Links - Scrollable */}
       <nav className="flex-1 px-4 py-4 space-y-2 overflow-y-auto scrollbar-hide">
         {menuItems.map((item) => {
-          // Check if this item is the most specific match for the current pathname
-          const isExactMatch = pathname === item.href;
-          const isPrefixMatch = pathname.startsWith(`${item.href}/`);
-          const hasMoreSpecificMatch = menuItems.some(
-            (other) => other.href !== item.href && (pathname === other.href || pathname.startsWith(`${other.href}/`))
-          );
-          const active = isExactMatch || (isPrefixMatch && !hasMoreSpecificMatch);
+          const active = getActiveState(item.href);
           return (
             <Link
               key={item.href}
@@ -188,18 +205,46 @@ export function Sidebar({ role, userName, campus, designation, onSignOut, mobile
               <p className="text-[10px] text-white/50">{campus}</p>
             )}
           </div>
-          <form action={onSignOut}>
-            <button
-              type="submit"
-              className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center flex-shrink-0"
-              title="Logout"
-            >
-              <LogOut className="h-5 w-5" />
-            </button>
-          </form>
+          {role !== 'student' && (
+            <form onSubmit={handleLogoutClick}>
+              <button
+                type="submit"
+                className="text-white/70 hover:text-white transition-colors flex flex-col items-center justify-center flex-shrink-0"
+                title="Logout"
+              >
+                <LogOut className="h-5 w-5" />
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </aside>
+
+    {/* Logout Confirmation Modal */}
+    {showLogoutConfirm && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+        <div className="bg-white rounded-xl shadow-lg w-full max-w-md mx-4 p-6">
+          <h2 className="text-lg font-semibold text-[#330070] mb-2">Confirm Logout</h2>
+          <p className="text-sm text-[#4a4452] mb-6">Are you sure you want to log out?</p>
+          <div className="flex gap-3 justify-end">
+            <button
+              type="button"
+              onClick={() => setShowLogoutConfirm(false)}
+              className="px-4 py-2 rounded-lg border border-[#ccc3d4] text-[#4a4452] hover:bg-[#f4eefb] transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleLogoutConfirm}
+              className="px-4 py-2 rounded-lg bg-[#4B1D8F] text-white hover:bg-[#3a156f] transition-colors"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
     </>
   );
 }

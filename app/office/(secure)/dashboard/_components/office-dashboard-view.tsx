@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX, CheckCircle } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -127,6 +127,10 @@ export function OfficeDashboardView({
   const [isCheckingClearable, setIsCheckingClearable] = useState(false);
   const [clearingStudentId, setClearingStudentId] = useState<number | null>(null);
   const [notClearingStudentId, setNotClearingStudentId] = useState<number | null>(null);
+  const [showPendingOfficesModal, setShowPendingOfficesModal] = useState(false);
+  const [selectedStudentForPending, setSelectedStudentForPending] = useState<EvaluationStudent | null>(null);
+  const [isLoadingPendingOffices, setIsLoadingPendingOffices] = useState(false);
+  const [isLoadingClearanceSwitch, setIsLoadingClearanceSwitch] = useState(false);
 
   // Memoize search params to avoid recalculating on every render
   const selectedSchoolYearParam = useMemo(() => searchParams.get("schoolYear"), [searchParams]);
@@ -282,7 +286,15 @@ export function OfficeDashboardView({
     }
   }, [finalSchoolYear, finalSemester, activeClearance?.schoolYear ?? '', activeClearance?.semester ?? '', activeClearance?.clearanceType ?? '']);
 
+  // Turn off loading state when transition completes
+  useEffect(() => {
+    if (!isPending) {
+      setIsLoadingClearanceSwitch(false);
+    }
+  }, [isPending]);
+
   const handleClearanceSelect = (clearance: { clearanceId: number; schoolYear: string; semester: string; clearanceType: string }) => {
+    setIsLoadingClearanceSwitch(true);
     setSelectedClearance(clearance);
     startTransition(() => {
       router.push(`/office/dashboard?clearanceId=${clearance.clearanceId}&schoolYear=${clearance.schoolYear}&semester=${clearance.semester}`);
@@ -794,12 +806,6 @@ export function OfficeDashboardView({
         </Card>
       ) : (
         <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden relative">
-          {/* Loading overlay for student evaluations */}
-          {isPending && (
-            <div className="absolute inset-0 bg-white/80 flex items-center justify-center z-10">
-              <BisuLoadingSpinner text="Loading students..." />
-            </div>
-          )}
           {isRosterPreview && students.length > 0 && (
             <div className="px-6 py-3 bg-gray-100 border-b border-gray-200 text-sm text-gray-700">
               <span className="font-bold text-gray-900">Roster preview</span> —
@@ -898,18 +904,24 @@ export function OfficeDashboardView({
                   <TableHead>Clearance Type</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Sub-User Approval</TableHead>
-                  {officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" && (
-                    <TableHead>Pending Offices</TableHead>
-                  )}
                   {canEdit && (
                     <TableHead className="text-right">Actions</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.length === 0 ? (
+                {isLoadingClearanceSwitch ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? (officeKey === "student_development_services" ? 9 : 8) : (officeKey === "student_development_services" ? 8 : 7)} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8">
+                      <div className="flex flex-col items-center justify-center gap-2">
+                        <div className="w-6 h-6 border-3 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
+                        <span className="text-sm text-[#4a4452]">Load Students...</span>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ) : filtered.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -919,7 +931,32 @@ export function OfficeDashboardView({
                   filtered
                     .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
                     .map((student) => (
-                    <TableRow key={`${student.id}-${student.studentId}`}>
+                    <TableRow 
+                      key={`${student.id}-${student.studentId}`}
+                      className={officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" ? "cursor-pointer hover:bg-gray-50" : ""}
+                      onClick={async () => {
+                        if (officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal") {
+                          setIsLoadingPendingOffices(true);
+                          setSelectedStudentForPending(student);
+                          setShowPendingOfficesModal(true);
+                          
+                          // Check if we already have the pending offices data
+                          if (!pendingOfficesMap[student.id]) {
+                            try {
+                              const result = await onCheckClearableBySDS(student.id);
+                              setPendingOfficesMap(prev => ({
+                            ...prev,
+                            [student.id]: result.pendingOffices || []
+                          }));
+                            } catch (error) {
+                              console.error('Failed to check pending offices:', error);
+                            }
+                          }
+                          
+                          setIsLoadingPendingOffices(false);
+                        }
+                      }}
+                    >
                       <TableCell className="font-medium">{student.studentId}</TableCell>
                       <TableCell className="font-bold">{student.name}</TableCell>
                       <TableCell>{student.course}</TableCell>
@@ -989,24 +1026,6 @@ export function OfficeDashboardView({
                           )
                         )}
                       </TableCell>
-                      {officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" && (
-                        <TableCell>
-                          {isCheckingClearable ? (
-                            <div className="w-4 h-4 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
-                          ) : pendingOfficesMap[student.id] && pendingOfficesMap[student.id].length > 0 ? (
-                            <span 
-                              className="text-xs text-red-600 font-medium"
-                              title={pendingOfficesMap[student.id].join(", ")}
-                            >
-                              {pendingOfficesMap[student.id].length} pending
-                            </span>
-                          ) : (
-                            <span className="text-xs text-green-600 font-medium">
-                              All Cleared
-                            </span>
-                          )}
-                        </TableCell>
-                      )}
                       {canEdit && (
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
@@ -1591,6 +1610,65 @@ export function OfficeDashboardView({
                 }}
               >
                 OK
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Pending Offices Modal for SDS */}
+      {showPendingOfficesModal && selectedStudentForPending && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <Card className="w-full max-w-md">
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle>Pending Offices</CardTitle>
+                <button
+                  onClick={() => setShowPendingOfficesModal(false)}
+                  className="p-1 rounded-lg text-[#4a4452] hover:bg-[#f4eefb]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div>
+                <p className="text-sm font-semibold text-[#271900] mb-1">{selectedStudentForPending.name}</p>
+                <p className="text-xs text-[#4a4452]">Student ID: {selectedStudentForPending.studentId}</p>
+                <p className="text-xs text-[#4a4452]">{selectedStudentForPending.course} · {selectedStudentForPending.year}</p>
+              </div>
+              <div className="border-t border-gray-200 pt-4">
+                {isLoadingPendingOffices ? (
+                  <div className="flex items-center justify-center py-8">
+                    <div className="w-8 h-8 border-4 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
+                  </div>
+                ) : pendingOfficesMap[selectedStudentForPending.id] && pendingOfficesMap[selectedStudentForPending.id].length > 0 ? (
+                  <div>
+                    <p className="text-sm font-medium text-[#4a4452] mb-3">
+                      {pendingOfficesMap[selectedStudentForPending.id].length} pending office(s):
+                    </p>
+                    <ul className="space-y-2">
+                      {pendingOfficesMap[selectedStudentForPending.id].map((office, index) => (
+                        <li key={index} className="flex items-center gap-2 text-sm text-[#4a4452]">
+                          <div className="w-2 h-2 bg-red-500 rounded-full"></div>
+                          {office}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 text-sm text-green-600">
+                    <CheckCircle className="h-5 w-5" />
+                    All offices cleared
+                  </div>
+                )}
+              </div>
+              <Button
+                className="w-full"
+                onClick={() => setShowPendingOfficesModal(false)}
+                disabled={isLoadingPendingOffices}
+              >
+                Close
               </Button>
             </CardContent>
           </Card>

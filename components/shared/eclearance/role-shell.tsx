@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useCallback, memo } from "react";
 import { Sidebar } from "@/components/shared/eclearance/Sidebar";
 import { RoleHeader } from "@/components/shared/eclearance/role-header";
 import type { Role } from "@/lib/constants";
@@ -20,7 +20,7 @@ interface RoleShellProps {
   availablePeriods?: Array<{ id: number; schoolYear: string; semester: string }>;
 }
 
-export function RoleShell({
+function RoleShellComponent({
   role,
   userName,
   campus,
@@ -34,6 +34,14 @@ export function RoleShell({
 }: RoleShellProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const handleMenuClick = useCallback(() => {
+    setMobileOpen(true);
+  }, []);
+
+  const handleClose = useCallback(() => {
+    setMobileOpen(false);
+  }, []);
+
   return (
     <div className="min-h-screen bg-background">
       <Sidebar
@@ -43,7 +51,7 @@ export function RoleShell({
         designation={designation}
         onSignOut={onSignOut}
         mobileOpen={mobileOpen}
-        onClose={() => setMobileOpen(false)}
+        onClose={handleClose}
       />
       <RoleHeader
         role={role}
@@ -51,7 +59,7 @@ export function RoleShell({
         campus={campus}
         designation={designation}
         organization={organization}
-        onMenuClick={() => setMobileOpen(true)}
+        onMenuClick={handleMenuClick}
         clearances={clearances}
         currentClearanceId={currentClearanceId}
         availablePeriods={availablePeriods}
@@ -60,3 +68,5 @@ export function RoleShell({
     </div>
   );
 }
+
+export const RoleShell = memo(RoleShellComponent);
