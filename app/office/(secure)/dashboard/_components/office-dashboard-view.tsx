@@ -125,6 +125,8 @@ export function OfficeDashboardView({
   const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
   const [pendingOfficesMap, setPendingOfficesMap] = useState<Record<number, string[]>>({});
   const [isCheckingClearable, setIsCheckingClearable] = useState(false);
+  const [clearingStudentId, setClearingStudentId] = useState<number | null>(null);
+  const [notClearingStudentId, setNotClearingStudentId] = useState<number | null>(null);
 
   // Memoize search params to avoid recalculating on every render
   const selectedSchoolYearParam = useMemo(() => searchParams.get("schoolYear"), [searchParams]);
@@ -176,6 +178,17 @@ export function OfficeDashboardView({
   // Initial state: select matching clearance if URL params provided, otherwise select active clearance
   // Do NOT fall back to old clearances if no match for active period
   const [selectedClearance, setSelectedClearance] = useState(() => {
+    // First check if clearanceId is provided in URL
+    const urlClearanceId = searchParams.get('clearanceId');
+    if (urlClearanceId && displayClearances && displayClearances.length > 0) {
+      const matchingClearance = displayClearances.find(c =>
+        c.clearanceId === parseInt(urlClearanceId)
+      );
+      if (matchingClearance) {
+        return matchingClearance;
+      }
+    }
+    // Then check schoolYear and semester
     if (finalSchoolYear && finalSemester && displayClearances && displayClearances.length > 0) {
       const matchingClearance = displayClearances.find(c =>
         c.schoolYear === finalSchoolYear &&
@@ -281,7 +294,7 @@ export function OfficeDashboardView({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 7;
+  const itemsPerPage = 10;
   const [assigningStudent, setAssigningStudent] = useState<EvaluationStudent | null>(null);
   const [selectedSubUserId, setSelectedSubUserId] = useState<number | null>(null);
   const [selectedSubUserIds, setSelectedSubUserIds] = useState<number[]>([]);
@@ -414,7 +427,7 @@ export function OfficeDashboardView({
   };
 
   const filtered = useMemo(() => {
-    return students.filter(
+    const result = students.filter(
       (s) =>
         (s.studentId.includes(searchQuery) ||
         s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
@@ -422,8 +435,9 @@ export function OfficeDashboardView({
          (filterStatus === "hold" && s.status === "hold") ||
          (filterStatus === "cleared" && s.status === "cleared")) &&
         (!selectedClearanceType || s.clearanceType === selectedClearanceType) &&
-        (!selectedClearance || s.clearanceType === selectedClearance.clearanceType)
+        (!selectedClearance || s.clearanceType === (typeof selectedClearance === 'string' ? selectedClearance : selectedClearance.clearanceType))
     );
+    return result;
   }, [students, searchQuery, filterStatus, selectedClearanceType, selectedClearance]);
 
   const openEvaluate = useCallback((student: EvaluationStudent) => {
@@ -435,6 +449,7 @@ export function OfficeDashboardView({
 
   const handleQuickClear = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
+    setClearingStudentId(student.id);
     startSaveTransition(async () => {
       try {
         await onSaveEvaluation(student.id, "cleared", "");
@@ -449,12 +464,15 @@ export function OfficeDashboardView({
         setFormError(
           err instanceof Error ? err.message : "Failed to clear student."
         );
+      } finally {
+        setClearingStudentId(null);
       }
     });
   }, [canEdit, onSaveEvaluation]);
 
   const handleNotCleared = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
+    setNotClearingStudentId(student.id);
     startSaveTransition(async () => {
       try {
         await onSaveEvaluation(student.id, "not_cleared", "");
@@ -469,6 +487,8 @@ export function OfficeDashboardView({
         setFormError(
           err instanceof Error ? err.message : "Failed to set student as not cleared."
         );
+      } finally {
+        setNotClearingStudentId(null);
       }
     });
   }, [canEdit, onSaveEvaluation]);
@@ -1002,6 +1022,7 @@ export function OfficeDashboardView({
                                   student.id < 0 ||
                                   isHistorical ||
                                   isCheckingClearable ||
+                                  clearingStudentId === student.id ||
                                   (() => {
                                     // For Student Government: enforce multi-level approval flow
                                     if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
@@ -1071,7 +1092,11 @@ export function OfficeDashboardView({
                                   })() || "Clear student"
                                 }
                               >
-                                <Check className="h-5 w-5" />
+                                {clearingStudentId === student.id ? (
+                                  <div className="w-4 h-4 border-2 border-green-600 rounded-full animate-spin"></div>
+                                ) : (
+                                  <Check className="h-5 w-5" />
+                                )}
                               </Button>
                             ) : (
                               <div
@@ -1085,11 +1110,15 @@ export function OfficeDashboardView({
                               variant="ghost"
                               size="sm"
                               onClick={() => handleNotCleared(student)}
-                              disabled={student.id < 0 || isHistorical}
+                              disabled={student.id < 0 || isHistorical || notClearingStudentId === student.id}
                               className="p-2 text-gray-600 hover:bg-gray-50 rounded-full transition-colors inline-flex items-center justify-center"
                               title="Not cleared"
                             >
-                              <XCircle className="h-5 w-5" />
+                              {notClearingStudentId === student.id ? (
+                                <div className="w-4 h-4 border-2 border-gray-600 rounded-full animate-spin"></div>
+                              ) : (
+                                <XCircle className="h-5 w-5" />
+                              )}
                             </Button>
                             <Button
                               variant="ghost"
