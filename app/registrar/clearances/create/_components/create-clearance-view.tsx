@@ -14,6 +14,7 @@ import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { EditableSelect } from "@/components/shared/eclearance/EditableSelect";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 
 const SEMESTERS = ["1", "2"];
@@ -132,22 +133,30 @@ export function CreateClearanceView({
   const [pendingHeadNameFetch, setPendingHeadNameFetch] = useState<{ sectionId: string; index: number; officeKey: string; designationId: number } | null>(null);
   const [usersByRole, setUsersByRole] = useState<Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>>>({});
   const [hasAutoLoadedTemplate, setHasAutoLoadedTemplate] = useState(false);
+  const [loadingSectionId, setLoadingSectionId] = useState<string | null>(null);
+  const [loadingRoleKey, setLoadingRoleKey] = useState<string | null>(null);
+  const [loadingTypeChange, setLoadingTypeChange] = useState<string | null>(null);
 
   console.log("CreateClearanceView - initialized clearanceSections:", clearanceSections);
-
-  // Auto-load most recent template when creating a new clearance
-  useEffect(() => {
-    if (!isUpdateMode && mostRecentTemplate && !hasAutoLoadedTemplate) {
-      handleLoadSavedTemplate("1", mostRecentTemplate.id);
-      setHasAutoLoadedTemplate(true);
-    }
-  }, [isUpdateMode, mostRecentTemplate, hasAutoLoadedTemplate]);
 
   // Auto-load saved templates dropdown on mount
   useEffect(() => {
     const defaultType = clearanceSections[0]?.type || "internal";
     handleLoadSavedTemplates(defaultType);
   }, []);
+
+  // Auto-load default internal template when creating a new clearance
+  useEffect(() => {
+    if (!isUpdateMode && !hasAutoLoadedTemplate && savedTemplates.length > 0) {
+      // Load the first available template (most recent is typically first)
+      const firstTemplate = savedTemplates[0];
+      if (firstTemplate) {
+        handleLoadSavedTemplate("1", firstTemplate.id);
+        setHasAutoLoadedTemplate(true);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUpdateMode, hasAutoLoadedTemplate, savedTemplates.length]);
 
   const loadTemplate = async (sectionId: string, type: string) => {
     try {
@@ -271,9 +280,10 @@ export function CreateClearanceView({
                   // We'll add a college field to track which dean
                 }
               }
-              // If designation is changed and not dean, trigger head name fetch
-              if (field === "designationId" && typeof value === "number" && r.officeKey && r.officeKey !== "dean") {
-                setPendingHeadNameFetch({ sectionId, index, officeKey: r.officeKey, designationId: value });
+              // If designation or office is changed, trigger head name fetch if both are set
+              if ((field === "designationId" || field === "officeKey") && updated.designationId && updated.officeKey && updated.officeKey !== "dean") {
+                setLoadingRoleKey(`${sectionId}-${index}`);
+                setPendingHeadNameFetch({ sectionId, index, officeKey: updated.officeKey, designationId: updated.designationId });
               }
               return updated;
             }
@@ -334,38 +344,72 @@ export function CreateClearanceView({
 
   const handleLoadSavedTemplates = async (clearanceType: string) => {
     try {
+      setLoadingTypeChange(clearanceType);
       const templates = await onListSavedTemplates(clearanceType);
       setSavedTemplates(templates);
     } catch (error) {
       console.error("Failed to load saved templates:", error);
+    } finally {
+      setLoadingTypeChange(null);
     }
   };
 
   const handleLoadSavedTemplate = async (sectionId: string, templateId: number) => {
     try {
+      setLoadingSectionId(sectionId);
       const result = await onGetSavedTemplate(templateId);
       setSelectedTemplateIds((prev) => ({ ...prev, [sectionId]: templateId }));
-      setClearanceSections((prev) =>
-        prev.map((section) => {
-          if (section.id === sectionId) {
-            return {
-              ...section,
-              type: result.template.clearanceType,
-              roles: result.roles,
-            };
+      
+      // Fetch users for all roles with designation and office in parallel
+      const userFetchPromises = result.roles.map(async (role, index) => {
+        if (role.designationId && role.officeKey && !role.headName) {
+          try {
+            const users = await onGetUsersByOfficeAndDesignation(role.officeKey, role.designationId);
+            const roleKey = `${sectionId}-${index}`;
+            return { roleKey, users, index };
+          } catch (error) {
+            console.error(`Failed to fetch users for ${role.officeKey}:`, error);
+            return null;
           }
-          return section;
-        })
-      );
-
-      // Trigger user fetching for roles with designation and office
-      result.roles.forEach((role, index) => {
-        if (role.designationId && role.officeKey) {
-          setPendingHeadNameFetch({ sectionId, index, officeKey: role.officeKey, designationId: role.designationId });
         }
+        return null;
+      });
+
+      const userFetchResults = await Promise.all(userFetchPromises);
+
+      // Prepare all updates in a single batch
+      const usersByRoleUpdates: Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>> = {};
+      const updatedRoles = result.roles.map((role, index) => {
+        const userResult = userFetchResults.find(r => r?.index === index);
+        if (userResult?.users && userResult.users.length === 1) {
+          usersByRoleUpdates[userResult.roleKey] = userResult.users;
+          return { ...role, headName: `${userResult.users[0].lastName}, ${userResult.users[0].firstName}` };
+        } else if (userResult?.users) {
+          usersByRoleUpdates[userResult.roleKey] = userResult.users;
+        }
+        return role;
+      });
+
+      // Batch all state updates in a single render
+      startTransition(() => {
+        setUsersByRole((prev) => ({ ...prev, ...usersByRoleUpdates }));
+        setClearanceSections((prev) =>
+          prev.map((section) => {
+            if (section.id === sectionId) {
+              return {
+                ...section,
+                type: result.template.clearanceType,
+                roles: updatedRoles,
+              };
+            }
+            return section;
+          })
+        );
       });
     } catch (error) {
       console.error("Failed to load saved template:", error);
+    } finally {
+      setLoadingSectionId(null);
     }
   };
 
@@ -561,8 +605,10 @@ export function CreateClearanceView({
   useEffect(() => {
     if (pendingHeadNameFetch) {
       const { sectionId, index, officeKey, designationId } = pendingHeadNameFetch;
+      const roleKey = `${sectionId}-${index}`;
+      setLoadingRoleKey(roleKey);
+      
       onGetUsersByOfficeAndDesignation(officeKey, designationId).then((users) => {
-        const roleKey = `${sectionId}-${index}`;
         setUsersByRole((prev) => ({
           ...prev,
           [roleKey]: users,
@@ -586,8 +632,27 @@ export function CreateClearanceView({
               return s;
             })
           );
+        } else if (users.length === 0) {
+          // Clear head name if no users found
+          setClearanceSections((prev) =>
+            prev.map((s) => {
+              if (s.id === sectionId) {
+                return {
+                  ...s,
+                  roles: s.roles.map((r, i) => {
+                    if (i === index) {
+                      return { ...r, headName: "" };
+                    }
+                    return r;
+                  }),
+                };
+              }
+              return s;
+            })
+          );
         }
         setPendingHeadNameFetch(null);
+        setLoadingRoleKey(null);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -595,11 +660,30 @@ export function CreateClearanceView({
 
   return (
     <div className="p-8">
-      <div className="mb-6">
+      <div className="mb-6 flex items-center justify-between">
         <h1 className="font-heading text-2xl font-semibold mb-2">
           {isUpdateMode ? "Update Clearance" : "Create New Clearance"}
         </h1>
+        <div className="flex gap-3">
+          <Button
+            variant="outline"
+            onClick={() => router.push("/registrar/clearances")}
+            disabled={isCreating}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={handleCreate}
+            disabled={isCreating || isPending}
+          >
+            {isCreating ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : null}
+            {isUpdateMode ? "Update Clearance" : "Create Clearance"}
+          </Button>
+        </div>
       </div>
+
 
       <div className="grid grid-cols-1 gap-6">
         <Card>
@@ -709,20 +793,27 @@ export function CreateClearanceView({
                       >
                         Save as Template
                       </Button>
-                      <Select
-                        value={section.type}
-                        onChange={(e) => {
-                          handleTypeChange(section.id, e.target.value);
-                          handleLoadSavedTemplates(e.target.value);
-                        }}
-                        className="w-48"
-                      >
-                        {clearanceTypes.map((ct) => (
-                          <option key={ct.type_id} value={ct.type_name}>
-                            {TYPE_LABELS[ct.type_name as ClearanceType] || ct.type_name}
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="relative">
+                        <Select
+                          value={section.type}
+                          onChange={(e) => {
+                            handleTypeChange(section.id, e.target.value);
+                            handleLoadSavedTemplates(e.target.value);
+                          }}
+                          className="w-48"
+                        >
+                          {clearanceTypes.map((ct) => (
+                            <option key={ct.type_id} value={ct.type_name}>
+                              {TYPE_LABELS[ct.type_name as ClearanceType] || ct.type_name}
+                            </option>
+                          ))}
+                        </Select>
+                        {loadingTypeChange === section.type && (
+                          <div className="absolute right-8 top-1/2 -translate-y-1/2">
+                            <div className="w-4 h-4 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -734,22 +825,29 @@ export function CreateClearanceView({
                   {!isUpdateMode && savedTemplates.length > 0 && (
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-muted-foreground">Load saved template:</span>
-                      <Select
-                        value={selectedTemplateIds[section.id]?.toString() || ""}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            handleLoadSavedTemplate(section.id, parseInt(e.target.value));
-                          }
-                        }}
-                        className="w-48"
-                      >
-                        <option value="">Select template...</option>
-                        {savedTemplates.map((t) => (
-                          <option key={t.id} value={t.id.toString()}>
-                            {t.name}
-                          </option>
-                        ))}
-                      </Select>
+                      <div className="relative">
+                        <Select
+                          value={selectedTemplateIds[section.id]?.toString() || ""}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              handleLoadSavedTemplate(section.id, parseInt(e.target.value));
+                            }
+                          }}
+                          className="w-48"
+                        >
+                          <option value="">Select template...</option>
+                          {savedTemplates.map((t) => (
+                            <option key={t.id} value={t.id.toString()}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </Select>
+                        {loadingSectionId === section.id && (
+                          <div className="absolute right-8 top-1/2 -translate-y-1/2">
+                            <div className="w-4 h-4 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
+                          </div>
+                        )}
+                      </div>
                       <Button
                         variant="outline"
                         size="sm"
@@ -762,9 +860,21 @@ export function CreateClearanceView({
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {section.roles.map((role, index) => (
-                    <div key={index} className="flex items-start gap-3 p-3 border rounded-lg">
+                <div className="relative">
+                  {loadingSectionId === section.id && (
+                    <div className="absolute inset-0 bg-white/90 flex items-center justify-center z-10 min-h-[400px]">
+                      <BisuLoadingSpinner text="Loading template..." />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {section.roles.map((role, index) => (
+                    <div key={index} className="relative flex items-start gap-3 p-3 border rounded-lg">
+                      {loadingRoleKey === `${section.id}-${index}` && (
+                        <div className="absolute inset-0 bg-white/90 flex items-center justify-center z-10 rounded-lg">
+                          <div className="w-8 h-8 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
+                        </div>
+                      )}
                       <div className="flex flex-col gap-1 mt-1">
                         <Button
                           size="sm"
@@ -898,6 +1008,7 @@ export function CreateClearanceView({
                     Add Role
                   </Button>
                 </div>
+                </div>
               </div>
             ))}
           </CardContent>
@@ -976,24 +1087,6 @@ export function CreateClearanceView({
         </div>
       )}
 
-      <div className="mt-6 flex gap-3 justify-end">
-        <Button
-          variant="outline"
-          onClick={() => router.push("/registrar/clearances")}
-          disabled={isCreating}
-        >
-          Cancel
-        </Button>
-        <Button
-          onClick={handleCreate}
-          disabled={isCreating || isPending}
-        >
-          {isCreating ? (
-            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-          ) : null}
-          {isUpdateMode ? "Update Clearance" : "Create Clearance"}
-        </Button>
-      </div>
     </div>
   );
 }

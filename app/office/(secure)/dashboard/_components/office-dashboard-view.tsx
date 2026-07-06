@@ -365,10 +365,23 @@ export function OfficeDashboardView({
 
       setClearableStatuses(statuses);
       setPendingOfficesMap(pendingOffices);
+
+      // Automatically set status to "not_cleared" for students with pending offices
+      setStudents((prev) =>
+        prev.map((s) => {
+          if (pendingOffices[s.id] && pendingOffices[s.id].length > 0 && s.status === "cleared") {
+            return { ...s, status: "not_cleared" };
+          }
+          return s;
+        })
+      );
+
       setIsCheckingClearable(false);
     };
 
-    checkClearableStatus();
+    // Defer to allow initial render to complete, then run checks
+    const timeoutId = setTimeout(checkClearableStatus, 50);
+    return () => clearTimeout(timeoutId);
   }, [initialStudents, officeKey, onCheckClearableBySDS]);
 
   const pushPeriod = (schoolYear: string, semester: string) => {
@@ -958,7 +971,9 @@ export function OfficeDashboardView({
                       </TableCell>
                       {officeKey === "student_development_services" && selectedClearance?.clearanceType === "internal" && (
                         <TableCell>
-                          {pendingOfficesMap[student.id] && pendingOfficesMap[student.id].length > 0 ? (
+                          {isCheckingClearable ? (
+                            <div className="w-4 h-4 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
+                          ) : pendingOfficesMap[student.id] && pendingOfficesMap[student.id].length > 0 ? (
                             <span 
                               className="text-xs text-red-600 font-medium"
                               title={pendingOfficesMap[student.id].join(", ")}

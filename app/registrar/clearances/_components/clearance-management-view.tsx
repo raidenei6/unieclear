@@ -267,7 +267,7 @@ export function ClearanceManagementView({
                 disabled={isPending || activeCount === 0}
               >
                 <PowerOff className="w-4 h-4 mr-2" />
-                Clear All Clearances
+                Delete All Clearances
               </Button>
             </div>
           </div>
@@ -565,9 +565,9 @@ export function ClearanceManagementView({
         isOpen={showDeactivateAllConfirm}
         onClose={() => setShowDeactivateAllConfirm(false)}
         onConfirm={handleConfirmDeactivateAll}
-        title="Deactivate All Clearances"
-        message="Are you sure you want to deactivate all clearances? This will close all active clearance cycles for your campus."
-        confirmText="Deactivate All"
+        title="Delete All Clearances"
+        message="Are you sure you want to delete all clearances? This will permanently delete all clearance cycles and their associated data for your campus."
+        confirmText="Delete All"
         variant="destructive"
         isSubmitting={isPending}
       />
