@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX, CheckCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX, CheckCircle, Filter } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -122,11 +122,17 @@ export function OfficeDashboardView({
   );
   const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
   const [selectedClearanceType, setSelectedClearanceType] = useState<string | null>(null);
+  const [subUserApprovalFilter, setSubUserApprovalFilter] = useState<string>("all");
   const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
   const [pendingOfficesMap, setPendingOfficesMap] = useState<Record<number, string[]>>({});
   const [isCheckingClearable, setIsCheckingClearable] = useState(false);
   const [clearingStudentId, setClearingStudentId] = useState<number | null>(null);
   const [notClearingStudentId, setNotClearingStudentId] = useState<number | null>(null);
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  
+  // Filter bar state
+  const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "hold" | "cleared">("all");
+  const [tempSubUserApproval, setTempSubUserApproval] = useState<string>("all");
   const [showPendingOfficesModal, setShowPendingOfficesModal] = useState(false);
   const [selectedStudentForPending, setSelectedStudentForPending] = useState<EvaluationStudent | null>(null);
   const [isLoadingPendingOffices, setIsLoadingPendingOffices] = useState(false);
@@ -446,11 +452,14 @@ export function OfficeDashboardView({
         (filterStatus === "all" ||
          (filterStatus === "hold" && s.status === "hold") ||
          (filterStatus === "cleared" && s.status === "cleared")) &&
+        (subUserApprovalFilter === "all" ||
+         (subUserApprovalFilter === "assigned" && s.assignedSubUserId !== null) ||
+         (subUserApprovalFilter === "not_assigned" && s.assignedSubUserId === null)) &&
         (!selectedClearanceType || s.clearanceType === selectedClearanceType) &&
         (!selectedClearance || s.clearanceType === (typeof selectedClearance === 'string' ? selectedClearance : selectedClearance.clearanceType))
     );
     return result;
-  }, [students, searchQuery, filterStatus, selectedClearanceType, selectedClearance]);
+  }, [students, searchQuery, filterStatus, subUserApprovalFilter, selectedClearanceType, selectedClearance]);
 
   const openEvaluate = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
@@ -805,7 +814,7 @@ export function OfficeDashboardView({
           </CardContent>
         </Card>
       ) : (
-        <Card className="rounded-xl shadow-sm border border-[#7b7483] overflow-hidden relative">
+        <Card className="rounded-xl shadow-sm border border-[#7b7483] relative">
           {isRosterPreview && students.length > 0 && (
             <div className="px-6 py-3 bg-gray-100 border-b border-gray-200 text-sm text-gray-700">
               <span className="font-bold text-gray-900">Roster preview</span> —
@@ -870,24 +879,131 @@ export function OfficeDashboardView({
                   {allCleared ? "Unclear All" : "Clear All"}
                 </Button>
               )}
-              <Select
-                className="w-32"
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value as "all" | "hold" | "cleared")}
-              >
-                <option value="all">All Status</option>
-                <option value="hold">Hold</option>
-                <option value="cleared">Cleared</option>
-              </Select>
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#7b7483]" />
-                <Input
-                  placeholder="Search by Student ID or name..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 pr-4 py-2 text-sm border border-[#7b7483] rounded-lg w-full md:w-64 focus:ring-[#330070] focus:border-[#330070] placeholder:text-[#7b7483]"
-                  disabled={students.length === 0}
-                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowFilterDropdown(!showFilterDropdown);
+                    setTempFilterStatus(filterStatus);
+                  }}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                </Button>
+                {showFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[300px] max-w-[calc(100vw-2rem)]">
+                    <div className="space-y-4">
+                      {/* Search Bar */}
+                      <div>
+                        <label className="text-xs font-medium text-[#4a4452] mb-1 block">Search</label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#7b7483]" />
+                          <Input
+                            placeholder="Search by Student ID or name..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="pl-10 pr-4 py-2 text-sm border border-[#7b7483] rounded-lg w-full focus:ring-[#330070] focus:border-[#330070] placeholder:text-[#7b7483]"
+                            disabled={students.length === 0}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Status Section */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-[#4a4452] mb-2 block">Status</label>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setTempFilterStatus("all")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempFilterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            All Status
+                          </button>
+                          <button
+                            onClick={() => setTempFilterStatus("hold")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempFilterStatus === "hold" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            Hold
+                          </button>
+                          <button
+                            onClick={() => setTempFilterStatus("cleared")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempFilterStatus === "cleared" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            Cleared
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Sub-User Approval Section */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-[#4a4452] mb-2 block">Sub-User Approval</label>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setTempSubUserApproval("all")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempSubUserApproval === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            All
+                          </button>
+                          <button
+                            onClick={() => setTempSubUserApproval("assigned")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempSubUserApproval === "assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            Assigned
+                          </button>
+                          <button
+                            onClick={() => setTempSubUserApproval("not_assigned")}
+                            className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                              tempSubUserApproval === "not_assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            }`}
+                          >
+                            Not Assigned
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2 pt-2 border-t border-gray-200">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setFilterStatus(tempFilterStatus);
+                            setSubUserApprovalFilter(tempSubUserApproval);
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Apply Filters
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setTempFilterStatus("all");
+                            setTempSubUserApproval("all");
+                            setSearchQuery("");
+                            setFilterStatus("all");
+                            setSubUserApprovalFilter("all");
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1"
+                        >
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

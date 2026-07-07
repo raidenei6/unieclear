@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag } from "lucide-react";
+import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag, Filter, Search } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
@@ -89,6 +89,9 @@ export function SubUserDashboardView({
   const [remarks, setRemarks] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved">("all");
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "pending" | "approved">("all");
+  const [approvingStudentId, setApprovingStudentId] = useState<number | null>(null);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
   const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
   const [showBulkApproveModal, setShowBulkApproveModal] = useState(false);
@@ -137,6 +140,7 @@ export function SubUserDashboardView({
   const handleSaveApproval = () => {
     if (!selectedStudent) return;
 
+    setApprovingStudentId(selectedStudent.id);
     startTransition(async () => {
       try {
         // Use new multi-level approval action if assignmentId exists (student_government)
@@ -152,8 +156,10 @@ export function SubUserDashboardView({
         }
         setSelectedStudent(null);
         setRemarks("");
+        setApprovingStudentId(null);
         window.location.reload();
       } catch (error) {
+        setApprovingStudentId(null);
         setErrorModal({ message: error instanceof Error ? error.message : "Failed to approve student" });
       }
     });
@@ -266,24 +272,8 @@ export function SubUserDashboardView({
           <CardTitle>Assigned Students</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="mb-4 flex items-center gap-4">
-            <div className="relative w-64">
-              <Input
-                placeholder="Search by Student ID or name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-4"
-              />
-            </div>
-            <select
-              className="border rounded-lg px-4 py-2"
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as any)}
-            >
-              <option value="all">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-            </select>
+          <div className="mb-4 flex items-center justify-end gap-4">
+            <div className="flex items-center gap-3">
             {/* Hide Assign to Executive Board for Student Government only */}
             {!(session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg") && (
               <Button
@@ -341,6 +331,99 @@ export function SubUserDashboardView({
                 Assign Governor
               </Button>
             ) : null}
+            </div>
+            <div className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setShowFilterDropdown(!showFilterDropdown);
+                  setTempFilterStatus(filterStatus);
+                }}
+                className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+              >
+                <Filter className="w-4 h-4" />
+                Filters
+              </Button>
+              {showFilterDropdown && (
+                <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[300px] max-w-[calc(100vw-2rem)]">
+                  <div className="space-y-4">
+                    {/* Search Bar */}
+                    <div>
+                      <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                      <div className="relative">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                        <Input
+                          placeholder="Search by Student ID or name..."
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                          disabled={assignedStudents.length === 0}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Status Section */}
+                    <div className="pt-2 border-t border-gray-200">
+                      <label className="text-xs font-medium text-muted-foreground mb-2 block">Status</label>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setTempFilterStatus("all")}
+                          className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                            tempFilterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                          }`}
+                        >
+                          All Status
+                        </button>
+                        <button
+                          onClick={() => setTempFilterStatus("pending")}
+                          className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                            tempFilterStatus === "pending" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                          }`}
+                        >
+                          Pending
+                        </button>
+                        <button
+                          onClick={() => setTempFilterStatus("approved")}
+                          className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                            tempFilterStatus === "approved" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                          }`}
+                        >
+                          Approved
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex gap-2 pt-2 border-t border-gray-200">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setFilterStatus(tempFilterStatus);
+                          setShowFilterDropdown(false);
+                        }}
+                        className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                      >
+                        Apply Filters
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setTempFilterStatus("all");
+                          setSearchQuery("");
+                          setFilterStatus("all");
+                          setShowFilterDropdown(false);
+                        }}
+                        className="flex-1"
+                      >
+                        Clear
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {filtered.length === 0 ? (
@@ -406,7 +489,7 @@ export function SubUserDashboardView({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleApprove(student)}
-                            disabled={isPending || Boolean(student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt)}
+                            disabled={isPending || Boolean(student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt) || approvingStudentId === student.id}
                             className="p-2 text-green-600 hover:bg-green-50 rounded-full"
                             title={
                               student.executiveBoardAssignedAt && !student.executiveBoardApprovedAt
@@ -414,7 +497,11 @@ export function SubUserDashboardView({
                                 : "Approve student"
                             }
                           >
-                            <Check className="h-5 w-5" />
+                            {approvingStudentId === student.id ? (
+                              <div className="w-5 h-5 border-2 border-green-600 border-t-transparent rounded-full animate-spin"></div>
+                            ) : (
+                              <Check className="h-5 w-5" />
+                            )}
                           </Button>
                         ) : (
                           <Button
