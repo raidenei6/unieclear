@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag } from "lucide-react";
+import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag, Filter, Search } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import {
@@ -59,6 +59,9 @@ export function ExecutiveBoardDashboardView({
   const [showRejectConfirm, setShowRejectConfirm] = useState<AssignedStudent | null>(null);
   const [showUnflagConfirm, setShowUnflagConfirm] = useState<AssignedStudent | null>(null);
   const [errorModal, setErrorModal] = useState<{ message: string } | null>(null);
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [tempSearchQuery, setTempSearchQuery] = useState("");
+  const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "pending" | "approved">("all");
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
@@ -286,55 +289,117 @@ export function ExecutiveBoardDashboardView({
       {/* Assigned Students Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Assigned Students</CardTitle>
+          <div className="flex items-center justify-between">
+            <CardTitle>Assigned Students</CardTitle>
+            <div className="flex items-center gap-4">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const hasApprovedStudents = filtered.some(s => s.approvedAt);
+                  setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
+                  setShowBulkApproveModal(true);
+                }}
+                disabled={isPending || !hasAssignedStudents}
+                title={!hasAssignedStudents ? "You must assign students to the executive board before approving" : undefined}
+              >
+                {filtered.some(s => s.approvedAt)
+                  ? "Un-Approve All"
+                  : "Approve All"}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const allFlaggedStudents = filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt);
+                  setBulkFlagAction(allFlaggedStudents ? "unflag" : "flag");
+                  setShowBulkFlagModal(true);
+                }}
+                disabled={isPending}
+              >
+                {filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt)
+                  ? "Un-Flag All"
+                  : "Flag All"}
+              </Button>
+              <div className="relative">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowFilterDropdown(!showFilterDropdown);
+                    setTempSearchQuery(searchQuery);
+                    setTempFilterStatus(filterStatus);
+                  }}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                </Button>
+                {showFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[400px] max-w-[calc(100vw-2rem)]">
+                    <div className="space-y-4">
+                      {/* Search Bar */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                          <Input
+                            placeholder="Search by Student ID or name..."
+                            value={tempSearchQuery}
+                            onChange={(e) => setTempSearchQuery(e.target.value)}
+                            className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Status Filter */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+                        <select
+                          className="w-full border rounded-lg px-3 py-2 text-sm"
+                          value={tempFilterStatus}
+                          onChange={(e) => setTempFilterStatus(e.target.value as any)}
+                        >
+                          <option value="all">All Status</option>
+                          <option value="pending">Pending</option>
+                          <option value="approved">Approved</option>
+                        </select>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2 pt-2 border-t border-gray-200">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setSearchQuery(tempSearchQuery);
+                            setFilterStatus(tempFilterStatus);
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Apply Filters
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setTempSearchQuery("");
+                            setTempFilterStatus("all");
+                            setSearchQuery("");
+                            setFilterStatus("all");
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1"
+                        >
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </CardHeader>
         <CardContent>
-          <div className="mb-4 flex items-center gap-4">
-            <div className="relative w-64">
-              <Input
-                placeholder="Search by Student ID or name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-4"
-              />
-            </div>
-            <select
-              className="border rounded-lg px-4 py-2"
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as any)}
-            >
-              <option value="all">All Status</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-            </select>
-            <Button
-              variant="outline"
-              onClick={() => {
-                const hasApprovedStudents = filtered.some(s => s.approvedAt);
-                setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
-                setShowBulkApproveModal(true);
-              }}
-              disabled={isPending || !hasAssignedStudents}
-              title={!hasAssignedStudents ? "You must assign students to the executive board before approving" : undefined}
-            >
-              {filtered.some(s => s.approvedAt)
-                ? "Un-Approve All"
-                : "Approve All"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                const allFlaggedStudents = filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt);
-                setBulkFlagAction(allFlaggedStudents ? "unflag" : "flag");
-                setShowBulkFlagModal(true);
-              }}
-              disabled={isPending}
-            >
-              {filtered.length > 0 && filtered.every(s => s.executiveFlaggedAt)
-                ? "Un-Flag All"
-                : "Flag All"}
-            </Button>
-          </div>
 
           {filtered.length === 0 ? (
             <div className="text-center py-12">

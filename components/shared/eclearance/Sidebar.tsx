@@ -74,12 +74,10 @@ export const MENU: Partial<
     { href: "/office-signatory/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/office-signatory/executive-board", label: "Executive Board", icon: Users },
     { href: "/office-signatory/requirements", label: "Requirements", icon: ClipboardList },
-    { href: "/office-signatory/clearances", label: "Clearances", icon: FileCheck },
   ],
   executive_board: [
     { href: "/executive-board/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { href: "/executive-board/requirements", label: "Requirements", icon: ClipboardList },
-    { href: "/executive-board/clearances", label: "Clearances", icon: FileCheck },
   ],
   student: [
     { href: "/student/dashboard", label: "My Clearance", icon: LayoutDashboard },

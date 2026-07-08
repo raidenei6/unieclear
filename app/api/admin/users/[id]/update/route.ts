@@ -147,6 +147,19 @@ export async function POST(
     const authUserId = user.auth_user_id;
     const userUuid = user.user_id;
 
+    // Update Supabase Auth user if email changed
+    if (authUserId && email?.trim()) {
+      const { error: authUpdateError } = await supabase.auth.admin.updateUserById(
+        authUserId,
+        { email: email.trim() }
+      );
+
+      if (authUpdateError) {
+        console.error("Failed to update auth user email:", authUpdateError);
+        // Don't fail the request if auth update fails, but log it
+      }
+    }
+
     if (authUserId) {
       const { error: deleteRolesError } = await supabase
         .from("user_roles")

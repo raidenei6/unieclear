@@ -62,6 +62,7 @@ export function AdminDashboardView({
         basePath="/admin/dashboard"
         fixedCampus={assignedCampus}
         officeOptions={officeOptions}
+        readOnly={true}
       />
     </div>
   );

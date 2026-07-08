@@ -43,7 +43,7 @@ export function OfficeSubUserLoginForm() {
               <h1 className="font-heading text-2xl font-semibold mb-2">
                 BISU E-Clearance System
               </h1>
-              <p className="text-muted-foreground">Office Sub-User Login</p>
+              <p className="text-muted-foreground">Signatory Login</p>
             </div>
 
             <Card>

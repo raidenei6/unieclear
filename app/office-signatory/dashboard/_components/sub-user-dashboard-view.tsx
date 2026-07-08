@@ -269,84 +269,83 @@ export function SubUserDashboardView({
       {/* Assigned Students Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Assigned Students</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="mb-4 flex items-center justify-end gap-4">
-            <div className="flex items-center gap-3">
-            {/* Hide Assign to Executive Board for Student Government only */}
-            {!(session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg") && (
+          <div className="flex items-center justify-between">
+            <CardTitle>Assigned Students</CardTitle>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
+              {/* Hide Assign to Executive Board for Student Government only */}
+              {!(session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg") && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Determine if we should assign or unassign based on filtered students
+                    const hasAssignedStudents = filtered.some(s => s.executiveBoardAssignedAt);
+                    setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
+                    setShowBulkAssignModal(true);
+                  }}
+                >
+                  {filtered.some(s => s.executiveBoardAssignedAt)
+                    ? "Un-Assign Executive"
+                    : "Assign Executive"}
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => {
-                  // Determine if we should assign or unassign based on filtered students
-                  const hasAssignedStudents = filtered.some(s => s.executiveBoardAssignedAt);
-                  setBulkAssignAction(hasAssignedStudents ? "unassign" : "assign");
-                  setShowBulkAssignModal(true);
+                  // Determine if we should approve or unapprove based on filtered students
+                  const hasApprovedStudents = filtered.some(s => s.approvedAt);
+                  setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
+                  setShowBulkApproveModal(true);
                 }}
+                disabled={isPending || filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)}
+                title={filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)
+                  ? "Cannot approve: Executive Board must approve first"
+                  : undefined}
               >
-                {filtered.some(s => s.executiveBoardAssignedAt)
-                  ? "Un-Assign Executive"
-                  : "Assign Executive"}
+                {filtered.some(s => s.approvedAt)
+                  ? "Un-Approve All"
+                  : "Approve All"}
               </Button>
-            )}
-            <Button
-              variant="outline"
-              onClick={() => {
-                // Determine if we should approve or unapprove based on filtered students
-                const hasApprovedStudents = filtered.some(s => s.approvedAt);
-                setBulkApproveAction(hasApprovedStudents ? "unapprove" : "approve");
-                setShowBulkApproveModal(true);
-              }}
-              disabled={isPending || filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)}
-              title={filtered.some(s => s.executiveBoardAssignedAt && !s.executiveBoardApprovedAt)
-                ? "Cannot approve: Executive Board must approve first"
-                : undefined}
-            >
-              {filtered.some(s => s.approvedAt)
-                ? "Un-Approve All"
-                : "Approve All"}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                // Determine if we should flag or unflag based on filtered students
-                const hasFlaggedStudents = filtered.some(s => s.flaggedAt);
-                setBulkFlagAction(hasFlaggedStudents ? "unflag" : "flag");
-                setBulkFlagRemarks("");
-                setShowBulkFlagModal(true);
-              }}
-              disabled={isPending}
-            >
-              {filtered.some(s => s.flaggedAt)
-                ? "Unflag All"
-                : "Flag All"}
-            </Button>
-            {/* Show Assign Governor button only for Student Government */}
-            {session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg" ? (
               <Button
                 variant="outline"
-                onClick={() => setShowAssignGovernorModal(true)}
-              >
-                Assign Governor
-              </Button>
-            ) : null}
-            </div>
-            <div className="relative">
-              <Button
-                variant="outline"
-                size="sm"
                 onClick={() => {
-                  setShowFilterDropdown(!showFilterDropdown);
-                  setTempFilterStatus(filterStatus);
+                  // Determine if we should flag or unflag based on filtered students
+                  const hasFlaggedStudents = filtered.some(s => s.flaggedAt);
+                  setBulkFlagAction(hasFlaggedStudents ? "unflag" : "flag");
+                  setBulkFlagRemarks("");
+                  setShowBulkFlagModal(true);
                 }}
-                className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                disabled={isPending}
               >
-                <Filter className="w-4 h-4" />
-                Filters
+                {filtered.some(s => s.flaggedAt)
+                  ? "Unflag All"
+                  : "Flag All"}
               </Button>
-              {showFilterDropdown && (
-                <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[300px] max-w-[calc(100vw-2rem)]">
+              {/* Show Assign Governor button only for Student Government */}
+              {session?.officeKey?.toLowerCase()?.includes("government") || session?.officeKey?.toLowerCase() === "ssg" ? (
+                <Button
+                  variant="outline"
+                  onClick={() => setShowAssignGovernorModal(true)}
+                >
+                  Assign Governor
+                </Button>
+              ) : null}
+              </div>
+              <div className="relative">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowFilterDropdown(!showFilterDropdown);
+                    setTempFilterStatus(filterStatus);
+                  }}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                </Button>
+                {showFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[300px] max-w-[calc(100vw-2rem)]">
                   <div className="space-y-4">
                     {/* Search Bar */}
                     <div>
@@ -425,6 +424,9 @@ export function SubUserDashboardView({
               )}
             </div>
           </div>
+          </div>
+        </CardHeader>
+        <CardContent>
 
           {filtered.length === 0 ? (
             <div className="text-center py-12">

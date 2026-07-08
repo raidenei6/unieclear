@@ -42,8 +42,11 @@ export function StudentClearanceDetails({
     switch (status) {
       case "Cleared": return "cleared";
       case "Pending": return "pending";
-      case "Not Cleared": return "not-cleared";
+      case "Not Cleared": return "pending";
       case "Hold": return "hold";
+      case "Issues": return "pending";
+      case "Completed": return "cleared";
+      case "In Progress": return "pending";
       default: return "pending";
     }
   };
@@ -55,17 +58,22 @@ export function StudentClearanceDetails({
       case "Pending": return "bg-pending";
       case "Not Cleared": return "bg-error";
       case "Hold": return "bg-secondary";
+      case "Issues": return "bg-error";
       default: return "bg-muted";
     }
+  };
+
+  const normalizeStatus = (status: string) => {
+    if (status === "Pending") return "Not Cleared";
+    if (status === "Issues") return "Not Cleared";
+    return status;
   };
 
   const progress = Math.round((student.cleared / student.totalOffices) * 100);
   const overallStatus =
     progress === 100
       ? "Completed"
-      : student.notCleared > 0
-        ? "Issues"
-        : "In Progress";
+      : "In Progress";
 
   const goBack = () => {
     const urlParams = new URLSearchParams();
@@ -171,18 +179,14 @@ export function StudentClearanceDetails({
             </div>
             <span className="text-2xl font-bold">{progress}%</span>
           </div>
-          <div className="grid grid-cols-3 gap-4 text-center">
+          <div className="grid grid-cols-2 gap-4 text-center">
             <div className="p-3 bg-success/10 rounded-lg">
               <p className="text-2xl font-bold text-success">{student.cleared}</p>
               <p className="text-sm text-muted-foreground">Cleared</p>
             </div>
             <div className="p-3 bg-pending/10 rounded-lg">
-              <p className="text-2xl font-bold text-pending">{student.pending}</p>
-              <p className="text-sm text-muted-foreground">Pending</p>
-            </div>
-            <div className="p-3 bg-error/10 rounded-lg">
-              <p className="text-2xl font-bold text-error">{student.notCleared}</p>
-              <p className="text-sm text-muted-foreground">Issues</p>
+              <p className="text-2xl font-bold text-pending">{student.pending + student.notCleared}</p>
+              <p className="text-sm text-muted-foreground">Not Cleared</p>
             </div>
           </div>
           <div className="mt-4 text-center">
@@ -219,11 +223,11 @@ export function StudentClearanceDetails({
                   <TableCell className="font-medium">{os.officeName}</TableCell>
                   <TableCell>
                     <Badge variant={getStatusBadgeVariant(os.status)}>
-                      {os.status}
+                      {normalizeStatus(os.status)}
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    {os.clearedAt
+                    {os.status === "Cleared" && os.clearedAt
                       ? new Date(os.clearedAt).toLocaleDateString()
                       : "-"
                     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Search, Trash2, AlertTriangle, Send } from "lucide-react";
+import { Search, Trash2, AlertTriangle, Send, Filter } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -45,6 +45,12 @@ export function AdminStudentsRosterPanel({
   const [sendErrors, setSendErrors] = useState<Record<string, string>>({});
   const [isSendingAll, setIsSendingAll] = useState(false);
   const [page, setPage] = useState(1);
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [tempSearchQuery, setTempSearchQuery] = useState("");
+  const [tempCourse, setTempCourse] = useState("all");
+  const [tempYear, setTempYear] = useState("all");
+  const [tempSchoolYear, setTempSchoolYear] = useState("all");
+  const [tempSemester, setTempSemester] = useState("all");
 
   useEffect(() => {
     setStudents(initialStudents);
@@ -222,6 +228,153 @@ export function AdminStudentsRosterPanel({
           <CardTitle>Uploaded Students</CardTitle>
           {students.length > 0 && (
             <div className="flex items-center gap-2">
+              <div className="relative">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShowFilterDropdown(!showFilterDropdown);
+                    setTempSearchQuery(params.get("q") ?? "");
+                    setTempCourse(params.get("course") ?? "all");
+                    setTempYear(params.get("year") ?? "all");
+                    setTempSchoolYear(params.get("schoolYear") ?? "all");
+                    setTempSemester(params.get("semester") ?? "all");
+                  }}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                </Button>
+                {showFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[400px] max-w-[calc(100vw-2rem)]">
+                    <div className="space-y-4">
+                      {/* Search Bar */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                          <Input
+                            placeholder="Search ID, name, or course..."
+                            value={tempSearchQuery}
+                            onChange={(e) => setTempSearchQuery(e.target.value)}
+                            className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Course Filter */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Course</label>
+                        <select
+                          className="w-full border rounded-lg px-3 py-2 text-sm"
+                          value={tempCourse}
+                          onChange={(e) => setTempCourse(e.target.value)}
+                        >
+                          <option value="all">All Courses</option>
+                          {uniqueCourses.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Year Filter */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Year</label>
+                        <select
+                          className="w-full border rounded-lg px-3 py-2 text-sm"
+                          value={tempYear}
+                          onChange={(e) => setTempYear(e.target.value)}
+                        >
+                          <option value="all">All Years</option>
+                          {YEAR_LEVELS.map((y) => (
+                            <option key={y} value={y}>
+                              {y}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* School Year Filter */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">School Year</label>
+                        <select
+                          className="w-full border rounded-lg px-3 py-2 text-sm"
+                          value={tempSchoolYear}
+                          onChange={(e) => setTempSchoolYear(e.target.value)}
+                        >
+                          <option value="all">All School Years</option>
+                          {uniqueSchoolYears.map((sy) => (
+                            <option key={sy} value={sy}>
+                              {sy}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Semester Filter */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Semester</label>
+                        <select
+                          className="w-full border rounded-lg px-3 py-2 text-sm"
+                          value={tempSemester}
+                          onChange={(e) => setTempSemester(e.target.value)}
+                        >
+                          <option value="all">All Semesters</option>
+                          {uniqueSemesters.map((sem) => (
+                            <option key={sem} value={sem}>
+                              {sem}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2 pt-2 border-t border-gray-200">
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            pushParams({
+                              q: tempSearchQuery || undefined,
+                              course: tempCourse === "all" ? undefined : tempCourse,
+                              year: tempYear === "all" ? undefined : tempYear,
+                              schoolYear: tempSchoolYear === "all" ? undefined : tempSchoolYear,
+                              semester: tempSemester === "all" ? undefined : tempSemester,
+                            });
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Apply Filters
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setTempSearchQuery("");
+                            setTempCourse("all");
+                            setTempYear("all");
+                            setTempSchoolYear("all");
+                            setTempSemester("all");
+                            pushParams({
+                              q: undefined,
+                              course: undefined,
+                              year: undefined,
+                              schoolYear: undefined,
+                              semester: undefined,
+                            });
+                            setShowFilterDropdown(false);
+                          }}
+                          className="flex-1"
+                        >
+                          Clear
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
               <Button
                 variant="outline"
                 size="sm"
@@ -252,66 +405,6 @@ export function AdminStudentsRosterPanel({
         </div>
       </CardHeader>
       <CardContent>
-        <div className="flex flex-col lg:flex-row gap-4 mb-6">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              placeholder="Search ID, name, or course..."
-              defaultValue={params.get("q") ?? ""}
-              onChange={(e) => pushParams({ q: e.target.value || undefined })}
-              className="pl-10"
-            />
-          </div>
-          <Select
-            className="w-full lg:w-40"
-            defaultValue={params.get("course") ?? "all"}
-            onChange={(e) => pushParams({ course: e.target.value })}
-          >
-            <option value="all">All Courses</option>
-            {uniqueCourses.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="w-full lg:w-40"
-            defaultValue={params.get("year") ?? "all"}
-            onChange={(e) => pushParams({ year: e.target.value })}
-          >
-            <option value="all">All Years</option>
-            {YEAR_LEVELS.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="w-full lg:w-40"
-            defaultValue={params.get("schoolYear") ?? "all"}
-            onChange={(e) => pushParams({ schoolYear: e.target.value })}
-          >
-            <option value="all">All School Years</option>
-            {uniqueSchoolYears.map((sy) => (
-              <option key={sy} value={sy}>
-                {sy}
-              </option>
-            ))}
-          </Select>
-          <Select
-            className="w-full lg:w-40"
-            defaultValue={params.get("semester") ?? "all"}
-            onChange={(e) => pushParams({ semester: e.target.value })}
-          >
-            <option value="all">All Semesters</option>
-            {uniqueSemesters.map((sem) => (
-              <option key={sem} value={sem}>
-                {sem}
-              </option>
-            ))}
-          </Select>
-        </div>
-
         <div className={isPending ? "opacity-60 pointer-events-none" : ""}>
           {filteredStudents.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">

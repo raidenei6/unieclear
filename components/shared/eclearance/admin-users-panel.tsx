@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Edit, Plus, Save, Search, Trash2, X, AlertTriangle } from "lucide-react";
+import { Edit, Plus, Save, Search, Trash2, X, AlertTriangle, Filter } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -54,6 +54,8 @@ interface AdminUsersPanelProps {
   roleOptions?: { value: string; label: string }[];
   /** Designation options for the Designation dropdown (DB-driven). */
   designationOptions?: { value: number; label: string }[];
+  /** If true, the table is read-only with no actions and rows are clickable */
+  readOnly?: boolean;
 }
 
 const emptyForm: CreateUserInput = {
@@ -90,6 +92,7 @@ export function AdminUsersPanel({
   rankOptions,
   roleOptions,
   designationOptions,
+  readOnly = false,
 }: AdminUsersPanelProps) {
   const router = useRouter();
   const officeChoices =
@@ -114,6 +117,10 @@ export function AdminUsersPanel({
   const [showDeleteAllModal, setShowDeleteAllModal] = useState(false);
   const [deleteAllError, setDeleteAllError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [tempSearchQuery, setTempSearchQuery] = useState(params.get("q") ?? "");
+  const [tempCampus, setTempCampus] = useState(params.get("campus") ?? "all");
+  const [tempStatus, setTempStatus] = useState(params.get("status") ?? "all");
 
   const PAGE_SIZE = 5;
   const totalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE));
@@ -239,79 +246,126 @@ export function AdminUsersPanel({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
             {showTitle && <CardTitle className="text-base sm:text-lg md:text-xl">Created Users</CardTitle>}
             {!showTitle && <CardTitle className="text-base sm:text-lg md:text-xl">Users</CardTitle>}
-            <div className="flex gap-2">
-              {onDeleteAllUsers && users.length > 0 && (
-                <Button size="sm" variant="destructive" onClick={handleDeleteAllClick}>
-                  <Trash2 className="w-4 h-4" />
-                  Delete All
+            {!readOnly && (
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setShowFilterDropdown(!showFilterDropdown);
+                      setTempSearchQuery(params.get("q") ?? "");
+                      setTempCampus(params.get("campus") ?? "all");
+                      setTempStatus(params.get("status") ?? "all");
+                    }}
+                    className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                  >
+                    <Filter className="w-4 h-4" />
+                    Filters
+                  </Button>
+                  {showFilterDropdown && (
+                    <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[400px] max-w-[calc(100vw-2rem)]">
+                      <div className="space-y-4">
+                        {/* Search Bar */}
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                          <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                            <Input
+                              placeholder="Search by name or ID..."
+                              value={tempSearchQuery}
+                              onChange={(e) => setTempSearchQuery(e.target.value)}
+                              className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Campus Filter */}
+                        {!fixedCampus && (
+                          <div>
+                            <label className="text-xs font-medium text-muted-foreground mb-1 block">Campus</label>
+                            <Select
+                              className="w-full text-sm"
+                              value={tempCampus}
+                              onChange={(e) => setTempCampus(e.target.value)}
+                            >
+                              <option value="all">All Campuses</option>
+                              {CAMPUSES.map((c) => (
+                                <option key={c.value} value={c.value}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                        )}
+
+                        {/* Status Filter */}
+                        <div>
+                          <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
+                          <Select
+                            className="w-full text-sm"
+                            value={tempStatus}
+                            onChange={(e) => setTempStatus(e.target.value)}
+                          >
+                            <option value="all">All Status</option>
+                            {USER_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex gap-2 pt-2 border-t border-gray-200">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              pushParams({ 
+                                q: tempSearchQuery || undefined, 
+                                campus: tempCampus === "all" ? undefined : tempCampus,
+                                status: tempStatus === "all" ? undefined : tempStatus
+                              });
+                              setShowFilterDropdown(false);
+                            }}
+                            className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                          >
+                            Apply Filters
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setTempSearchQuery("");
+                              setTempCampus("all");
+                              setTempStatus("all");
+                              pushParams({ q: undefined, campus: undefined, status: undefined });
+                              setShowFilterDropdown(false);
+                            }}
+                            className="flex-1"
+                          >
+                            Clear
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <Button size="sm" onClick={() => router.push('/admin/users/create')}>
+                  <Plus className="w-4 h-4" />
+                  Create User
                 </Button>
-              )}
-              <Button size="sm" onClick={() => router.push('/admin/users/create')}>
-                <Plus className="w-4 h-4" />
-                Create User
-              </Button>
-            </div>
+                {onDeleteAllUsers && users.length > 0 && (
+                  <Button size="sm" variant="destructive" onClick={handleDeleteAllClick}>
+                    <Trash2 className="w-4 h-4" />
+                    Delete All
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          <div className="flex flex-col lg:flex-row gap-2 sm:gap-3 mb-4 sm:mb-6">
-            <div className="flex-1 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-              <Input
-                placeholder="Search by name or ID..."
-                defaultValue={params.get("q") ?? ""}
-                onChange={(e) => pushParams({ q: e.target.value || undefined })}
-                className="pl-10"
-              />
-            </div>
-            <Select
-              className="w-full lg:w-44"
-              defaultValue={params.get("role") ?? "all"}
-              onChange={(e) => pushParams({ role: e.target.value })}
-            >
-              <option value="all">All Roles</option>
-              <option value="office">Office Staff</option>
-              <option value="registrar">Registrar</option>
-              <option value="sds_admin">SDS Admin</option>
-              <option value="sao_admin">SAO Admin</option>
-              <option value="guard">Guard</option>
-              <option value="accreditation_admin">Accreditation Admin</option>
-              <option value="mis_director">MIS Director</option>
-              <option value="alumni_director">Alumni Director</option>
-              <option value="pio">PIO</option>
-              <option value="paragon">Paragon</option>
-              <option value="research_director">Research Director</option>
-              <option value="extension">Extension</option>
-              <option value="innovation">Innovation</option>
-            </Select>
-            {!fixedCampus && (
-              <Select
-                className="w-full lg:w-44"
-                defaultValue={params.get("campus") ?? "all"}
-                onChange={(e) => pushParams({ campus: e.target.value })}
-              >
-                <option value="all">All Campuses</option>
-                {CAMPUSES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </Select>
-            )}
-            <Select
-              className="w-full lg:w-40"
-              defaultValue={params.get("status") ?? "all"}
-              onChange={(e) => pushParams({ status: e.target.value })}
-            >
-              <option value="all">All Status</option>
-              {USER_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-          </div>
-
           <div className={isPending ? "opacity-60 pointer-events-none" : ""}>
             {users.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">
@@ -333,12 +387,18 @@ export function AdminUsersPanel({
                       <TableHead className="hidden lg:table-cell">System Access</TableHead>
                       {!fixedCampus && <TableHead className="hidden md:table-cell">Campus</TableHead>}
                       <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      {!readOnly && <TableHead className="text-right">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {paginatedUsers.map((user) => (
-                      <TableRow key={getAccountLoginId(user)}>
+                      <TableRow 
+                        key={getAccountLoginId(user)}
+                        className={readOnly ? "cursor-pointer hover:bg-muted/50" : ""}
+                        onClick={readOnly ? () => {
+                          router.push(`/admin/users?q=${encodeURIComponent(user.name)}`);
+                        } : undefined}
+                      >
                         <TableCell className="font-medium">{user.name}</TableCell>
                         <TableCell className="font-mono hidden sm:table-cell">
                           {getAccountLoginId(user)}
@@ -376,26 +436,28 @@ export function AdminUsersPanel({
                             {user.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => router.push(`/admin/users/${getAccountLoginId(user)}/edit`)}
-                            >
-                              <Edit className="w-4 h-4" />
-                            </Button>
-                            {onDeleteUser && (
+                        {!readOnly && (
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-2">
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => handleDeleteClick(user)}
+                                onClick={() => router.push(`/admin/users/${getAccountLoginId(user)}/edit`)}
                               >
-                                <Trash2 className="w-4 h-4 text-error" />
+                                <Edit className="w-4 h-4" />
                               </Button>
-                            )}
-                          </div>
-                        </TableCell>
+                              {onDeleteUser && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleDeleteClick(user)}
+                                >
+                                  <Trash2 className="w-4 h-4 text-error" />
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>

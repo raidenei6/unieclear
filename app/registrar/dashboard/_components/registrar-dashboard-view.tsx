@@ -100,8 +100,8 @@ export function RegistrarDashboardView({
   }, [initialClearances]);
 
   const activeCount = clearances.filter((c) => c.status === "Active").length;
-  const totalStudents = clearances.reduce((sum, c) => sum + c.students, 0);
-  const totalCleared = clearances.reduce((sum, c) => sum + c.cleared, 0);
+  const totalStudents = clearances.filter((c) => c.status === "Active").reduce((sum, c) => sum + c.students, 0);
+  const totalCleared = clearances.filter((c) => c.status === "Active").reduce((sum, c) => sum + c.cleared, 0);
   const completionRate =
     totalStudents > 0 ? Math.round((totalCleared / totalStudents) * 100) : 0;
 

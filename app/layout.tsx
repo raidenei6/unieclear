@@ -23,6 +23,9 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "BISU E-Clearance System",
   description: "Bohol Island State University E-Clearance Dashboard",
+  icons: {
+    icon: "/imgs/bisu-logo2.png",
+  },
 };
 
 export default function RootLayout({

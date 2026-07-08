@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition, useCallback } from "react";
+import { useEffect, useMemo, useState, useTransition, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, Edit, Search, X, Save, Flag, Check, XCircle, Plus, ClipboardList, ClipboardX, CheckCircle, Filter } from "lucide-react";
 import {
@@ -138,6 +138,9 @@ export function OfficeDashboardView({
   const [isLoadingPendingOffices, setIsLoadingPendingOffices] = useState(false);
   const [isLoadingClearanceSwitch, setIsLoadingClearanceSwitch] = useState(false);
 
+  // Track if this is the initial mount to prevent unwanted navigation
+  const isInitialMount = useRef(true);
+
   // Memoize search params to avoid recalculating on every render
   const selectedSchoolYearParam = useMemo(() => searchParams.get("schoolYear"), [searchParams]);
   const selectedSemesterParam = useMemo(() => searchParams.get("semester"), [searchParams]);
@@ -227,7 +230,8 @@ export function OfficeDashboardView({
     const urlClearanceId = searchParams.get('clearanceId');
 
     // If URL params exist but don't match active clearance, clear them
-    if (activeClearance && (urlSchoolYear || urlSemester || urlClearanceId)) {
+    // Only do this on initial mount, not on data reloads or manual navigation
+    if (isInitialMount.current && activeClearance && (urlSchoolYear || urlSemester || urlClearanceId)) {
       const matchesActive = urlSchoolYear === activeClearance.schoolYear &&
                            urlSemester === activeClearance.semester;
       if (!matchesActive) {
@@ -236,11 +240,26 @@ export function OfficeDashboardView({
         });
       }
     }
-  }, [activeClearance?.schoolYear, activeClearance?.semester]);
+    isInitialMount.current = false;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Automatically select the first clearance when year/semester changes and reload data
   useEffect(() => {
     if (displayClearances && displayClearances.length > 0) {
+      const currentClearanceId = searchParams.get('clearanceId');
+      
+      // If clearanceId is in URL, select that specific clearance
+      if (currentClearanceId) {
+        const matchingClearance = displayClearances.find(c =>
+          c.clearanceId === parseInt(currentClearanceId)
+        );
+        if (matchingClearance) {
+          setSelectedClearance(matchingClearance);
+          return;
+        }
+      }
+      
       // If URL parameters are provided and match a clearance, select that one
       if (finalSchoolYear && finalSemester) {
         const matchingClearance = displayClearances.find(c =>
@@ -250,7 +269,7 @@ export function OfficeDashboardView({
         if (matchingClearance) {
           setSelectedClearance(matchingClearance);
           // Update URL with clearanceId if not already present
-          if (!searchParams.get('clearanceId')) {
+          if (!currentClearanceId) {
             startTransition(() => {
               router.push(`/office/dashboard?clearanceId=${matchingClearance.clearanceId}&schoolYear=${finalSchoolYear}&semester=${finalSemester}`, { scroll: false });
             });
@@ -280,17 +299,19 @@ export function OfficeDashboardView({
         clearanceToSelect = displayClearances[0];
       }
       setSelectedClearance(clearanceToSelect);
-      // Reload data with the selected clearance
+      // Reload data with the selected clearance - only if different from current
       if (clearanceToSelect) {
-        startTransition(() => {
-          router.push(`/office/dashboard?clearanceId=${clearanceToSelect.clearanceId}&schoolYear=${clearanceToSelect.schoolYear}&semester=${clearanceToSelect.semester}`, { scroll: false });
-        });
+        if (!currentClearanceId) {
+          startTransition(() => {
+            router.push(`/office/dashboard?clearanceId=${clearanceToSelect.clearanceId}&schoolYear=${clearanceToSelect.schoolYear}&semester=${clearanceToSelect.semester}`, { scroll: false });
+          });
+        }
       }
     } else if (activeClearance && !(finalSchoolYear || finalSemester)) {
       // If no clearances for active period and no manual selection, clear the selection
       setSelectedClearance(null);
     }
-  }, [finalSchoolYear, finalSemester, activeClearance?.schoolYear ?? '', activeClearance?.semester ?? '', activeClearance?.clearanceType ?? '']);
+  }, [finalSchoolYear, finalSemester, searchParams]);
 
   // Turn off loading state when transition completes
   useEffect(() => {
