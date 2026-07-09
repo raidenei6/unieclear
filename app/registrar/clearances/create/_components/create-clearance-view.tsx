@@ -605,6 +605,7 @@ export function CreateClearanceView({
     if (pendingHeadNameFetch) {
       const { sectionId, index, officeKey, designationId } = pendingHeadNameFetch;
       const roleKey = `${sectionId}-${index}`;
+      setLoadingRoleKey(roleKey);
       
       onGetUsersByOfficeAndDesignation(officeKey, designationId).then((users) => {
         setUsersByRole((prev) => ({
@@ -650,6 +651,7 @@ export function CreateClearanceView({
           );
         }
         setPendingHeadNameFetch(null);
+        setLoadingRoleKey(null);
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -860,7 +862,12 @@ export function CreateClearanceView({
                 <div className="relative">
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {section.roles.map((role, index) => (
-                    <div key={index} className="flex items-start gap-3 p-3 border rounded-lg">
+                    <div key={index} className="relative flex items-start gap-3 p-3 border rounded-lg">
+                      {loadingRoleKey === `${section.id}-${index}` && (
+                        <div className="absolute inset-0 bg-white/90 flex items-center justify-center z-10 rounded-lg">
+                          <div className="w-8 h-8 border-2 border-[#4b1d8f] rounded-full animate-spin"></div>
+                        </div>
+                      )}
                       <div className="flex flex-col gap-1 mt-1">
                         <Button
                           size="sm"
