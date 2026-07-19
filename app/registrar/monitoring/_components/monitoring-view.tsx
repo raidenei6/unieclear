@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition, useMemo } from "react";
+import React, { useState, useTransition, useMemo, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, ChevronDown, ChevronUp, Filter, TrendingUp, Users, CheckCircle, AlertCircle, Clock } from "lucide-react";
 import {
@@ -43,11 +43,12 @@ export function MonitoringView({
   const router = useRouter();
   const params = useSearchParams();
   const [isPending, startTransition] = useTransition();
-  const [showFilters, setShowFilters] = useState(false);
-  const [selectedCourse, setSelectedCourse] = useState("");
-  const [selectedYear, setSelectedYear] = useState("");
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [selectedCourse, setSelectedCourse] = useState(params.get("course") || "");
+  const [selectedYear, setSelectedYear] = useState(params.get("year") || "");
   const [selectedClearanceType, setSelectedClearanceType] = useState(params.get("clearanceType") || "");
   const [searchQuery, setSearchQuery] = useState(params.get("q") || "");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState(params.get("q") || "");
   const [sortBy, setSortBy] = useState<"name" | "progress" | "pending" | "lastUpdated">("progress");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
@@ -91,12 +92,42 @@ export function MonitoringView({
     return Array.from(years).sort();
   }, [students]);
 
+  // Debounced search for automatic filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Memoized function to update URL params
+  const pushParams = useCallback((updates: Record<string, string | undefined>) => {
+    const urlParams = new URLSearchParams(params.toString());
+    Object.entries(updates).forEach(([k, v]) => {
+      if (v && v !== "all") urlParams.set(k, v);
+      else urlParams.delete(k);
+    });
+    startTransition(() => {
+      router.replace(`/registrar/monitoring?${urlParams.toString()}`, { scroll: false });
+    });
+  }, [params, router]);
+
+  // Apply filters automatically when they change
+  useEffect(() => {
+    pushParams({
+      q: searchQuery || undefined,
+      course: selectedCourse || undefined,
+      year: selectedYear || undefined,
+      clearanceType: selectedClearanceType || undefined,
+    });
+  }, [searchQuery, selectedCourse, selectedYear, selectedClearanceType, pushParams]);
+
   // Apply filters and sorting
   const filteredStudents = useMemo(() => {
     let filtered = [...students];
 
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearchQuery) {
+      const q = debouncedSearchQuery.toLowerCase();
       filtered = filtered.filter(s =>
         s.name.toLowerCase().includes(q) ||
         s.studentId.toLowerCase().includes(q)
@@ -129,7 +160,7 @@ export function MonitoringView({
     });
 
     return filtered;
-  }, [students, searchQuery, selectedCourse, selectedYear, sortBy, sortOrder]);
+  }, [students, debouncedSearchQuery, selectedCourse, selectedYear, sortBy, sortOrder]);
 
   const goToStudentDetails = (studentId: string) => {
     const urlParams = new URLSearchParams();
@@ -140,38 +171,12 @@ export function MonitoringView({
     router.push(`/registrar/monitoring/${studentId}?${urlParams.toString()}`);
   };
 
-  const updateFilters = () => {
-    const urlParams = new URLSearchParams();
-    // Always include current school year and semester from props or URL
-    const currentSchoolYear = params.get("schoolYear") || schoolYear;
-    const currentSemester = params.get("semester") || semester;
-    
-    if (currentSchoolYear) urlParams.set("schoolYear", currentSchoolYear);
-    if (currentSemester) urlParams.set("semester", currentSemester);
-    if (selectedClearanceType) urlParams.set("clearanceType", selectedClearanceType);
-    if (searchQuery) urlParams.set("q", searchQuery);
-    if (selectedCourse) urlParams.set("course", selectedCourse);
-    if (selectedYear) urlParams.set("year", selectedYear);
-
-    startTransition(() => {
-      router.replace(`/registrar/monitoring?${urlParams.toString()}`, { scroll: false });
-    });
-  };
-
   const clearFilters = () => {
     setSelectedCourse("");
     setSelectedYear("");
     setSelectedClearanceType("");
     setSearchQuery("");
-    
-    // Force a refresh by removing all filter params except period
-    const urlParams = new URLSearchParams();
-    if (params.get("schoolYear")) urlParams.set("schoolYear", params.get("schoolYear")!);
-    if (params.get("semester")) urlParams.set("semester", params.get("semester")!);
-    
-    startTransition(() => {
-      router.replace(`/registrar/monitoring?${urlParams.toString()}`, { scroll: false });
-    });
+    setShowFilterDropdown(false);
   };
 
   const getStatusBadgeVariant = (status: string) => {
@@ -319,108 +324,133 @@ export function MonitoringView({
               >
                 Create Clearance
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowFilters(!showFilters)}
-              >
-                <Filter className="w-4 h-4 mr-2" />
-                Filters
-              </Button>
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search Student ID or Name..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10"
-                />
+              <div className="relative">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowFilterDropdown(!showFilterDropdown)}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                >
+                  <Filter className="w-4 h-4" />
+                  Filters
+                </Button>
+                {showFilterDropdown && (
+                  <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[400px] max-w-[calc(100vw-2rem)]">
+                    <div className="space-y-4">
+                      {/* Search Bar */}
+                      <div>
+                        <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                        <div className="relative">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                          <Input
+                            placeholder="Search by Student ID or name..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                          />
+                        </div>
+                        <p className="text-xs text-muted-foreground mt-1">Searches automatically as you type</p>
+                      </div>
+
+                      {/* Clearance Type */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-muted-foreground mb-2 block">Clearance Type</label>
+                        <Select
+                          value={selectedClearanceType}
+                          onChange={(e) => setSelectedClearanceType(e.target.value)}
+                          className="w-full"
+                        >
+                          <option value="">All Types</option>
+                          <option value="graduating">Graduating</option>
+                          <option value="non_graduating">Non Graduating</option>
+                          <option value="internal">Internal</option>
+                        </Select>
+                      </div>
+
+                      {/* Course */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-muted-foreground mb-2 block">Course</label>
+                        <Select
+                          value={selectedCourse}
+                          onChange={(e) => setSelectedCourse(e.target.value)}
+                          className="w-full"
+                        >
+                          <option value="">All Courses</option>
+                          {uniqueCourses.map(course => (
+                            <option key={course} value={course}>{course}</option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      {/* Year Level */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-muted-foreground mb-2 block">Year Level</label>
+                        <Select
+                          value={selectedYear}
+                          onChange={(e) => setSelectedYear(e.target.value)}
+                          className="w-full"
+                        >
+                          <option value="">All Years</option>
+                          {uniqueYears.map(year => (
+                            <option key={year} value={year}>{year}</option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      {/* Sort By */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-muted-foreground mb-2 block">Sort By</label>
+                        <Select
+                          value={sortBy}
+                          onChange={(e) => setSortBy(e.target.value as any)}
+                          className="w-full"
+                        >
+                          <option value="progress">Progress</option>
+                          <option value="name">Name</option>
+                          <option value="pending">Pending Count</option>
+                          <option value="lastUpdated">Last Updated</option>
+                        </Select>
+                      </div>
+
+                      {/* Order */}
+                      <div className="pt-2 border-t border-gray-200">
+                        <label className="text-xs font-medium text-muted-foreground mb-2 block">Order</label>
+                        <Select
+                          value={sortOrder}
+                          onChange={(e) => setSortOrder(e.target.value as any)}
+                          className="w-full"
+                        >
+                          <option value="desc">Descending</option>
+                          <option value="asc">Ascending</option>
+                        </Select>
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="flex gap-2 pt-2 border-t border-gray-200">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={clearFilters}
+                          className="flex-1"
+                        >
+                          Clear
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setShowFilterDropdown(false)}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Close
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
-
-          {/* Expandable Filters */}
-          {showFilters && (
-            <div className="mt-4 p-4 bg-muted/50 rounded-lg flex flex-col md:flex-row gap-4 justify-end">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-sm mb-2">Clearance Type</label>
-                  <Select
-                    value={selectedClearanceType}
-                    onChange={(e) => setSelectedClearanceType(e.target.value)}
-                  >
-                    <option value="">All Types</option>
-                    <option value="graduating">Graduating</option>
-                    <option value="non_graduating">Non Graduating</option>
-                    <option value="internal">Internal</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Course</label>
-                  <Select
-                    value={selectedCourse}
-                    onChange={(e) => setSelectedCourse(e.target.value)}
-                  >
-                    <option value="">All Courses</option>
-                    {uniqueCourses.map(course => (
-                      <option key={course} value={course}>{course}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Year Level</label>
-                  <Select
-                    value={selectedYear}
-                    onChange={(e) => {
-                      setSelectedYear(e.target.value);
-                      updateFilters();
-                    }}
-                  >
-                    <option value="">All Years</option>
-                    {uniqueYears.map(year => (
-                      <option key={year} value={year}>{year}</option>
-                    ))}
-                  </Select>
-                </div>
-              </div>
-              <div className="flex items-center gap-4">
-                <div>
-                  <label className="block text-sm mb-2">Sort By</label>
-                  <Select
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as any)}
-                  >
-                    <option value="progress">Progress</option>
-                    <option value="name">Name</option>
-                    <option value="pending">Pending Count</option>
-                    <option value="lastUpdated">Last Updated</option>
-                  </Select>
-                </div>
-                <div>
-                  <label className="block text-sm mb-2">Order</label>
-                  <Select
-                    value={sortOrder}
-                    onChange={(e) => setSortOrder(e.target.value as any)}
-                  >
-                    <option value="desc">Descending</option>
-                    <option value="asc">Ascending</option>
-                  </Select>
-                </div>
-                <Button onClick={updateFilters} className="mt-6">
-                  Apply Filters
-                </Button>
-                <Button 
-                  variant="outline" 
-                  onClick={clearFilters}
-                  className="mt-6"
-                >
-                  Clear
-                </Button>
-              </div>
-            </div>
-          )}
         </CardHeader>
-        <CardContent className={isPending ? "opacity-60" : ""}>
+        <CardContent>
           {filteredStudents.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">
               No students found matching the current filters.

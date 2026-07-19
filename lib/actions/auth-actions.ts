@@ -90,12 +90,11 @@ export async function signIn(formData: FormData) {
         return { error: { _form: ["Database is not configured."] } };
       }
 
-      // Check super_admins table for email and password (plain text comparison)
+      // Check super_admins table for email first
       const { data: superAdmin, error: superAdminError } = await adminSupabase
         .from("super_admins")
         .select("*")
         .eq("email", userId)
-        .eq("password", password)
         .eq("status", "active")
         .maybeSingle();
 
@@ -105,6 +104,12 @@ export async function signIn(formData: FormData) {
       }
 
       if (superAdmin) {
+        // Verify password using bcrypt compare
+        const passwordMatch = await bcrypt.compare(password, superAdmin.password);
+        if (!passwordMatch) {
+          return { error: { _form: ["Invalid login credentials."] } };
+        }
+
         // Create session for super admin
         await setDevSession({
           uid: superAdmin.admin_id,

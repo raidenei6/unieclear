@@ -123,12 +123,14 @@ export function OfficeDashboardView({
   const [filterStatus, setFilterStatus] = useState<"all" | "hold" | "cleared">("all");
   const [selectedClearanceType, setSelectedClearanceType] = useState<string | null>(null);
   const [subUserApprovalFilter, setSubUserApprovalFilter] = useState<string>("all");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [clearableStatuses, setClearableStatuses] = useState<Record<number, boolean>>({});
   const [pendingOfficesMap, setPendingOfficesMap] = useState<Record<number, string[]>>({});
   const [isCheckingClearable, setIsCheckingClearable] = useState(false);
   const [clearingStudentId, setClearingStudentId] = useState<number | null>(null);
   const [notClearingStudentId, setNotClearingStudentId] = useState<number | null>(null);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [isRefreshingDeanStatus, setIsRefreshingDeanStatus] = useState(false);
   
   // Filter bar state
   const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "hold" | "cleared">("all");
@@ -382,6 +384,14 @@ export function OfficeDashboardView({
     setSelectedStudent(null);
   }, [initialStudents]);
 
+  // Debounced search for automatic filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   // Check clearable status for SDS office
   useEffect(() => {
     const checkClearableStatus = async () => {
@@ -468,8 +478,8 @@ export function OfficeDashboardView({
   const filtered = useMemo(() => {
     const result = students.filter(
       (s) =>
-        (s.studentId.includes(searchQuery) ||
-        s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+        (s.studentId.includes(debouncedSearchQuery) ||
+        s.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase())) &&
         (filterStatus === "all" ||
          (filterStatus === "hold" && s.status === "hold") ||
          (filterStatus === "cleared" && s.status === "cleared")) &&
@@ -480,7 +490,7 @@ export function OfficeDashboardView({
         (!selectedClearance || s.clearanceType === (typeof selectedClearance === 'string' ? selectedClearance : selectedClearance.clearanceType))
     );
     return result;
-  }, [students, searchQuery, filterStatus, subUserApprovalFilter, selectedClearanceType, selectedClearance]);
+  }, [students, debouncedSearchQuery, filterStatus, subUserApprovalFilter, selectedClearanceType, selectedClearance]);
 
   const openEvaluate = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
@@ -502,6 +512,16 @@ export function OfficeDashboardView({
               : s
           )
         );
+        // Re-check clearable status for SDS office after clearing
+        if (officeKey === "student_development_services") {
+          try {
+            const result = await onCheckClearableBySDS(student.id);
+            setClearableStatuses(prev => ({ ...prev, [student.id]: result.clearable }));
+            setPendingOfficesMap(prev => ({ ...prev, [student.id]: result.pendingOffices || [] }));
+          } catch (error) {
+            console.error('Failed to re-check clearable status:', error);
+          }
+        }
       } catch (err) {
         setFormError(
           err instanceof Error ? err.message : "Failed to clear student."
@@ -510,7 +530,7 @@ export function OfficeDashboardView({
         setClearingStudentId(null);
       }
     });
-  }, [canEdit, onSaveEvaluation]);
+  }, [canEdit, onSaveEvaluation, officeKey, onCheckClearableBySDS]);
 
   const handleNotCleared = useCallback((student: EvaluationStudent) => {
     if (!canEdit || student.id < 0) return;
@@ -525,6 +545,16 @@ export function OfficeDashboardView({
               : s
           )
         );
+        // Re-check clearable status for SDS office after not clearing
+        if (officeKey === "student_development_services") {
+          try {
+            const result = await onCheckClearableBySDS(student.id);
+            setClearableStatuses(prev => ({ ...prev, [student.id]: result.clearable }));
+            setPendingOfficesMap(prev => ({ ...prev, [student.id]: result.pendingOffices || [] }));
+          } catch (error) {
+            console.error('Failed to re-check clearable status:', error);
+          }
+        }
       } catch (err) {
         setFormError(
           err instanceof Error ? err.message : "Failed to set student as not cleared."
@@ -533,7 +563,36 @@ export function OfficeDashboardView({
         setNotClearingStudentId(null);
       }
     });
-  }, [canEdit, onSaveEvaluation]);
+  }, [canEdit, onSaveEvaluation, officeKey, onCheckClearableBySDS]);
+
+  const handleRefreshDeanStatus = useCallback(async () => {
+    if (officeKey !== "student_development_services") return;
+    setIsRefreshingDeanStatus(true);
+    const statuses: Record<number, boolean> = {};
+    const pendingOffices: Record<number, string[]> = {};
+
+    const checkPromises = initialStudents.map(async (student) => {
+      try {
+        const result = await onCheckClearableBySDS(student.id);
+        return { studentId: student.id, clearable: result.clearable, pendingOffices: result.pendingOffices };
+      } catch (error) {
+        return { studentId: student.id, clearable: true, pendingOffices: undefined };
+      }
+    });
+
+    const results = await Promise.all(checkPromises);
+
+    results.forEach(({ studentId, clearable, pendingOffices: pending }) => {
+      statuses[studentId] = clearable;
+      if (pending) {
+        pendingOffices[studentId] = pending;
+      }
+    });
+
+    setClearableStatuses(statuses);
+    setPendingOfficesMap(pendingOffices);
+    setIsRefreshingDeanStatus(false);
+  }, [officeKey, initialStudents, onCheckClearableBySDS]);
 
   const handleSave = useCallback(() => {
     if (!selectedStudent || !canEdit) return;
@@ -904,10 +963,7 @@ export function OfficeDashboardView({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setShowFilterDropdown(!showFilterDropdown);
-                    setTempFilterStatus(filterStatus);
-                  }}
+                  onClick={() => setShowFilterDropdown(!showFilterDropdown)}
                   className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
                 >
                   <Filter className="w-4 h-4" />
@@ -929,6 +985,7 @@ export function OfficeDashboardView({
                             disabled={students.length === 0}
                           />
                         </div>
+                        <p className="text-xs text-[#7b7483] mt-1">Searches automatically as you type</p>
                       </div>
 
                       {/* Status Section */}
@@ -936,25 +993,25 @@ export function OfficeDashboardView({
                         <label className="text-xs font-medium text-[#4a4452] mb-2 block">Status</label>
                         <div className="flex gap-2">
                           <button
-                            onClick={() => setTempFilterStatus("all")}
+                            onClick={() => setFilterStatus("all")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempFilterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              filterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             All Status
                           </button>
                           <button
-                            onClick={() => setTempFilterStatus("hold")}
+                            onClick={() => setFilterStatus("hold")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempFilterStatus === "hold" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              filterStatus === "hold" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             Hold
                           </button>
                           <button
-                            onClick={() => setTempFilterStatus("cleared")}
+                            onClick={() => setFilterStatus("cleared")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempFilterStatus === "cleared" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              filterStatus === "cleared" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             Cleared
@@ -967,25 +1024,25 @@ export function OfficeDashboardView({
                         <label className="text-xs font-medium text-[#4a4452] mb-2 block">Sub-User Approval</label>
                         <div className="flex gap-2">
                           <button
-                            onClick={() => setTempSubUserApproval("all")}
+                            onClick={() => setSubUserApprovalFilter("all")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempSubUserApproval === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              subUserApprovalFilter === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             All
                           </button>
                           <button
-                            onClick={() => setTempSubUserApproval("assigned")}
+                            onClick={() => setSubUserApprovalFilter("assigned")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempSubUserApproval === "assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              subUserApprovalFilter === "assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             Assigned
                           </button>
                           <button
-                            onClick={() => setTempSubUserApproval("not_assigned")}
+                            onClick={() => setSubUserApprovalFilter("not_assigned")}
                             className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                              tempSubUserApproval === "not_assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                              subUserApprovalFilter === "not_assigned" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                             }`}
                           >
                             Not Assigned
@@ -996,30 +1053,23 @@ export function OfficeDashboardView({
                       {/* Action Buttons */}
                       <div className="flex gap-2 pt-2 border-t border-gray-200">
                         <Button
-                          size="sm"
-                          onClick={() => {
-                            setFilterStatus(tempFilterStatus);
-                            setSubUserApprovalFilter(tempSubUserApproval);
-                            setShowFilterDropdown(false);
-                          }}
-                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
-                        >
-                          Apply Filters
-                        </Button>
-                        <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            setTempFilterStatus("all");
-                            setTempSubUserApproval("all");
-                            setSearchQuery("");
                             setFilterStatus("all");
                             setSubUserApprovalFilter("all");
-                            setShowFilterDropdown(false);
+                            setSearchQuery("");
                           }}
                           className="flex-1"
                         >
                           Clear
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setShowFilterDropdown(false)}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Close
                         </Button>
                       </div>
                     </div>
@@ -1040,6 +1090,10 @@ export function OfficeDashboardView({
                   <TableHead>Year Level</TableHead>
                   <TableHead>Clearance Type</TableHead>
                   <TableHead>Status</TableHead>
+                  {/* Show Dean column for SDS office in non-graduating and graduating clearance types */}
+                  {officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") && (
+                    <TableHead>Dean</TableHead>
+                  )}
                   <TableHead>Sub-User Approval</TableHead>
                   {canEdit && (
                     <TableHead className="text-right">Actions</TableHead>
@@ -1049,7 +1103,7 @@ export function OfficeDashboardView({
               <TableBody>
                 {isLoadingClearanceSwitch ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8">
+                    <TableCell colSpan={canEdit ? (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") ? 9 : 8) : (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") ? 8 : 7)} className="text-center py-8">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <div className="w-6 h-6 border-3 border-[#4b1d8f] border-t-transparent rounded-full animate-spin"></div>
                         <span className="text-sm text-[#4a4452]">Load Students...</span>
@@ -1058,7 +1112,7 @@ export function OfficeDashboardView({
                   </TableRow>
                 ) : filtered.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={canEdit ? 8 : 7} className="text-center py-8 text-[#4a4452]">
+                    <TableCell colSpan={canEdit ? (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") ? 9 : 8) : (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") ? 8 : 7)} className="text-center py-8 text-[#4a4452]">
                       {students.length === 0
                         ? "No students to display. Select a period above or wait for the registrar to open clearance."
                         : "No students match your search."}
@@ -1120,6 +1174,24 @@ export function OfficeDashboardView({
                           {student.status === "hold" ? "Hold" : student.status === "cleared" ? "Cleared" : "Not Cleared"}
                         </Badge>
                       </TableCell>
+                      {/* Dean column for SDS office in non-graduating and graduating clearance types */}
+                      {officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") && (
+                        <TableCell>
+                          {isCheckingClearable ? (
+                            <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
+                              Loading...
+                            </span>
+                          ) : pendingOfficesMap[student.id] && (pendingOfficesMap[student.id].includes("Dean") || pendingOfficesMap[student.id].includes("Dean (Not Configured)")) ? (
+                            <span className="px-2 py-1 rounded-full text-xs bg-yellow-100 text-yellow-700 font-medium">
+                              Pending
+                            </span>
+                          ) : (
+                            <span className="px-2 py-1 rounded-full text-xs bg-green-100 text-green-700 font-medium">
+                              Cleared
+                            </span>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell>
                         {(officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") ? (
                           // Student Government: Show multi-level approvals
@@ -1167,9 +1239,11 @@ export function OfficeDashboardView({
                         <TableCell className="px-6 py-4 text-right">
                           <div className="flex items-center justify-end gap-2">
                             {/* Only show clear button if: not SDS office, or SDS office and student is clearable */}
+                            {/* For SDS office in non-graduating and graduating, also check if dean has approved */}
                             {/* For Student Organization, also check if sub-user has approved */}
                             {/* For Student Government, check if all assigned sub-users have approved */}
-                            {officeKey !== "student_development_services" || clearableStatuses[student.id] !== false ? (
+                            {(officeKey !== "student_development_services" || clearableStatuses[student.id] !== false) &&
+                            !(officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") && pendingOfficesMap[student.id] && pendingOfficesMap[student.id].includes("Dean")) ? (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -1180,6 +1254,12 @@ export function OfficeDashboardView({
                                   isCheckingClearable ||
                                   clearingStudentId === student.id ||
                                   (() => {
+                                    // For SDS office in non-graduating and graduating: check if dean has approved
+                                    if (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating")) {
+                                      if (pendingOfficesMap[student.id] && pendingOfficesMap[student.id].includes("Dean")) {
+                                        return true; // Disable - Dean must approve first
+                                      }
+                                    }
                                     // For Student Government: enforce multi-level approval flow
                                     if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
                                       if (student.subUserAssignments && student.subUserAssignments.length > 0) {
@@ -1215,6 +1295,12 @@ export function OfficeDashboardView({
                                 className="p-2 text-green-600 hover:bg-green-50 rounded-full transition-colors inline-flex items-center justify-center"
                                 title={
                                   (() => {
+                                    // For SDS office in non-graduating and graduating: check if dean has approved
+                                    if (officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating")) {
+                                      if (pendingOfficesMap[student.id] && pendingOfficesMap[student.id].includes("Dean")) {
+                                        return "Student cannot be cleared yet - Dean must approve first";
+                                      }
+                                    }
                                     // For Student Government: enforce multi-level approval flow
                                     if (officeKey?.toLowerCase()?.includes("student_government") || officeKey === "ssg") {
                                       if (student.subUserAssignments && student.subUserAssignments.length > 0) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useEffect } from "react";
 import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag, Filter, Search } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
@@ -60,17 +60,24 @@ export function ExecutiveBoardDashboardView({
   const [showUnflagConfirm, setShowUnflagConfirm] = useState<AssignedStudent | null>(null);
   const [errorModal, setErrorModal] = useState<{ message: string } | null>(null);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-  const [tempSearchQuery, setTempSearchQuery] = useState("");
-  const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "pending" | "approved">("all");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
 
   const totalStudents = assignedStudents.length;
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
   const approvedStudents = assignedStudents.filter((s) => s.approvedAt).length;
 
+  // Debounced search for automatic filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const filtered = assignedStudents.filter(
     (s) =>
-      (s.studentId.includes(searchQuery) ||
-      s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+      (s.studentId.includes(debouncedSearchQuery) ||
+      s.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase())) &&
       (filterStatus === "all" ||
        (filterStatus === "pending" && !s.approvedAt) ||
        (filterStatus === "approved" && s.approvedAt))
@@ -323,11 +330,7 @@ export function ExecutiveBoardDashboardView({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setShowFilterDropdown(!showFilterDropdown);
-                    setTempSearchQuery(searchQuery);
-                    setTempFilterStatus(filterStatus);
-                  }}
+                  onClick={() => setShowFilterDropdown(!showFilterDropdown)}
                   className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
                 >
                   <Filter className="w-4 h-4" />
@@ -343,11 +346,12 @@ export function ExecutiveBoardDashboardView({
                           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                           <Input
                             placeholder="Search by Student ID or name..."
-                            value={tempSearchQuery}
-                            onChange={(e) => setTempSearchQuery(e.target.value)}
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
                             className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
                           />
                         </div>
+                        <p className="text-xs text-muted-foreground mt-1">Searches automatically as you type</p>
                       </div>
 
                       {/* Status Filter */}
@@ -355,8 +359,8 @@ export function ExecutiveBoardDashboardView({
                         <label className="text-xs font-medium text-muted-foreground mb-1 block">Status</label>
                         <select
                           className="w-full border rounded-lg px-3 py-2 text-sm"
-                          value={tempFilterStatus}
-                          onChange={(e) => setTempFilterStatus(e.target.value as any)}
+                          value={filterStatus}
+                          onChange={(e) => setFilterStatus(e.target.value as any)}
                         >
                           <option value="all">All Status</option>
                           <option value="pending">Pending</option>
@@ -367,29 +371,22 @@ export function ExecutiveBoardDashboardView({
                       {/* Action Buttons */}
                       <div className="flex gap-2 pt-2 border-t border-gray-200">
                         <Button
-                          size="sm"
-                          onClick={() => {
-                            setSearchQuery(tempSearchQuery);
-                            setFilterStatus(tempFilterStatus);
-                            setShowFilterDropdown(false);
-                          }}
-                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
-                        >
-                          Apply Filters
-                        </Button>
-                        <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            setTempSearchQuery("");
-                            setTempFilterStatus("all");
                             setSearchQuery("");
                             setFilterStatus("all");
-                            setShowFilterDropdown(false);
                           }}
                           className="flex-1"
                         >
                           Clear
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setShowFilterDropdown(false)}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Close
                         </Button>
                       </div>
                     </div>

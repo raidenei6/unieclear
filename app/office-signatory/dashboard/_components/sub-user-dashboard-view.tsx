@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useEffect } from "react";
 import { Users, Clock, CheckCircle, Check, X, MessageSquare, Flag, Filter, Search } from "lucide-react";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
@@ -90,7 +90,7 @@ export function SubUserDashboardView({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "approved">("all");
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-  const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "pending" | "approved">("all");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [approvingStudentId, setApprovingStudentId] = useState<number | null>(null);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
   const [bulkAssignAction, setBulkAssignAction] = useState<"assign" | "unassign">("assign");
@@ -123,10 +123,18 @@ export function SubUserDashboardView({
   const pendingStudents = assignedStudents.filter((s) => !s.approvedAt).length;
   const approvedStudents = assignedStudents.filter((s) => s.approvedAt).length;
 
+  // Debounced search for automatic filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   const filtered = assignedStudents.filter(
     (s) =>
-      (s.studentId.includes(searchQuery) ||
-      s.name.toLowerCase().includes(searchQuery.toLowerCase())) &&
+      (s.studentId.includes(debouncedSearchQuery) ||
+      s.name.toLowerCase().includes(debouncedSearchQuery.toLowerCase())) &&
       (filterStatus === "all" ||
        (filterStatus === "pending" && !s.approvedAt) ||
        (filterStatus === "approved" && s.approvedAt))
@@ -335,10 +343,7 @@ export function SubUserDashboardView({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setShowFilterDropdown(!showFilterDropdown);
-                    setTempFilterStatus(filterStatus);
-                  }}
+                  onClick={() => setShowFilterDropdown(!showFilterDropdown)}
                   className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
                 >
                   <Filter className="w-4 h-4" />
@@ -360,6 +365,7 @@ export function SubUserDashboardView({
                           disabled={assignedStudents.length === 0}
                         />
                       </div>
+                      <p className="text-xs text-gray-400 mt-1">Searches automatically as you type</p>
                     </div>
 
                     {/* Status Section */}
@@ -367,25 +373,25 @@ export function SubUserDashboardView({
                       <label className="text-xs font-medium text-muted-foreground mb-2 block">Status</label>
                       <div className="flex gap-2">
                         <button
-                          onClick={() => setTempFilterStatus("all")}
+                          onClick={() => setFilterStatus("all")}
                           className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                            tempFilterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            filterStatus === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                           }`}
                         >
                           All Status
                         </button>
                         <button
-                          onClick={() => setTempFilterStatus("pending")}
+                          onClick={() => setFilterStatus("pending")}
                           className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                            tempFilterStatus === "pending" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            filterStatus === "pending" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                           }`}
                         >
                           Pending
                         </button>
                         <button
-                          onClick={() => setTempFilterStatus("approved")}
+                          onClick={() => setFilterStatus("approved")}
                           className={`px-3 py-2 text-sm rounded-md transition-colors ${
-                            tempFilterStatus === "approved" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                            filterStatus === "approved" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
                           }`}
                         >
                           Approved
@@ -396,27 +402,22 @@ export function SubUserDashboardView({
                     {/* Action Buttons */}
                     <div className="flex gap-2 pt-2 border-t border-gray-200">
                       <Button
-                        size="sm"
-                        onClick={() => {
-                          setFilterStatus(tempFilterStatus);
-                          setShowFilterDropdown(false);
-                        }}
-                        className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
-                      >
-                        Apply Filters
-                      </Button>
-                      <Button
                         variant="outline"
                         size="sm"
                         onClick={() => {
-                          setTempFilterStatus("all");
-                          setSearchQuery("");
                           setFilterStatus("all");
-                          setShowFilterDropdown(false);
+                          setSearchQuery("");
                         }}
                         className="flex-1"
                       >
                         Clear
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => setShowFilterDropdown(false)}
+                        className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                      >
+                        Close
                       </Button>
                     </div>
                   </div>

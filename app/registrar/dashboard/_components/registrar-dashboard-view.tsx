@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileCheck,
   TrendingUp,
   Users,
   X,
+  Filter,
+  Search,
 } from "lucide-react";
 import {
   Card,
@@ -24,6 +26,7 @@ import {
 } from "@/components/shared/eclearance/Table";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Badge } from "@/components/shared/eclearance/Badge";
+import { Button } from "@/components/shared/eclearance/Button";
 import type {
   ClearanceCycle,
   MonitoringStudent,
@@ -73,13 +76,17 @@ export function RegistrarDashboardView({
   const [studentsError, setStudentsError] = useState<string | null>(null);
   const [studentQuery, setStudentQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "cleared" | "missing">("all");
+  const [showFilterDropdown, setShowFilterDropdown] = useState(false);
+  const [debouncedStudentQuery, setDebouncedStudentQuery] = useState("");
 
   const openStudents = (cycle: ClearanceCycle) => {
     setViewing(cycle);
     setStudents([]);
     setStudentsError(null);
     setStudentQuery("");
+    setDebouncedStudentQuery("");
     setStatusFilter("all");
+    setShowFilterDropdown(false);
     setStudentsLoading(true);
     startTransition(async () => {
       try {
@@ -98,6 +105,14 @@ export function RegistrarDashboardView({
   useEffect(() => {
     setClearances(initialClearances);
   }, [initialClearances]);
+
+  // Debounced search for automatic filtering
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedStudentQuery(studentQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [studentQuery]);
 
   const activeCount = clearances.filter((c) => c.status === "Active").length;
   const totalStudents = clearances.filter((c) => c.status === "Active").reduce((sum, c) => sum + c.students, 0);
@@ -283,7 +298,7 @@ export function RegistrarDashboardView({
                     (s) => s.totalOffices > 0 && s.cleared === s.totalOffices
                   ).length;
                   const missing = students.length - fullyCleared;
-                  const q = studentQuery.trim().toLowerCase();
+                  const q = debouncedStudentQuery.trim().toLowerCase();
                   const filtered = students.filter((s) => {
                     const isCleared =
                       s.totalOffices > 0 && s.cleared === s.totalOffices;
@@ -298,46 +313,95 @@ export function RegistrarDashboardView({
 
                   return (
                     <>
-                      <div className="flex flex-wrap items-center gap-2 mb-4">
-                        <button
-                          type="button"
-                          onClick={() => setStatusFilter("all")}
-                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
-                            statusFilter === "all"
-                              ? "bg-primary text-white border-primary"
-                              : "border-border text-muted-foreground"
-                          }`}
-                        >
-                          All ({students.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStatusFilter("cleared")}
-                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
-                            statusFilter === "cleared"
-                              ? "bg-success text-white border-success"
-                              : "border-border text-muted-foreground"
-                          }`}
-                        >
-                          Cleared ({fullyCleared})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStatusFilter("missing")}
-                          className={`px-3 py-1.5 rounded-md text-sm font-medium border ${
-                            statusFilter === "missing"
-                              ? "bg-error text-white border-error"
-                              : "border-border text-muted-foreground"
-                          }`}
-                        >
-                          Missing ({missing})
-                        </button>
-                        <div className="relative ml-auto w-full sm:w-64">
-                          <Input
-                            placeholder="Search ID or name…"
-                            value={studentQuery}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setStudentQuery(e.target.value)}
-                          />
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm text-muted-foreground">
+                            Showing {filtered.length} of {students.length} students
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setShowFilterDropdown(!showFilterDropdown)}
+                            className="px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 border border-gray-300 rounded-lg flex items-center gap-2"
+                          >
+                            <Filter className="w-4 h-4" />
+                            Filters
+                          </Button>
+                          {showFilterDropdown && (
+                            <div className="absolute top-full right-0 mt-2 bg-white border border-gray-200 rounded-lg shadow-lg z-[9999] p-4 min-w-[300px] max-w-[calc(100vw-2rem)]">
+                              <div className="space-y-4">
+                                {/* Search Bar */}
+                                <div>
+                                  <label className="text-xs font-medium text-muted-foreground mb-1 block">Search</label>
+                                  <div className="relative">
+                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                                    <Input
+                                      placeholder="Search by Student ID or name..."
+                                      value={studentQuery}
+                                      onChange={(e) => setStudentQuery(e.target.value)}
+                                      className="pl-10 pr-4 py-2 text-sm border rounded-lg w-full"
+                                    />
+                                  </div>
+                                  <p className="text-xs text-muted-foreground mt-1">Searches automatically as you type</p>
+                                </div>
+
+                                {/* Status Section */}
+                                <div className="pt-2 border-t border-gray-200">
+                                  <label className="text-xs font-medium text-muted-foreground mb-2 block">Status</label>
+                                  <div className="flex gap-2">
+                                    <button
+                                      onClick={() => setStatusFilter("all")}
+                                      className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                                        statusFilter === "all" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                                      }`}
+                                    >
+                                      All ({students.length})
+                                    </button>
+                                    <button
+                                      onClick={() => setStatusFilter("cleared")}
+                                      className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                                        statusFilter === "cleared" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                                      }`}
+                                    >
+                                      Cleared ({fullyCleared})
+                                    </button>
+                                    <button
+                                      onClick={() => setStatusFilter("missing")}
+                                      className={`px-3 py-2 text-sm rounded-md transition-colors ${
+                                        statusFilter === "missing" ? "bg-[#4b1d8f] text-white" : "hover:bg-gray-100 text-gray-700 border border-gray-300"
+                                      }`}
+                                    >
+                                      Missing ({missing})
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Action Buttons */}
+                                <div className="flex gap-2 pt-2 border-t border-gray-200">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setStudentQuery("");
+                                      setStatusFilter("all");
+                                    }}
+                                    className="flex-1"
+                                  >
+                                    Clear
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    onClick={() => setShowFilterDropdown(false)}
+                                    className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                                  >
+                                    Close
+                                  </Button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
 

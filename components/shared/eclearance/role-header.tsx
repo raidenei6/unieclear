@@ -143,9 +143,18 @@ export function RoleHeader({ role, userName, campus, designation, organization, 
               {organization ? ` · ${organization}` : campus ? ` · ${campus}` : ""}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-full bg-[#4B1D8F] flex items-center justify-center overflow-hidden border border-[#7b7483] shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (isOffice) {
+                router.push('/office/profile');
+              }
+            }}
+            className={`w-10 h-10 rounded-full bg-[#4B1D8F] flex items-center justify-center overflow-hidden border border-[#7b7483] shrink-0 ${isOffice ? 'cursor-pointer hover:bg-[#3a175f] transition-colors' : ''}`}
+            aria-label="Profile"
+          >
             <UserCircle className="h-6 w-6 text-white" />
-          </div>
+          </button>
         </div>
       </header>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, Trash2, AlertTriangle, Send, Filter } from "lucide-react";
 import {
@@ -55,6 +55,34 @@ export function AdminStudentsRosterPanel({
   useEffect(() => {
     setStudents(initialStudents);
   }, [initialStudents]);
+
+  const pushParams = useCallback((updates: Record<string, string | undefined>) => {
+    const urlParams = new URLSearchParams(params.toString());
+    Object.entries(updates).forEach(([k, v]) => {
+      if (v && v !== "all") urlParams.set(k, v);
+      else urlParams.delete(k);
+    });
+    startTransition(() => {
+      router.replace(`/admin/students?${urlParams.toString()}`, {
+        scroll: false,
+      });
+    });
+  }, [params, router]);
+
+  // Debounced search - automatically search when typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      pushParams({
+        q: tempSearchQuery || undefined,
+        course: tempCourse === "all" ? undefined : tempCourse,
+        year: tempYear === "all" ? undefined : tempYear,
+        schoolYear: tempSchoolYear === "all" ? undefined : tempSchoolYear,
+        semester: tempSemester === "all" ? undefined : tempSemester,
+      });
+    }, 300); // 300ms debounce delay
+
+    return () => clearTimeout(timer);
+  }, [tempSearchQuery, tempCourse, tempYear, tempSchoolYear, tempSemester, pushParams]);
 
   const handleSendLink = async (student: StudentRosterEntry) => {
     if (!student.email) return;
@@ -134,18 +162,6 @@ export function AdminStudentsRosterPanel({
     setIsSendingAll(false);
   };
 
-  const pushParams = (updates: Record<string, string | undefined>) => {
-    const urlParams = new URLSearchParams(params.toString());
-    Object.entries(updates).forEach(([k, v]) => {
-      if (v && v !== "all") urlParams.set(k, v);
-      else urlParams.delete(k);
-    });
-    startTransition(() => {
-      router.replace(`/admin/students?${urlParams.toString()}`, {
-        scroll: false,
-      });
-    });
-  };
 
   const handleClearAll = async () => {
     setIsClearing(true);
@@ -333,22 +349,6 @@ export function AdminStudentsRosterPanel({
                       {/* Action Buttons */}
                       <div className="flex gap-2 pt-2 border-t border-gray-200">
                         <Button
-                          size="sm"
-                          onClick={() => {
-                            pushParams({
-                              q: tempSearchQuery || undefined,
-                              course: tempCourse === "all" ? undefined : tempCourse,
-                              year: tempYear === "all" ? undefined : tempYear,
-                              schoolYear: tempSchoolYear === "all" ? undefined : tempSchoolYear,
-                              semester: tempSemester === "all" ? undefined : tempSemester,
-                            });
-                            setShowFilterDropdown(false);
-                          }}
-                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
-                        >
-                          Apply Filters
-                        </Button>
-                        <Button
                           variant="outline"
                           size="sm"
                           onClick={() => {
@@ -364,11 +364,17 @@ export function AdminStudentsRosterPanel({
                               schoolYear: undefined,
                               semester: undefined,
                             });
-                            setShowFilterDropdown(false);
                           }}
                           className="flex-1"
                         >
                           Clear
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => setShowFilterDropdown(false)}
+                          className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                        >
+                          Close
                         </Button>
                       </div>
                     </div>
@@ -405,7 +411,7 @@ export function AdminStudentsRosterPanel({
         </div>
       </CardHeader>
       <CardContent>
-        <div className={isPending ? "opacity-60 pointer-events-none" : ""}>
+        <div>
           {filteredStudents.length === 0 ? (
             <p className="text-center text-muted-foreground py-8">
               {students.length === 0 ? "No students uploaded yet. Paste your campus roster above." : "No students match the current filters."}

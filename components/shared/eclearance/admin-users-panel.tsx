@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Edit, Plus, Save, Search, Trash2, X, AlertTriangle, Filter } from "lucide-react";
 import {
@@ -135,7 +135,7 @@ export function AdminUsersPanel({
     setPage(1);
   }, [initialUsers]);
 
-  const pushParams = (updates: Record<string, string | undefined>) => {
+  const pushParams = useCallback((updates: Record<string, string | undefined>) => {
     const urlParams = new URLSearchParams(params.toString());
     Object.entries(updates).forEach(([k, v]) => {
       if (v && v !== "all") urlParams.set(k, v);
@@ -144,7 +144,20 @@ export function AdminUsersPanel({
     startTransition(() => {
       router.replace(`${basePath}?${urlParams.toString()}`, { scroll: false });
     });
-  };
+  }, [params, basePath, router]);
+
+  // Debounced search - automatically search when typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      pushParams({
+        q: tempSearchQuery || undefined,
+        campus: tempCampus === "all" ? undefined : tempCampus,
+        status: tempStatus === "all" ? undefined : tempStatus
+      });
+    }, 300); // 300ms debounce delay
+
+    return () => clearTimeout(timer);
+  }, [tempSearchQuery, tempCampus, tempStatus, pushParams]);
 
   const closeModal = () => {
     setShowCreateModal(false);
@@ -319,20 +332,6 @@ export function AdminUsersPanel({
                         {/* Action Buttons */}
                         <div className="flex gap-2 pt-2 border-t border-gray-200">
                           <Button
-                            size="sm"
-                            onClick={() => {
-                              pushParams({ 
-                                q: tempSearchQuery || undefined, 
-                                campus: tempCampus === "all" ? undefined : tempCampus,
-                                status: tempStatus === "all" ? undefined : tempStatus
-                              });
-                              setShowFilterDropdown(false);
-                            }}
-                            className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
-                          >
-                            Apply Filters
-                          </Button>
-                          <Button
                             variant="outline"
                             size="sm"
                             onClick={() => {
@@ -340,11 +339,17 @@ export function AdminUsersPanel({
                               setTempCampus("all");
                               setTempStatus("all");
                               pushParams({ q: undefined, campus: undefined, status: undefined });
-                              setShowFilterDropdown(false);
                             }}
                             className="flex-1"
                           >
                             Clear
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => setShowFilterDropdown(false)}
+                            className="flex-1 bg-[#4b1d8f] text-white hover:bg-[#3a175f]"
+                          >
+                            Close
                           </Button>
                         </div>
                       </div>
@@ -366,7 +371,7 @@ export function AdminUsersPanel({
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          <div className={isPending ? "opacity-60 pointer-events-none" : ""}>
+          <div>
             {users.length === 0 ? (
               <p className="text-center text-muted-foreground py-8">
                 No users match your filters.

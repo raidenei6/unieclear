@@ -917,21 +917,12 @@ export async function checkStudentClearableBySDS(
       .eq("clearance_id", studentClearance.clearance_id)
       .maybeSingle();
 
-    if (clearance?.clearance_type !== "internal") {
-      // Not internal clearance, so always clearable
+    if (clearance?.clearance_type !== "internal" && clearance?.clearance_type !== "non_graduating" && clearance?.clearance_type !== "graduating") {
+      // Not internal, non-graduating, or graduating clearance, so always clearable
       return { clearable: true };
     }
 
-    // Check if all other offices have cleared this student
-    // We need to filter to only check offices that are part of the same clearance
-    const { data: otherStatuses } = await supabase
-      .from("student_clearance_statuses")
-      .select("office_id, status")
-      .eq("student_clearance_id", statusRecord.student_clearance_id)
-      .neq("office_id", statusRecord.office_id);
-
-    // Filter to only include offices that are part of this clearance period
-    // Get the clearance_id from student_clearances
+    // Get the clearance_id from student_clearances (needed for both dean check and internal check)
     const { data: studentClearanceWithClearanceId } = await supabase
       .from("student_clearances")
       .select("clearance_id")
@@ -941,6 +932,48 @@ export async function checkStudentClearableBySDS(
     if (!studentClearanceWithClearanceId) {
       return { clearable: true };
     }
+
+    // For non-graduating and graduating, specifically check if dean has cleared
+    if (clearance?.clearance_type === "non_graduating" || clearance?.clearance_type === "graduating") {
+      // Get all offices in this clearance and filter for dean
+      const { data: allOffices } = await supabase
+        .from("clearance_offices")
+        .select("office_id, office_key, office_name")
+        .eq("clearance_id", studentClearanceWithClearanceId.clearance_id);
+
+      // Find dean office by filtering client-side
+      const deanOffice = allOffices?.find(o => 
+        o.office_key === "dean" || 
+        o.office_key?.toLowerCase().includes("dean") ||
+        o.office_name?.toLowerCase().includes("dean")
+      );
+
+      if (deanOffice) {
+        // Check if dean has cleared this student
+        const { data: deanStatus } = await supabase
+          .from("student_clearance_statuses")
+          .select("status")
+          .eq("student_clearance_id", statusRecord.student_clearance_id)
+          .eq("office_id", deanOffice.office_id)
+          .maybeSingle();
+
+        if (!deanStatus || deanStatus.status !== "cleared") {
+          return { clearable: false, pendingOffices: ["Dean"] };
+        }
+        // Dean has cleared
+        return { clearable: true };
+      }
+      // No dean office found in this clearance period - treat as pending (require dean configuration)
+      return { clearable: false, pendingOffices: ["Dean (Not Configured)"] };
+    }
+
+    // For internal clearance, check if all other offices have cleared this student
+    // We need to filter to only check offices that are part of the same clearance
+    const { data: otherStatuses } = await supabase
+      .from("student_clearance_statuses")
+      .select("office_id, status")
+      .eq("student_clearance_id", statusRecord.student_clearance_id)
+      .neq("office_id", statusRecord.office_id);
 
     // Get all office_ids for this clearance period
     const { data: clearanceOffices } = await supabase

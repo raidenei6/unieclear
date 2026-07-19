@@ -1,0 +1,43 @@
+-- Insert super admin credentials with hashed passwords
+
+INSERT INTO public.super_admins (admin_id, email, first_name, last_name, middle_name, password, role, status, created_at)
+VALUES 
+(
+  'SADMIN-10001',
+  'superadmin@bisu.edu.ph',
+  'James Ryan',
+  'Lopez',
+  NULL,
+  '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW',
+  'super_admin',
+  'active',
+  '2026-06-25 07:18:20.999651+00'
+),
+(
+  'SADMIN-10002',
+  'superadmin2@bisu.edu.ph',
+  'James Ryan',
+  'Lopez',
+  NULL,
+  '$2b$12$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36WQoeG6Lruj3vjPGga31lW',
+  'super_admin',
+  'active',
+  '2026-06-25 07:43:11.239731+00'
+),
+(
+  'SADMIN-10003',
+  'superadmin3@bisu.edu.ph',
+  'Test',
+  'Admin',
+  NULL,
+  '$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5NU7bGqWq5yOe',
+  'super_admin',
+  'active',
+  '2026-06-25 08:12:43.960807+00'
+)
+ON CONFLICT (email) DO NOTHING;
+
+
+npx tsx scripts/generate-hash.ts yourpassword
+
+npx tsx scripts/generate-hash.ts mySecurePassword123
