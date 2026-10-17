@@ -1,20 +1,16 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, Loader2 } from "lucide-react";
+import { Plus, Trash2, ChevronUp, ChevronDown, Loader2 } from "lucide-react";
 import {
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
 } from "@/components/shared/eclearance/Card";
 import { Button } from "@/components/shared/eclearance/Button";
 import { Input } from "@/components/shared/eclearance/Input";
 import { Select } from "@/components/shared/eclearance/Select";
 import { EditableSelect } from "@/components/shared/eclearance/EditableSelect";
-import { Badge } from "@/components/shared/eclearance/Badge";
-import { BisuLoadingSpinner } from "@/components/shared/eclearance/BisuLoadingSpinner";
 import type { ClearanceRoleLine, ClearanceType, RosterPeriod, ClearanceCycle } from "@/types/eclearance";
 
 const SEMESTERS = ["1", "2"];
@@ -38,23 +34,21 @@ interface CreateClearanceViewProps {
     roles: ClearanceRoleLine[];
     rosterSchoolYear?: string;
     rosterSemester?: string;
-  }) => Promise<{ clearance: any; warning?: string }>;
+  }) => Promise<{ clearance: ClearanceCycle; warning?: string }>;
   onUpdateClearance: (data: {
     id: number;
     schoolYear: string;
     semester: string;
     clearanceType: string;
     roles: ClearanceRoleLine[];
-  }) => Promise<any>;
+  }) => Promise<ClearanceCycle>;
   onPreviewRoster: (schoolYear: string, semester: string, clearanceType: string) => Promise<{
     schoolId: string;
     name: string;
     course: string;
     year: string;
   }[]>;
-  onLoadTemplate: (type: string) => Promise<
-    Array<{ officeKey: string; title: string; sortOrder: number } | ClearanceRoleLine>
-  >;
+  onLoadTemplate: (type: string) => Promise<ClearanceRoleLine[]>;
   onListSavedTemplates: (clearanceType?: string) => Promise<Array<{ id: number; name: string; clearanceType: string; createdAt: string; updatedAt: string }>>;
   onGetSavedTemplate: (templateId: number) => Promise<{ template: { id: number; name: string; clearanceType: string }; roles: ClearanceRoleLine[] }>;
   onSaveTemplate: (name: string, clearanceType: string, roles: ClearanceRoleLine[]) => Promise<{ templateId: number }>;
@@ -82,7 +76,6 @@ export function CreateClearanceView({
   existingClearance,
   onCreateClearance,
   onUpdateClearance,
-  onPreviewRoster,
   onLoadTemplate,
   onListSavedTemplates,
   onGetSavedTemplate,
@@ -90,7 +83,6 @@ export function CreateClearanceView({
   onDeleteTemplate,
   onGetUsersByOfficeAndDesignation,
   collegeDeanAssignments,
-  mostRecentTemplate,
 }: CreateClearanceViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -106,12 +98,6 @@ export function CreateClearanceView({
     type: string;
     roles: ClearanceRoleLine[];
   }
-
-  // Map colleges to their courses
-  const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
-    "CSM": ["BSCS", "BSHM", "BSES"],
-    "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
-  };
 
   // Initialize state with existing data if in update mode
   const [clearanceSections, setClearanceSections] = useState<ClearanceSection[]>(
@@ -132,33 +118,13 @@ export function CreateClearanceView({
   const [selectedTemplateIds, setSelectedTemplateIds] = useState<Record<string, number>>({});
   const [pendingHeadNameFetch, setPendingHeadNameFetch] = useState<{ sectionId: string; index: number; officeKey: string; designationId: number } | null>(null);
   const [usersByRole, setUsersByRole] = useState<Record<string, Array<{ userId: string; firstName: string; lastName: string; email: string }>>>({});
-  const [hasAutoLoadedTemplate, setHasAutoLoadedTemplate] = useState(false);
   const [loadingSectionId, setLoadingSectionId] = useState<string | null>(null);
   const [loadingRoleKey, setLoadingRoleKey] = useState<string | null>(null);
   const [loadingTypeChange, setLoadingTypeChange] = useState<string | null>(null);
 
   console.log("CreateClearanceView - initialized clearanceSections:", clearanceSections);
 
-  // Auto-load saved templates dropdown on mount
-  useEffect(() => {
-    const defaultType = clearanceSections[0]?.type || "internal";
-    handleLoadSavedTemplates(defaultType);
-  }, []);
-
-  // Auto-load default internal template when creating a new clearance
-  useEffect(() => {
-    if (!isUpdateMode && !hasAutoLoadedTemplate && savedTemplates.length > 0) {
-      // Load the first available template (most recent is typically first)
-      const firstTemplate = savedTemplates[0];
-      if (firstTemplate) {
-        handleLoadSavedTemplate("1", firstTemplate.id);
-        setHasAutoLoadedTemplate(true);
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isUpdateMode, hasAutoLoadedTemplate, savedTemplates.length]);
-
-  const loadTemplate = async (sectionId: string, type: string) => {
+  const loadTemplate = useCallback(async (sectionId: string, type: string) => {
     try {
       const template = await onLoadTemplate(type);
       // If template is empty or doesn't exist, use default offices
@@ -188,7 +154,7 @@ export function CreateClearanceView({
               return {
                 ...section,
                 type,
-                roles: template.map((t: any) => {
+                roles: template.map((t) => {
                   const officeKey = t.officeKey;
                   const title = t.title;
                   const headName = t.headName || "";
@@ -227,7 +193,7 @@ export function CreateClearanceView({
         })
       );
     }
-  };
+  }, [onLoadTemplate, officesWithHeads]);
 
   const handleTypeChange = (sectionId: string, type: string) => {
     loadTemplate(sectionId, type);
@@ -261,38 +227,22 @@ export function CreateClearanceView({
     );
   };
 
-  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number[] | number | undefined) => {
-    setClearanceSections((prev) =>
-      prev.map((section) => {
-        if (section.id === sectionId) {
-          const updatedRoles = section.roles.map((r, i) => {
-            if (i === index) {
-              const updated = { ...r, [field]: value };
-              // If office key is changed, auto-populate title
-              if (field === "officeKey" && typeof value === "string") {
-                const officeWithHead = officesWithHeads.find((o) => o.officeKey === value);
-                if (officeWithHead) {
-                  updated.title = officeWithHead.title;
-                }
-                // If dean is selected, clear head name and college to allow selection
-                if (value === "dean") {
-                  updated.headName = "";
-                  // We'll add a college field to track which dean
-                }
-              }
-              // If designation or office is changed, trigger head name fetch if both are set
-              if ((field === "designationId" || field === "officeKey") && updated.designationId && updated.officeKey && updated.officeKey !== "dean") {
-                setPendingHeadNameFetch({ sectionId, index, officeKey: updated.officeKey, designationId: updated.designationId });
-              }
-              return updated;
-            }
-            return r;
-          });
-          return { ...section, roles: updatedRoles };
-        }
-        return section;
-      })
-    );
+  const handleRoleChange = (sectionId: string, index: number, field: keyof ClearanceRoleLine, value: string | number | undefined) => {
+    const role = clearanceSections.find(section => section.id === sectionId)?.roles[index];
+    if (!role) return;
+    const updated = { ...role, [field]: value };
+    if (field === "officeKey" && typeof value === "string") {
+      const office = officesWithHeads.find(office => office.officeKey === value);
+      if (office) updated.title = office.title;
+      if (value === "dean") updated.headName = "";
+    }
+    setClearanceSections(prev => prev.map(section => section.id === sectionId
+      ? { ...section, roles: section.roles.map((role, i) => i === index ? updated : role) }
+      : section));
+    if ((field === "designationId" || field === "officeKey") && updated.designationId && updated.officeKey && updated.officeKey !== "dean") {
+      setLoadingRoleKey(`${sectionId}-${index}`);
+      setPendingHeadNameFetch({ sectionId, index, officeKey: updated.officeKey, designationId: updated.designationId });
+    }
   };
 
   const handleMoveUp = (sectionId: string, index: number) => {
@@ -353,7 +303,7 @@ export function CreateClearanceView({
     }
   };
 
-  const handleLoadSavedTemplate = async (sectionId: string, templateId: number) => {
+  const handleLoadSavedTemplate = useCallback(async (sectionId: string, templateId: number) => {
     try {
       setLoadingSectionId(sectionId);
       const result = await onGetSavedTemplate(templateId);
@@ -410,7 +360,7 @@ export function CreateClearanceView({
     } finally {
       setLoadingSectionId(null);
     }
-  };
+  }, [onGetSavedTemplate, onGetUsersByOfficeAndDesignation, startTransition]);
 
   const handleSaveTemplate = async () => {
     if (!showSaveDialog || !templateName.trim()) return;
@@ -590,72 +540,55 @@ export function CreateClearanceView({
     }
   };
 
-  // Load initial templates on mount (only for create mode)
+  const initialType = existingClearance?.clearanceType || clearanceTypes[0]?.type_name || "internal";
   useEffect(() => {
-    if (!isUpdateMode) {
-      clearanceSections.forEach((section) => {
-        loadTemplate(section.id, section.type);
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Auto-populate head name when designation changes
-  useEffect(() => {
-    if (pendingHeadNameFetch) {
-      const { sectionId, index, officeKey, designationId } = pendingHeadNameFetch;
-      const roleKey = `${sectionId}-${index}`;
-      setLoadingRoleKey(roleKey);
-      
-      onGetUsersByOfficeAndDesignation(officeKey, designationId).then((users) => {
-        setUsersByRole((prev) => ({
-          ...prev,
-          [roleKey]: users,
-        }));
-
-        // Automatically select the first user if any users are found
-        if (users.length > 0) {
-          setClearanceSections((prev) =>
-            prev.map((s) => {
-              if (s.id === sectionId) {
-                return {
-                  ...s,
-                  roles: s.roles.map((r, i) => {
-                    if (i === index) {
-                      return { ...r, headName: `${users[0].lastName}, ${users[0].firstName}` };
-                    }
-                    return r;
-                  }),
-                };
-              }
-              return s;
-            })
-          );
-        } else if (users.length === 0) {
-          // Clear head name if no users found
-          setClearanceSections((prev) =>
-            prev.map((s) => {
-              if (s.id === sectionId) {
-                return {
-                  ...s,
-                  roles: s.roles.map((r, i) => {
-                    if (i === index) {
-                      return { ...r, headName: "" };
-                    }
-                    return r;
-                  }),
-                };
-              }
-              return s;
-            })
-          );
+    let cancelled = false;
+    const initializeTemplates = async () => {
+      try {
+        const templates = await onListSavedTemplates(initialType);
+        if (cancelled) return;
+        setSavedTemplates(templates);
+        if (!isUpdateMode) {
+          if (templates[0]) {
+            await handleLoadSavedTemplate("1", templates[0].id);
+          } else {
+            await loadTemplate("1", initialType);
+          }
         }
+      } catch (error) {
+        console.error("Failed to load saved templates:", error);
+        if (!cancelled && !isUpdateMode) await loadTemplate("1", initialType);
+      }
+    };
+    void initializeTemplates();
+    return () => { cancelled = true; };
+  }, [initialType, isUpdateMode, onListSavedTemplates, handleLoadSavedTemplate, loadTemplate]);
+
+  // Ignore stale requests when the user changes the role again or leaves the page.
+  useEffect(() => {
+    if (!pendingHeadNameFetch) return;
+    let cancelled = false;
+    const { sectionId, index, officeKey, designationId } = pendingHeadNameFetch;
+    const roleKey = `${sectionId}-${index}`;
+    onGetUsersByOfficeAndDesignation(officeKey, designationId).then(users => {
+      if (cancelled) return;
+      setUsersByRole(prev => ({ ...prev, [roleKey]: users }));
+      setClearanceSections(prev => prev.map(section => section.id === sectionId
+        ? { ...section, roles: section.roles.map((role, i) =>
+            i === index && role.officeKey === officeKey && role.designationId === designationId
+              ? { ...role, headName: users[0] ? `${users[0].lastName}, ${users[0].firstName}` : "" }
+              : role) }
+        : section));
+    }).catch(error => {
+      if (!cancelled) setFormError(error instanceof Error ? error.message : "Failed to load office users.");
+    }).finally(() => {
+      if (!cancelled) {
         setPendingHeadNameFetch(null);
         setLoadingRoleKey(null);
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingHeadNameFetch]);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [pendingHeadNameFetch, onGetUsersByOfficeAndDesignation]);
 
   return (
     <div className="p-8">
@@ -763,7 +696,7 @@ export function CreateClearanceView({
               </div>
             </div>
 
-            {clearanceSections.map((section, sectionIndex) => (
+            {clearanceSections.map((section) => (
               <div key={section.id} className="border-t pt-6 mt-6">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-4">
@@ -934,7 +867,7 @@ export function CreateClearanceView({
                             // For dean roles, show that all deans will be automatically assigned
                             <div className="space-y-2">
                               <p className="text-sm text-muted-foreground">
-                                All college deans will be automatically assigned. Students will be matched to their college's dean based on their course.
+                                All college deans will be automatically assigned. Students will be matched to the dean assigned to their college.
                               </p>
                               {collegeDeanAssignments.length > 0 && (
                                 <div className="text-xs text-muted-foreground">

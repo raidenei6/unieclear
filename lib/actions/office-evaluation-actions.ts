@@ -2,12 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { getSession } from "@/lib/auth";
+import { getDeanCollegeId } from "@/lib/supabase/office-scope";
 import { updateOfficeEvaluation } from "@/lib/data/clearances";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/middleware/auth";
-import { ROLES } from "@/lib/constants";
+import { CAMPUS_ID_BY_NAME, ROLES } from "@/lib/constants";
 import { logServerError } from "@/lib/logging";
 import { z } from "zod";
+import { getSdsClearability, type SdsClearability } from "@/lib/sds-clearance";
 
 const UpdateEvaluationSchema = z.object({
   evaluationId: z.number(),
@@ -435,6 +437,15 @@ export async function saveOfficeEvaluation(
       throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
     }
 
+    if (session.office === "dean") {
+      const collegeId = await getDeanCollegeId(CAMPUS_ID_BY_NAME[session.campus]);
+      const { data: deanOffice, error: deanOfficeError } = await supabase
+        .from("clearance_offices").select("office_id")
+        .eq("office_id", statusRecord.office_id).eq("office_key", "dean")
+        .eq("college_id", collegeId).maybeSingle();
+      if (deanOfficeError || !deanOffice) throw new Error("This student is not assigned to your college dean office.");
+    }
+
     // Countersign gate: if the office has countersigners, the student must be countersigned before clearing
     if (validated.status === "cleared") {
       const countersignGate = await evaluateCountersignGate(
@@ -617,6 +628,7 @@ export async function saveOfficeEvaluation(
     revalidatePath("/office/dashboard");
     revalidatePath("/registrar/dashboard");
     revalidatePath("/registrar/monitoring");
+    revalidatePath("/registrar/clearances");
   } catch (error) {
     logServerError("office.evaluations.update", error);
     throw error;
@@ -640,12 +652,16 @@ export async function clearAllStudents(
 
   try {
     // Get the office_id for this clearance and office key
-    const { data: clearanceOffice, error: officeError } = await supabase
+    if (officeKey !== session.office) throw new Error("You cannot modify another office's evaluations.");
+    let officeQuery = supabase
       .from("clearance_offices")
       .select("office_id")
       .eq("clearance_id", clearanceId)
-      .eq("office_key", officeKey)
-      .maybeSingle();
+      .eq("office_key", session.office);
+    if (session.office === "dean") {
+      officeQuery = officeQuery.eq("college_id", await getDeanCollegeId(CAMPUS_ID_BY_NAME[session.campus]));
+    }
+    const { data: clearanceOffice, error: officeError } = await officeQuery.maybeSingle();
 
     if (officeError || !clearanceOffice) {
       throw new Error(`Failed to find office: ${officeError?.message}`);
@@ -803,6 +819,7 @@ export async function clearAllStudents(
     revalidatePath("/office/dashboard");
     revalidatePath("/registrar/dashboard");
     revalidatePath("/registrar/monitoring");
+    revalidatePath("/registrar/clearances");
   } catch (error) {
     logServerError("office.evaluations.clearAll", error);
     throw error;
@@ -826,12 +843,16 @@ export async function unclearAllStudents(
 
   try {
     // Get the office_id for this clearance and office key
-    const { data: clearanceOffice, error: officeError } = await supabase
+    if (officeKey !== session.office) throw new Error("You cannot modify another office's evaluations.");
+    let officeQuery = supabase
       .from("clearance_offices")
       .select("office_id")
       .eq("clearance_id", clearanceId)
-      .eq("office_key", officeKey)
-      .maybeSingle();
+      .eq("office_key", session.office);
+    if (session.office === "dean") {
+      officeQuery = officeQuery.eq("college_id", await getDeanCollegeId(CAMPUS_ID_BY_NAME[session.campus]));
+    }
+    const { data: clearanceOffice, error: officeError } = await officeQuery.maybeSingle();
 
     if (officeError || !clearanceOffice) {
       throw new Error(`Failed to find office: ${officeError?.message}`);
@@ -850,174 +871,68 @@ export async function unclearAllStudents(
     revalidatePath("/office/dashboard");
     revalidatePath("/registrar/dashboard");
     revalidatePath("/registrar/monitoring");
+    revalidatePath("/registrar/clearances");
   } catch (error) {
     logServerError("office.evaluations.unclearAll", error);
     throw error;
   }
 }
 
-/**
- * Check if a student can be cleared by SDS for internal clearance.
- * Returns true if the student is clearable, false if blocked by pending offices.
- */
-export async function checkStudentClearableBySDS(
-  evaluationId: number
-): Promise<{ clearable: boolean; pendingOffices?: string[] }> {
+/** Load SDS prerequisites for the whole roster in one Server Action. */
+export async function checkStudentsClearableBySDS(
+  evaluationIds: number[]
+): Promise<Record<number, SdsClearability>> {
+  await requireRole(ROLES.OFFICE);
   const session = await getSession();
-  if (!session?.office || !session.campus) {
-    throw new Error("Your office account is missing campus or office assignment.");
+  const campusId = session?.campus ? CAMPUS_ID_BY_NAME[session.campus] : undefined;
+  if (session?.office !== SDS_OFFICE_KEY || !campusId) {
+    throw new Error("Only Student Development Services can check these prerequisites.");
   }
-
+  const ids = z.array(z.number().int().positive()).parse(evaluationIds);
+  if (!ids.length) return {};
   const supabase = createAdminClient();
-  if (!supabase) {
-    throw new Error("Supabase admin client is not configured.");
+  if (!supabase) throw new Error("Supabase admin client is not configured.");
+
+  const { data: evaluations, error: evaluationsError } = await supabase
+    .from("student_clearance_statuses").select("id, office_id, student_clearance_id").in("id", ids);
+  if (evaluationsError) throw new Error(`Failed to fetch evaluations: ${evaluationsError.message}`);
+  if (evaluations?.length !== new Set(ids).size) throw new Error("Some student evaluations could not be found.");
+  const studentClearanceIds = [...new Set(evaluations.map(row => row.student_clearance_id))];
+  const { data: studentClearances, error: studentClearancesError } = await supabase
+    .from("student_clearances").select("student_clearance_id, clearance_id")
+    .in("student_clearance_id", studentClearanceIds);
+  if (studentClearancesError) throw new Error(`Failed to fetch student clearances: ${studentClearancesError.message}`);
+  const clearanceIds = [...new Set((studentClearances ?? []).map(row => row.clearance_id))];
+  const { data: clearances, error: clearancesError } = await supabase
+    .from("clearances").select("clearance_id, clearance_type").eq("campus_id", campusId).in("clearance_id", clearanceIds);
+  if (clearancesError) throw new Error(`Failed to fetch clearances: ${clearancesError.message}`);
+  if (clearances?.length !== clearanceIds.length) throw new Error("These evaluations do not belong to your campus.");
+
+  const [officesResult, statusesResult] = await Promise.all([
+    supabase.from("clearance_offices").select("office_id, clearance_id, office_key, office_name").in("clearance_id", clearanceIds),
+    supabase.from("student_clearance_statuses").select("student_clearance_id, office_id, status")
+      .in("student_clearance_id", studentClearanceIds),
+  ]);
+  if (officesResult.error) throw new Error(`Failed to fetch offices: ${officesResult.error.message}`);
+  if (statusesResult.error) throw new Error(`Failed to fetch approval statuses: ${statusesResult.error.message}`);
+
+  const results: Record<number, SdsClearability> = {};
+  for (const evaluation of evaluations) {
+    const studentClearance = studentClearances?.find(row => row.student_clearance_id === evaluation.student_clearance_id);
+    const clearance = clearances.find(row => row.clearance_id === studentClearance?.clearance_id);
+    const offices = officesResult.data.filter(row => row.clearance_id === clearance?.clearance_id);
+    if (!clearance || !offices.some(row => row.office_id === evaluation.office_id && row.office_key === SDS_OFFICE_KEY)) {
+      throw new Error("This evaluation is not assigned to Student Development Services.");
+    }
+    results[evaluation.id] = getSdsClearability(clearance.clearance_type, offices,
+      statusesResult.data.filter(row => row.student_clearance_id === evaluation.student_clearance_id));
   }
+  return results;
+}
 
-  try {
-    // Get the student clearance status record
-    const { data: statusRecord, error: statusError } = await supabase
-      .from("student_clearance_statuses")
-      .select("id, office_id, student_clearance_id")
-      .eq("id", evaluationId)
-      .single();
-
-    if (statusError || !statusRecord) {
-      throw new Error(`Failed to find student clearance status: ${statusError?.message}`);
-    }
-
-    // Check if this is SDS office
-    // The office_id in student_clearance_statuses references clearance_offices, not offices
-    const { data: clearanceOffice } = await supabase
-      .from("clearance_offices")
-      .select("office_key")
-      .eq("office_id", statusRecord.office_id)
-      .maybeSingle();
-
-    const isSds = clearanceOffice?.office_key === SDS_OFFICE_KEY;
-
-    if (!isSds) {
-      // Not SDS, so always clearable
-      return { clearable: true };
-    }
-
-    // Check if this is an internal clearance
-    const { data: studentClearance } = await supabase
-      .from("student_clearances")
-      .select("clearance_id")
-      .eq("student_clearance_id", statusRecord.student_clearance_id)
-      .maybeSingle();
-
-    if (!studentClearance) {
-      return { clearable: true };
-    }
-
-    const { data: clearance } = await supabase
-      .from("clearances")
-      .select("clearance_type")
-      .eq("clearance_id", studentClearance.clearance_id)
-      .maybeSingle();
-
-    if (clearance?.clearance_type !== "internal" && clearance?.clearance_type !== "non_graduating" && clearance?.clearance_type !== "graduating") {
-      // Not internal, non-graduating, or graduating clearance, so always clearable
-      return { clearable: true };
-    }
-
-    // Get the clearance_id from student_clearances (needed for both dean check and internal check)
-    const { data: studentClearanceWithClearanceId } = await supabase
-      .from("student_clearances")
-      .select("clearance_id")
-      .eq("student_clearance_id", statusRecord.student_clearance_id)
-      .maybeSingle();
-
-    if (!studentClearanceWithClearanceId) {
-      return { clearable: true };
-    }
-
-    // For non-graduating and graduating, specifically check if dean has cleared
-    if (clearance?.clearance_type === "non_graduating" || clearance?.clearance_type === "graduating") {
-      // Get all offices in this clearance and filter for dean
-      const { data: allOffices } = await supabase
-        .from("clearance_offices")
-        .select("office_id, office_key, office_name")
-        .eq("clearance_id", studentClearanceWithClearanceId.clearance_id);
-
-      // Find dean office by filtering client-side
-      const deanOffice = allOffices?.find(o => 
-        o.office_key === "dean" || 
-        o.office_key?.toLowerCase().includes("dean") ||
-        o.office_name?.toLowerCase().includes("dean")
-      );
-
-      if (deanOffice) {
-        // Check if dean has cleared this student
-        const { data: deanStatus } = await supabase
-          .from("student_clearance_statuses")
-          .select("status")
-          .eq("student_clearance_id", statusRecord.student_clearance_id)
-          .eq("office_id", deanOffice.office_id)
-          .maybeSingle();
-
-        if (!deanStatus || deanStatus.status !== "cleared") {
-          return { clearable: false, pendingOffices: ["Dean"] };
-        }
-        // Dean has cleared
-        return { clearable: true };
-      }
-      // No dean office found in this clearance period - treat as pending (require dean configuration)
-      return { clearable: false, pendingOffices: ["Dean (Not Configured)"] };
-    }
-
-    // For internal clearance, check if all other offices have cleared this student
-    // We need to filter to only check offices that are part of the same clearance
-    const { data: otherStatuses } = await supabase
-      .from("student_clearance_statuses")
-      .select("office_id, status")
-      .eq("student_clearance_id", statusRecord.student_clearance_id)
-      .neq("office_id", statusRecord.office_id);
-
-    // Get all office_ids for this clearance period
-    const { data: clearanceOffices } = await supabase
-      .from("clearance_offices")
-      .select("office_id")
-      .eq("clearance_id", studentClearanceWithClearanceId.clearance_id);
-
-    const clearanceOfficeIds = new Set((clearanceOffices ?? []).map((co) => co.office_id));
-
-    // Filter otherStatuses to only include offices in this clearance period
-    const relevantStatuses = (otherStatuses ?? []).filter((s) =>
-      clearanceOfficeIds.has(s.office_id)
-    );
-
-    const pending = relevantStatuses.filter((s) => s.status !== "cleared");
-
-    if (pending.length === 0) {
-      return { clearable: true };
-    }
-
-    // Get pending office names from clearance_offices table
-    const pendingOfficeIds = Array.from(
-      new Set(pending.map((s) => s.office_id).filter((v) => v != null))
-    );
-    const { data: pendingOfficeRows } = pendingOfficeIds.length
-      ? await supabase
-          .from("clearance_offices")
-          .select("office_id, office_name")
-          .in("office_id", pendingOfficeIds)
-      : { data: [] };
-
-    const nameById = new Map(
-      (pendingOfficeRows ?? []).map((o) => [o.office_id, o.office_name])
-    );
-    const pendingOffices = pendingOfficeIds.map(
-      (id) => nameById.get(id) ?? `Office #${id}`
-    );
-
-    return { clearable: false, pendingOffices };
-  } catch (error) {
-    logServerError("office.evaluations.checkClearable", error);
-    // On error, default to clearable to avoid blocking UI
-    return { clearable: true };
-  }
+export async function checkStudentClearableBySDS(evaluationId: number): Promise<SdsClearability> {
+  const results = await checkStudentsClearableBySDS([evaluationId]);
+  return results[evaluationId];
 }
 
 export async function assignSubUserToStudent(

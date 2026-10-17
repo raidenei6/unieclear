@@ -1,3 +1,6 @@
+import { summarizeClearanceProgress } from "@/lib/clearance-progress";
+import { getDeanCollegeId } from "@/lib/supabase/office-scope";
+import { matchesCollege } from "@/lib/college-clearance";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CAMPUS_ID_BY_NAME, CAMPUS_NAME_BY_ID, ROLES, ROLE_LABELS, getOfficeLabel, type Role } from "@/lib/constants";
 import type { AdminDashboardStats, AdminUser, StudentRosterEntry, CampusAdmin, MonitoringStudent, ClearanceType, ClearanceRoleLine } from "@/types/eclearance";
@@ -585,10 +588,14 @@ export async function listOfficeClearanceTypesDirect(
   }
 
   // Get all clearance offices for this office
-  const { data: clearanceOffices, error: coError } = await supabase
+  let officeQuery = supabase
     .from("clearance_offices")
     .select("clearance_id")
     .eq("office_key", officeKey);
+  if (officeKey === "dean") {
+    officeQuery = officeQuery.eq("college_id", await getDeanCollegeId(campusId));
+  }
+  const { data: clearanceOffices, error: coError } = await officeQuery;
 
   if (coError) {
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
@@ -604,6 +611,7 @@ export async function listOfficeClearanceTypesDirect(
     .from("clearances")
     .select("clearance_id, clearance_type")
     .in("clearance_id", clearanceIds)
+    .eq("campus_id", campusId)
     .eq("status", "open");
 
   if (clearancesError) {
@@ -634,10 +642,14 @@ export async function listOfficeClearancesDirect(
 
   // Get all clearance offices for this office
   // Show clearances where this office has a role, even if no staff is assigned yet
-  const { data: clearanceOffices, error: coError } = await supabase
+  let officeQuery = supabase
     .from("clearance_offices")
     .select("clearance_id, office_key")
     .eq("office_key", officeKey);
+  if (officeKey === "dean") {
+    officeQuery = officeQuery.eq("college_id", await getDeanCollegeId(campusId));
+  }
+  const { data: clearanceOffices, error: coError } = await officeQuery;
 
   if (coError) {
     throw new Error(`Failed to fetch clearance offices: ${coError.message}`);
@@ -653,6 +665,7 @@ export async function listOfficeClearancesDirect(
     .from("clearances")
     .select("*")
     .in("clearance_id", clearanceIds)
+    .eq("campus_id", campusId)
     .order("created_at", { ascending: false });
 
   if (clearancesError) {
@@ -831,30 +844,16 @@ export async function listClearancesByCampusDirect(campusName: string) {
     throw new Error(`Failed to fetch student clearances: ${scError.message}`);
   }
 
-  // Group student clearances by clearance_id and calculate counts
-  const clearanceStats = new Map<number, { students: number; cleared: number }>();
-  
-  for (const sc of studentClearances ?? []) {
-    const clearanceId = sc.clearance_id;
-    if (!clearanceStats.has(clearanceId)) {
-      clearanceStats.set(clearanceId, { students: 0, cleared: 0 });
-    }
-    
-    const stats = clearanceStats.get(clearanceId)!;
-    stats.students++;
-    
-    // Check if all office statuses are "cleared"
-    if (sc.student_clearance_statuses) {
-      const allCleared = sc.student_clearance_statuses.every(
-        (s: any) => s.status === "cleared"
-      );
-      if (allCleared) stats.cleared++;
-    }
+  const studentsByClearance = new Map<number, Array<Array<{ status: string }>>>();
+  for (const student of studentClearances ?? []) {
+    const students = studentsByClearance.get(student.clearance_id) ?? [];
+    students.push(student.student_clearance_statuses ?? []);
+    studentsByClearance.set(student.clearance_id, students);
   }
 
   // Map clearance_id to id for compatibility with frontend components
   return (clearances ?? []).map((c: any) => {
-    const stats = clearanceStats.get(c.clearance_id) ?? { students: 0, cleared: 0 };
+    const stats = summarizeClearanceProgress(studentsByClearance.get(c.clearance_id) ?? []);
 
     return {
       ...c,
@@ -865,6 +864,8 @@ export async function listClearancesByCampusDirect(campusName: string) {
       status: c.status === "open" ? "Active" : "Inactive",
       students: stats.students,
       cleared: stats.cleared,
+      approvedOffices: stats.approvedOffices,
+      totalOffices: stats.totalOffices,
       clearanceType: c.clearance_type as ClearanceType,
     };
   });
@@ -1696,6 +1697,15 @@ export async function listOfficeEvaluationsDirect(
     throw new Error(`Campus "${campusName}" not found.`);
   }
 
+  const deanCollegeId = officeKey === "dean" ? await getDeanCollegeId(campusId) : null;
+  let deanCollege: { id: number; college_key: string; title: string } | undefined;
+  if (deanCollegeId != null) {
+    const { data, error } = await supabase.from("colleges")
+      .select("id, college_key, title").eq("campus_id", campusId).eq("id", deanCollegeId).single();
+    if (error || !data) throw new Error("Your dean college could not be found.");
+    deanCollege = data;
+  }
+
   // Get all campus-wide active clearances (status = 'open')
   const { data: campusActiveClearances, error: activeError } = await supabase
     .from("clearances")
@@ -1811,7 +1821,7 @@ export async function listOfficeEvaluationsDirect(
       if (memberSchoolIds.length) {
         const { data, error: rosterStudentsError } = await supabase
           .from("students")
-          .select("school_id, first_name, last_name, course, year_level")
+          .select("school_id, first_name, last_name, college, course, year_level")
           .eq("campus_id", campusId)
           .eq("status", "active")
           .in("school_id", memberSchoolIds)
@@ -1821,7 +1831,9 @@ export async function listOfficeEvaluationsDirect(
         if (rosterStudentsError) {
           throw new Error(`Failed to fetch roster preview: ${rosterStudentsError.message}`);
         }
-        rosterStudents = data ?? [];
+        rosterStudents = officeKey === "dean"
+          ? (data ?? []).filter(student => matchesCollege(student.college, deanCollege))
+          : data ?? [];
       }
 
       previewStudents = rosterStudents.map((s: any, idx: number) => ({
@@ -1879,12 +1891,16 @@ export async function listOfficeEvaluationsDirect(
     return await buildRosterPreview();
   }
 
-  // Get clearance offices for this clearance
-  const { data: clearanceOffices, error: officesError } = await supabase
+  // Deans share an office key; select the signed-in dean's college slot.
+  let officeQuery = supabase
     .from("clearance_offices")
     .select("*")
     .eq("clearance_id", clearance.clearance_id)
     .eq("office_key", officeKey);
+  if (officeKey === "dean") {
+    officeQuery = officeQuery.eq("college_id", deanCollegeId);
+  }
+  const { data: clearanceOffices, error: officesError } = await officeQuery;
 
   if (officesError) {
     throw new Error(`Failed to fetch clearance offices: ${officesError.message}`);
@@ -2812,56 +2828,22 @@ export async function getStudentClearanceDirect(
   const officesByClearance: Record<number, any[]> = {};
   const clearanceDataByClearance: Record<number, any> = {};
 
-  // If student is not enrolled, process the selected clearance directly
+  // Use configured colleges for student-facing dean slots.
+  const { data: deanColleges, error: deanCollegesError } = await supabase
+    .from("colleges").select("id, college_key, title").eq("campus_id", campusId);
+  if (deanCollegesError) throw new Error(`Failed to fetch colleges: ${deanCollegesError.message}`);
+  const deanCollegeById = new Map((deanColleges ?? []).map(c => [c.id, c]));
+
+  // If student is not enrolled, process the selected clearance directly.
   if (studentClearances.length === 0 && clearance) {
     console.log("Student not enrolled, processing selected clearance directly");
     const clearanceId = clearance.clearance_id;
     const clearanceOffices = (allClearanceOffices ?? []).filter((co: any) => co.clearance_id === clearanceId);
     console.log("Clearance offices for non-enrolled student:", clearanceOffices);
     
-    // Filter dean offices to show only the student's specific college dean
-    // Map courses to colleges
-    const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
-      "CSM": ["BSCS", "BSHM", "BSES"],
-      "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
-    };
-    
-    // Determine student's college based on course
-    let studentCollege: string | null = null;
-    for (const [college, courses] of Object.entries(COLLEGE_COURSE_MAPPING)) {
-      if (courses.includes(student.course)) {
-        studentCollege = college;
-        break;
-      }
-    }
-    
-    console.log(`Student course: ${student.course}, mapped college: ${studentCollege}`);
-    
-    // Filter offices: if office is dean, only include if it matches student's college
-    const filteredOffices = clearanceOffices.filter((co: any) => {
-      if (co.office_key === "dean") {
-        // For dean offices, check if college matches student's college
-        if (!studentCollege) {
-          // If we can't determine the student's college, include all deans (fallback)
-          console.log(`Could not determine student's college, including all deans`);
-          return true;
-        }
-        // Map college names to college_ids based on the data
-        // From logs: CSM = college_id 3, CTE = college_id 4
-        const collegeIdMap: Record<string, number> = {
-          "CSM": 3,
-          "CTE": 4,
-        };
-        const expectedCollegeId = collegeIdMap[studentCollege];
-        if (expectedCollegeId && co.college_id === expectedCollegeId) {
-          console.log(`Including dean for college ${studentCollege} (college_id ${co.college_id})`);
-          return true;
-        }
-        console.log(`Excluding dean for college_id ${co.college_id} (student's college: ${studentCollege})`);
-        return false;
-      }
-      return true;
-    }).sort(
+    const filteredOffices = clearanceOffices.filter((co: any) =>
+      co.office_key !== "dean" || matchesCollege(student.college, deanCollegeById.get(co.college_id))
+    ).sort(
       (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
 
@@ -2903,49 +2885,9 @@ export async function getStudentClearanceDirect(
     // Get offices for this clearance
     const clearanceOffices = (allClearanceOffices ?? []).filter((co: any) => co.clearance_id === clearanceId);
     
-    // Filter dean offices to show only the student's specific college dean
-    // Map courses to colleges
-    const COLLEGE_COURSE_MAPPING: Record<string, string[]> = {
-      "CSM": ["BSCS", "BSHM", "BSES"],
-      "CTE": ["BSED-MATH", "BEED", "BTLED-HE"],
-    };
-    
-    // Determine student's college based on course
-    let studentCollege: string | null = null;
-    for (const [college, courses] of Object.entries(COLLEGE_COURSE_MAPPING)) {
-      if (courses.includes(student.course)) {
-        studentCollege = college;
-        break;
-      }
-    }
-    
-    console.log(`Student course: ${student.course}, mapped college: ${studentCollege}`);
-    
-    // Filter offices: if office is dean, only include if it matches student's college
-    const filteredOffices = clearanceOffices.filter((co: any) => {
-      if (co.office_key === "dean") {
-        // For dean offices, check if college matches student's college
-        if (!studentCollege) {
-          // If we can't determine the student's college, include all deans (fallback)
-          console.log(`Could not determine student's college, including all deans`);
-          return true;
-        }
-        // Map college names to college_ids based on the data
-        // From logs: CSM = college_id 3, CTE = college_id 4
-        const collegeIdMap: Record<string, number> = {
-          "CSM": 3,
-          "CTE": 4,
-        };
-        const expectedCollegeId = collegeIdMap[studentCollege];
-        if (expectedCollegeId && co.college_id === expectedCollegeId) {
-          console.log(`Including dean for college ${studentCollege} (college_id ${co.college_id})`);
-          return true;
-        }
-        console.log(`Excluding dean for college_id ${co.college_id} (student's college: ${studentCollege})`);
-        return false;
-      }
-      return true;
-    }).sort(
+    const filteredOffices = clearanceOffices.filter((co: any) =>
+      co.office_key !== "dean" || matchesCollege(student.college, deanCollegeById.get(co.college_id))
+    ).sort(
       (a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
     );
 

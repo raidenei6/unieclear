@@ -10,6 +10,7 @@ import {
   clearAllStudents,
   unclearAllStudents,
   checkStudentClearableBySDS,
+  checkStudentsClearableBySDS,
   assignSubUserToStudent,
 } from "@/lib/actions/office-evaluation-actions";
 import {
@@ -148,6 +149,7 @@ export default async function OfficeDashboardPage({
         onClearAll={clearAllStudents}
         onUnclearAll={unclearAllStudents}
         onCheckClearableBySDS={checkStudentClearableBySDS}
+        onCheckStudentsClearableBySDS={checkStudentsClearableBySDS}
         onAssignSubUser={assignSubUserToStudent}
         subUsers={subUsers}
         organizations={organizations}

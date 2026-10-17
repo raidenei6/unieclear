@@ -35,6 +35,8 @@ import type {
   ClearanceTypeData,
 } from "@/types/eclearance";
 
+import type { SdsClearability } from "@/lib/sds-clearance";
+
 interface OfficeDashboardViewProps {
   students: EvaluationStudent[];
   clearance: ClearanceCycle | null;
@@ -61,6 +63,7 @@ interface OfficeDashboardViewProps {
   onClearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onUnclearAll: (clearanceId: number, officeKey: string) => Promise<void>;
   onCheckClearableBySDS: (evaluationId: number) => Promise<{ clearable: boolean; pendingOffices?: string[] }>;
+  onCheckStudentsClearableBySDS: (evaluationIds: number[]) => Promise<Record<number, SdsClearability>>;
   onAssignSubUser?: (evaluationId: number, subUserId: number | null) => Promise<{ message: string }>;
   subUsers?: Array<{ id: number; name: string; organization?: string; position?: string }>;
   organizations?: Array<{
@@ -105,6 +108,7 @@ export function OfficeDashboardView({
   onClearAll,
   onUnclearAll,
   onCheckClearableBySDS,
+  onCheckStudentsClearableBySDS,
   onAssignSubUser,
   subUsers,
   organizations,
@@ -130,7 +134,8 @@ export function OfficeDashboardView({
   const [clearingStudentId, setClearingStudentId] = useState<number | null>(null);
   const [notClearingStudentId, setNotClearingStudentId] = useState<number | null>(null);
   const [showFilterDropdown, setShowFilterDropdown] = useState(false);
-  const [isRefreshingDeanStatus, setIsRefreshingDeanStatus] = useState(false);
+  const [clearableCheckError, setClearableCheckError] = useState<string | null>(null);
+  const clearableRequest = useRef(0);
   
   // Filter bar state
   const [tempFilterStatus, setTempFilterStatus] = useState<"all" | "hold" | "cleared">("all");
@@ -392,59 +397,50 @@ export function OfficeDashboardView({
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Check clearable status for SDS office
-  useEffect(() => {
-    const checkClearableStatus = async () => {
-      if (officeKey !== "student_development_services") {
-        setClearableStatuses({});
-        setPendingOfficesMap({});
-        return;
-      }
-
-      setIsCheckingClearable(true);
+  const loadClearableStatuses = useCallback(async () => {
+    const request = ++clearableRequest.current;
+    if (officeKey !== "student_development_services") return;
+    const ids = initialStudents.filter(student => student.id > 0).map(student => student.id);
+    setIsCheckingClearable(true);
+    setClearableCheckError(null);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const results = await Promise.race([
+        onCheckStudentsClearableBySDS(ids),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Dean status check timed out. Please retry.")), 20000);
+        }),
+      ]);
+      if (request !== clearableRequest.current) return;
       const statuses: Record<number, boolean> = {};
       const pendingOffices: Record<number, string[]> = {};
-
-      // Run all SDS checks in parallel for faster execution
-      const checkPromises = initialStudents.map(async (student) => {
-        try {
-          const result = await onCheckClearableBySDS(student.id);
-          return { studentId: student.id, clearable: result.clearable, pendingOffices: result.pendingOffices };
-        } catch (error) {
-          // On error, default to clearable
-          return { studentId: student.id, clearable: true, pendingOffices: undefined };
-        }
-      });
-
-      const results = await Promise.all(checkPromises);
-
-      results.forEach(({ studentId, clearable, pendingOffices: pending }) => {
-        statuses[studentId] = clearable;
-        if (pending) {
-          pendingOffices[studentId] = pending;
-        }
-      });
-
+      for (const id of ids) {
+        if (!results[id]) throw new Error("Some approval statuses could not be loaded. Please retry.");
+        statuses[id] = results[id].clearable;
+        pendingOffices[id] = results[id].pendingOffices ?? [];
+      }
       setClearableStatuses(statuses);
       setPendingOfficesMap(pendingOffices);
+      setStudents(prev => prev.map(student => pendingOffices[student.id]?.length && student.status === "cleared"
+        ? { ...student, status: "not_cleared" } : student));
+    } catch (error) {
+      if (request !== clearableRequest.current) return;
+      setClearableCheckError(error instanceof Error ? error.message : "Unable to load Dean status.");
+      setClearableStatuses(Object.fromEntries(ids.map(id => [id, false])));
+      setPendingOfficesMap({});
+    } finally {
+      clearTimeout(timeout);
+      if (request === clearableRequest.current) setIsCheckingClearable(false);
+    }
+  }, [initialStudents, officeKey, onCheckStudentsClearableBySDS]);
 
-      // Automatically set status to "not_cleared" for students with pending offices
-      setStudents((prev) =>
-        prev.map((s) => {
-          if (pendingOffices[s.id] && pendingOffices[s.id].length > 0 && s.status === "cleared") {
-            return { ...s, status: "not_cleared" };
-          }
-          return s;
-        })
-      );
-
-      setIsCheckingClearable(false);
+  useEffect(() => {
+    const timer = setTimeout(() => { void loadClearableStatuses(); }, 0);
+    return () => {
+      clearTimeout(timer);
+      clearableRequest.current += 1;
     };
-
-    // Defer to allow initial render to complete, then run checks
-    const timeoutId = setTimeout(checkClearableStatus, 50);
-    return () => clearTimeout(timeoutId);
-  }, [initialStudents, officeKey, onCheckClearableBySDS]);
+  }, [loadClearableStatuses]);
 
   const pushPeriod = (schoolYear: string, semester: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -564,35 +560,6 @@ export function OfficeDashboardView({
       }
     });
   }, [canEdit, onSaveEvaluation, officeKey, onCheckClearableBySDS]);
-
-  const handleRefreshDeanStatus = useCallback(async () => {
-    if (officeKey !== "student_development_services") return;
-    setIsRefreshingDeanStatus(true);
-    const statuses: Record<number, boolean> = {};
-    const pendingOffices: Record<number, string[]> = {};
-
-    const checkPromises = initialStudents.map(async (student) => {
-      try {
-        const result = await onCheckClearableBySDS(student.id);
-        return { studentId: student.id, clearable: result.clearable, pendingOffices: result.pendingOffices };
-      } catch (error) {
-        return { studentId: student.id, clearable: true, pendingOffices: undefined };
-      }
-    });
-
-    const results = await Promise.all(checkPromises);
-
-    results.forEach(({ studentId, clearable, pendingOffices: pending }) => {
-      statuses[studentId] = clearable;
-      if (pending) {
-        pendingOffices[studentId] = pending;
-      }
-    });
-
-    setClearableStatuses(statuses);
-    setPendingOfficesMap(pendingOffices);
-    setIsRefreshingDeanStatus(false);
-  }, [officeKey, initialStudents, onCheckClearableBySDS]);
 
   const handleSave = useCallback(() => {
     if (!selectedStudent || !canEdit) return;
@@ -1177,7 +1144,14 @@ export function OfficeDashboardView({
                       {/* Dean column for SDS office in non-graduating and graduating clearance types */}
                       {officeKey === "student_development_services" && (selectedClearance?.clearanceType === "non_graduating" || selectedClearance?.clearanceType === "graduating") && (
                         <TableCell>
-                          {isCheckingClearable ? (
+                          {student.id < 0 ? (
+                            <span>Not applicable</span>
+                          ) : clearableCheckError ? (
+                            <button type="button" onClick={() => { void loadClearableStatuses(); }}
+                              title={clearableCheckError} className="text-xs text-red-700 underline">
+                              Unable to load - Retry
+                            </button>
+                          ) : isCheckingClearable || clearableStatuses[student.id] === undefined ? (
                             <span className="px-2 py-1 rounded-full text-xs bg-gray-100 text-gray-600 font-medium">
                               Loading...
                             </span>

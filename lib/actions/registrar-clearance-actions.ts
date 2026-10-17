@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { expandCollegeDeanRoles, matchesCollege } from "@/lib/college-clearance";
 import { getSession } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireRole } from "@/lib/middleware/auth";
@@ -526,58 +527,22 @@ export async function createClearanceCycle(
     console.log('Filtered staff:', filteredStaff.map(s => ({ office: s.office, ismis_id: s.ismis_id })));
     console.log('Role officeKeys:', validated.roles.map(r => r.officeKey));
 
-    // Fetch all colleges for this campus to map college_key to college_id
-    const { data: collegesData } = await supabase
-      .from("colleges")
-      .select("id, college_key, title")
-      .eq("campus_id", campusId);
-
-    const collegeKeyToIdMap = new Map(
-      (collegesData ?? []).map((c: any) => [c.college_key, c.id])
-    );
-
     // Fetch all deans for this campus
-    const { data: deansData } = await supabase
+    const { data: deansData, error: deansError } = await supabase
       .from("users")
-      .select("ismis_id, first_name, last_name, college_id, colleges (college_key, title)")
+      .select("ismis_id, first_name, last_name, college_id")
       .eq("campus_id", campusId)
       .eq("office", "dean")
       .eq("is_active", true);
 
-    // Expand dean roles - if there's a dean role, create one role per college dean
-    let expandedRoles: typeof validated.roles = [];
-
-    for (const role of validated.roles) {
-      if (role.officeKey === "dean") {
-        // Create a separate role for each college dean
-        for (const dean of deansData ?? []) {
-          if (dean.college_id && dean.colleges) {
-            expandedRoles.push({
-              ...role,
-              headName: `${dean.last_name}, ${dean.first_name}`,
-            });
-          }
-        }
-      } else {
-        expandedRoles.push(role);
-      }
-    }
+    if (deansError) throw new Error(`Failed to fetch deans: ${deansError.message}`);
+    const expandedRoles = expandCollegeDeanRoles(validated.roles, deansData ?? []);
 
     const officeInserts = expandedRoles.map((role, index) => {
-      const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
-      
-      // For dean roles, get college_id from the dean's record
-      let collegeId = null;
-      if (role.officeKey === "dean" && role.headName) {
-        // Find the dean by name and get their college_id
-        const dean = deansData?.find((d: any) => 
-          `${d.last_name}, ${d.first_name}` === role.headName
-        );
-        if (dean) {
-          collegeId = dean.college_id;
-        }
-      }
-      
+      const staffId = role.officeKey === "dean"
+        ? role.staffIsmisId
+        : staffByOfficeKey.get(role.officeKey) ?? null;
+
       return {
         clearance_id: clearance.clearance_id,
         staff_ismis_id: staffId && staffId > 0 ? staffId : null,
@@ -586,7 +551,7 @@ export async function createClearanceCycle(
         head_name: role.headName?.trim() || null,
         designation_id: role.designationId || null,
         sort_order: index,
-        college_id: collegeId,
+        college_id: role.collegeId,
       };
     });
 
@@ -661,14 +626,15 @@ export async function createClearanceCycle(
     // Fetch colleges to get college_key for each college_id
     const { data: allColleges, error: collegesError } = await supabase
       .from("colleges")
-      .select("id, college_key");
+      .select("id, college_key, title")
+      .eq("campus_id", campusId);
 
     if (collegesError) {
       throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
     }
 
-    const collegeIdToKeyMap = new Map(
-      (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+    const collegeById = new Map(
+      (allColleges ?? []).map((c: any) => [c.id, c])
     );
 
     for (const studentClearance of studentClearances ?? []) {
@@ -677,9 +643,9 @@ export async function createClearanceCycle(
 
       for (const office of clearanceOfficesWithCollege ?? []) {
         // For dean roles, only assign if student's college matches the dean's college
-        if (office.office_key === "dean" && office.college_id) {
-          const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
-          if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
+        if (office.office_key === "dean") {
+          const deanCollege = collegeById.get(office.college_id);
+          if (matchesCollege(studentCollege, deanCollege)) {
             statusInserts.push({
               student_clearance_id: studentClearance.student_clearance_id,
               office_id: office.office_id,
@@ -879,14 +845,15 @@ export async function updateClearanceCycle(
       // Fetch colleges to get college_key for each college_id
       const { data: allColleges, error: collegesError } = await supabase
         .from("colleges")
-        .select("id, college_key");
+        .select("id, college_key, title")
+        .eq("campus_id", campusId);
 
       if (collegesError) {
         throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
       }
 
-      const collegeIdToKeyMap = new Map(
-        (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+      const collegeById = new Map(
+        (allColleges ?? []).map((c: any) => [c.id, c])
       );
 
       for (const studentClearance of studentClearances ?? []) {
@@ -895,9 +862,9 @@ export async function updateClearanceCycle(
 
         for (const office of clearanceOfficesWithCollege ?? []) {
           // For dean roles, only assign if student's college matches the dean's college
-          if (office.office_key === "dean" && office.college_id) {
-            const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
-            if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
+          if (office.office_key === "dean") {
+            const deanCollege = collegeById.get(office.college_id);
+            if (matchesCollege(studentCollege, deanCollege)) {
               statusInserts.push({
                 student_clearance_id: studentClearance.student_clearance_id,
                 office_id: office.office_id,
@@ -968,23 +935,15 @@ export async function updateClearanceCycle(
         filteredStaff.map((s) => [s.office, s.ismis_id])
       );
 
-      // Fetch all colleges for this campus to map college_key to college_id
-      const { data: collegesData } = await supabase
-        .from("colleges")
-        .select("id, college_key, title")
-        .eq("campus_id", campusId);
-
-      const collegeKeyToIdMap = new Map(
-        (collegesData ?? []).map((c: any) => [c.college_key, c.id])
-      );
-
       // Fetch all deans for this campus
-      const { data: deansData } = await supabase
+      const { data: deansData, error: deansError } = await supabase
         .from("users")
-        .select("ismis_id, first_name, last_name, college_id, colleges (college_key, title)")
+        .select("ismis_id, first_name, last_name, college_id")
         .eq("campus_id", campusId)
         .eq("office", "dean")
         .eq("is_active", true);
+
+      if (deansError) throw new Error(`Failed to fetch deans: ${deansError.message}`);
 
       // Delete existing clearance offices for this clearance
       const { error: deleteError } = await supabase
@@ -996,41 +955,14 @@ export async function updateClearanceCycle(
         throw new Error(`Failed to delete existing offices: ${deleteError.message}`);
       }
 
-      // Expand dean roles - if there's a dean role, create one role per college dean
-      let expandedRoles: typeof validated.roles = [];
-
-      for (const role of validated.roles) {
-        if (role.officeKey === "dean") {
-          // Create a separate role for each college dean
-          for (const dean of deansData ?? []) {
-            if (dean.college_id && dean.colleges) {
-              expandedRoles.push({
-                ...role,
-                headName: `${dean.last_name}, ${dean.first_name}`,
-              });
-            }
-          }
-        } else {
-          expandedRoles.push(role);
-        }
-      }
+      const expandedRoles = expandCollegeDeanRoles(validated.roles, deansData ?? []);
 
       // Insert new office slots
       const officeInserts = expandedRoles.map((role, index) => {
-        const staffId = staffByOfficeKey.get(role.officeKey) ?? null;
-        
-        // For dean roles, get college_id from the dean's record
-        let collegeId = null;
-        if (role.officeKey === "dean" && role.headName) {
-          // Find the dean by name and get their college_id
-          const dean = deansData?.find((d: any) => 
-            `${d.last_name}, ${d.first_name}` === role.headName
-          );
-          if (dean) {
-            collegeId = dean.college_id;
-          }
-        }
-        
+        const staffId = role.officeKey === "dean"
+          ? role.staffIsmisId
+          : staffByOfficeKey.get(role.officeKey) ?? null;
+
         return {
           clearance_id: validated.id,
           staff_ismis_id: staffId && staffId > 0 ? staffId : null,
@@ -1039,7 +971,7 @@ export async function updateClearanceCycle(
           head_name: role.headName?.trim() || null,
           designation_id: role.designationId || null,
           sort_order: index,
-          college_id: collegeId,
+          college_id: role.collegeId,
         };
       });
 
@@ -1121,14 +1053,15 @@ export async function updateClearanceCycle(
       // Fetch colleges to get college_key for each college_id
       const { data: allColleges, error: collegesError } = await supabase
         .from("colleges")
-        .select("id, college_key");
+        .select("id, college_key, title")
+        .eq("campus_id", campusId);
 
       if (collegesError) {
         throw new Error(`Failed to fetch colleges: ${collegesError.message}`);
       }
 
-      const collegeIdToKeyMap = new Map(
-        (allColleges ?? []).map((c: any) => [c.id, c.college_key])
+      const collegeById = new Map(
+        (allColleges ?? []).map((c: any) => [c.id, c])
       );
 
       for (const studentClearance of studentClearances ?? []) {
@@ -1137,9 +1070,9 @@ export async function updateClearanceCycle(
 
         for (const office of clearanceOfficesWithCollege ?? []) {
           // For dean roles, only assign if student's college matches the dean's college
-          if (office.office_key === "dean" && office.college_id) {
-            const deanCollegeKey = collegeIdToKeyMap.get(office.college_id);
-            if (studentCollege.toLowerCase() === deanCollegeKey?.toLowerCase()) {
+          if (office.office_key === "dean") {
+            const deanCollege = collegeById.get(office.college_id);
+            if (matchesCollege(studentCollege, deanCollege)) {
               statusInserts.push({
                 student_clearance_id: studentClearance.student_clearance_id,
                 office_id: office.office_id,

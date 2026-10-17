@@ -158,6 +158,8 @@ export type ClearanceCycle = {
   status: string;
   students: number;
   cleared: number;
+  approvedOffices?: number;
+  totalOffices?: number;
   clearanceType?: ClearanceType;
   roles?: ClearanceRoleLine[];
 };

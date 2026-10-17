@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { officeApprovalPercentage, formatApprovalPercentage } from "@/lib/clearance-progress";
 import {
   Edit,
   FileCheck,
@@ -51,7 +52,7 @@ function upsertClearance(
   updated: ClearanceCycle
 ): ClearanceCycle[] {
   const next = list.map((c) => {
-    if (c.id === updated.id) return updated;
+    if (c.id === updated.id) return { ...c, status: updated.status };
     // If activating a clearance, activate all clearances with same school year and semester
     if (
       updated.status === "Active" &&
@@ -137,8 +138,9 @@ export function ClearanceManagementView({
   const activeCount = clearances.filter((c) => c.status === "Active").length;
   const totalStudents = clearances.reduce((sum, c) => sum + c.students, 0);
   const totalCleared = clearances.reduce((sum, c) => sum + c.cleared, 0);
-  const completionRate =
-    totalStudents > 0 ? Math.round((totalCleared / totalStudents) * 100) : 0;
+  const totalApprovedOffices = clearances.reduce((sum, cycle) => sum + (cycle.approvedOffices ?? 0), 0);
+  const totalOfficeApprovals = clearances.reduce((sum, cycle) => sum + (cycle.totalOffices ?? 0), 0);
+  const approvalProgress = officeApprovalPercentage(totalApprovedOffices, totalOfficeApprovals);
 
   const stats = [
     {
@@ -160,8 +162,8 @@ export function ClearanceManagementView({
       color: "bg-primary",
     },
     {
-      label: "Completion Rate",
-      value: `${completionRate}%`,
+      label: "Office Approval Progress",
+      value: formatApprovalPercentage(approvalProgress),
       icon: FileCheck,
       color: "bg-pending",
     },
@@ -290,17 +292,14 @@ export function ClearanceManagementView({
                   <TableHead>Campus</TableHead>
                   <TableHead>Students</TableHead>
                   <TableHead>Cleared</TableHead>
-                  <TableHead>Progress</TableHead>
+                  <TableHead>Office Progress</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {clearances.map((c) => {
-                  const progress =
-                    c.students > 0
-                      ? Math.round((c.cleared / c.students) * 100)
-                      : 0;
+                  const progress = officeApprovalPercentage(c.approvedOffices ?? 0, c.totalOffices ?? 0);
                   const isActive = c.status === "Active";
                   return (
                     <TableRow key={c.id}>
@@ -317,14 +316,14 @@ export function ClearanceManagementView({
                       <TableCell>{c.students}</TableCell>
                       <TableCell>{c.cleared}</TableCell>
                       <TableCell>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2" title={`${c.approvedOffices ?? 0}/${c.totalOffices ?? 0} office approvals completed`}>
                           <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
                             <div
                               className="h-full bg-success"
                               style={{ width: `${progress}%` }}
                             />
                           </div>
-                          <span className="text-sm font-mono">{progress}%</span>
+                          <span className="text-sm font-mono">{formatApprovalPercentage(progress)}</span>
                         </div>
                       </TableCell>
                       <TableCell>
